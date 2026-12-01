@@ -54,6 +54,14 @@ class AnterioresTests(Base):
         self.assertEqual(self.api(self.dir).get("/api/evaluaciones/anterior/", {"jugador": self.ana.id}).status_code, 200)
         self.assertEqual(self.api(self.u_blas).get("/api/evaluaciones/anterior/").status_code, 400)
 
+    def test_una_de_tenis_del_1_al_5_se_ve_del_1_al_10(self):
+        vieja = Evaluacion.objects.create(
+            jugador=self.bea, evaluador=self.u_javi, nombre_evaluador="Javi", estado="TERMINADA", escala=5,
+            fecha=date(2026, 10, 20), puntuaciones={"drive_impact": 3, "serve_power": 5})
+        archivar(vieja)
+        a = self.api(self.u_javi).get("/api/evaluaciones/anterior/", {"jugador": self.bea.id}).json()["anterior"]
+        self.assertEqual((a["escala"], a["puntuaciones"]), (10, {"drive_impact": 6, "serve_power": 10}))
+
     def test_sin_nada_archivado(self):
         r = self.api(self.u_javi).get("/api/evaluaciones/anterior/", {"jugador": self.bea.id})
         self.assertEqual((r.status_code, r.json()), (200, {"anterior": None}))
@@ -63,7 +71,9 @@ class AnterioresTests(Base):
         self.assertEqual(r.status_code, 200, r.content)
         a = r.json()["anterior"]
         self.assertEqual((a["evaluador"], a["fecha"], a["textos"]), ("Josep", "2026-11-03", {"puntos_fuertes": "Explosivo"}))
-        self.assertEqual(a["puntuaciones"], FISICA)
+        # Se hizo del 1 al 5: se enseña del 1 al 10, con la regla de tres (25/11/2026).
+        self.assertEqual(a["escala"], 10)
+        self.assertEqual(a["puntuaciones"], {k: v * 2 for k, v in FISICA.items()})
         # Un entrenador no entra en la parte física.
         self.assertEqual(self.api(self.u_blas).get("/api/evaluaciones-fisicas/anterior/", {"jugador": self.ana.id}).status_code, 403)
 
