@@ -174,6 +174,11 @@ DRIVE_CT_RUTA = os.environ.get(
 DRIVE_AR_RUTA = os.environ.get(
     "DRIVE_AR_RUTA",
     "GTENNIS 2.0 - OPERACIONES › Gestion deportiva › Alto rendimiento › Seguimiento y evaluaciones › 26/27")
+# Informes de invitados (01/12/2026): igual, en «Gestion deportiva › Invitados».
+# Hasta «Gestion deportiva» ya existe; lo de después lo crea la app.
+DRIVE_INV_RUTA = os.environ.get(
+    "DRIVE_INV_RUTA",
+    "GTENNIS 2.0 - OPERACIONES › Gestion deportiva › Invitados › Seguimiento y evaluaciones › 26/27")
 
 # --- Correo a las familias (10/11/2026, decisión 13) -------------------------
 # Con EMAIL_HOST se envía por SMTP (p. ej. la cuenta gestion@ del club). Sin él,

@@ -3,6 +3,21 @@ from django.db import models
 from django.utils import timezone
 
 
+def es_invitado(jugador):
+    """¿El jugador es un invitado (tiene ficha de Invitado)? Se guarda en el
+    propio objeto para no preguntarlo otra vez en la misma petición."""
+    if not hasattr(jugador, "_es_invitado"):
+        jugador._es_invitado = jugador.invitaciones.exists()
+    return jugador._es_invitado
+
+
+def circuito_de(jugador):
+    """«tardes» (escuela solo informes), «invitado» (01/12/2026) o «alto_rendimiento»."""
+    if jugador.escuela_id and jugador.escuela.solo_informes:
+        return "tardes"
+    return "invitado" if es_invitado(jugador) else "alto_rendimiento"
+
+
 class Evaluacion(models.Model):
     """Un Informe de Rendimiento de un jugador, hecho por un entrenador.
 
@@ -250,10 +265,11 @@ class Informe(models.Model):
 
     @property
     def circuito(self):
-        """«tardes» (tenis + físico) o «alto_rendimiento» (solo tenis). Desde el
-        10/11/2026 los dos pasan por la validación (decisión 12)."""
-        j = self.jugador
-        return "tardes" if (j.escuela_id and j.escuela.solo_informes) else "alto_rendimiento"
+        """«tardes» (tenis + físico), «alto_rendimiento» (manda el tenis; la
+        física es opcional) o, desde el 01/12/2026, «invitado» (tenis + físico,
+        con el entrenador y el preparador que elige dirección). Desde el
+        10/11/2026 todos pasan por la validación (decisión 12)."""
+        return circuito_de(self.jugador)
 
     @property
     def completo(self):

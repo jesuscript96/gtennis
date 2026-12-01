@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { asignarFisico, asignarInforme, getInformes, getPanelInformes } from "../../../lib/api";
+import InvitadosInformes from "../../../components/InvitadosInformes";
 import { ESTADO_INFORME, abrirParte, textoCiclo, textoParte } from "../../../lib/informes";
 import { fmtLarga } from "../../../lib/torneos";
 
@@ -157,6 +158,7 @@ function PorValidar({ informes }) {
           <Link href={`/informes/${i.id}`} className="card">
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
+              {i.circuito === "invitado" ? "Invitado · " : ""}
               {i.circuito === "alto_rendimiento"
                 ? `Alto rendimiento · Tenis: ${i.tenis?.evaluador || "—"}${i.fisica ? ` · Físico: ${i.fisica.evaluador || "—"}${i.fisica.estado === "TERMINADA" ? "" : " (a medias)"}` : ""}`
                 : `Tenis: ${i.tenis?.evaluador || "—"} · Físico: ${i.fisica?.evaluador || "—"}`}
@@ -181,7 +183,7 @@ function PorEnviar({ informes }) {
           <Link href={`/informes/${i.id}`} className="card">
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
-              {i.circuito === "alto_rendimiento" ? "Alto rendimiento" : "Competición de tardes"}
+              {{ alto_rendimiento: "Alto rendimiento", invitado: "Invitado" }[i.circuito] || "Competición de tardes"}
               {i.validado_por_nombre && ` · aprobado por ${i.validado_por_nombre}`}
               {i.destinatarios.length === 0 && " · falta el correo de la familia"}
             </span>
@@ -200,7 +202,7 @@ function Informes() {
   const [panel, setPanel] = useState(null);
   const [pendientes, setPendientes] = useState([]);
   const [porEnviar, setPorEnviar] = useState([]);
-  const [vista, setVista] = useState(["validar", "enviar"].includes(params.get("vista")) ? params.get("vista") : "jugadores");
+  const [vista, setVista] = useState(["validar", "enviar", "invitados"].includes(params.get("vista")) ? params.get("vista") : "jugadores");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -226,7 +228,8 @@ function Informes() {
       <div>
         <div className="page-head"><h1>Informes</h1></div>
         <p className="help">
-          Los informes de <b>Alto rendimiento</b> de tu color. En «Por validar», los que esperan tu visto
+          Los informes de <b>Alto rendimiento</b> de tu color y los de los <b>invitados</b> que evalúa un
+          entrenador tuyo (o tú). En «Por validar», los que esperan tu visto
           bueno: ábrelos, revisa el PDF y apruébalos o devuélvelos al entrenador con una nota. Al aprobarlos
           puedes enviarlos a la familia, ahora o mañana a las 8:30; los que apruebes sin enviar te esperan
           en «Por enviar». Dirección también puede validarlos y enviarlos.
@@ -261,7 +264,7 @@ function Informes() {
         grupo; la preparación física se suma si el preparador la hace) los validan y los envían <b>dirección</b> y el <b>head coach</b> de
         su color, también aquí en «Por validar». El siguiente toca a los 90 días de validarlo.
       </p>
-      {(panel.puede_validar || panel.puede_enviar) && (
+      {(panel.puede_validar || panel.puede_enviar || panel.ve_invitados) && (
         <div className="tabs-inv" role="tablist">
           <button type="button" role="tab" aria-selected={vista === "jugadores"}
             className={`chip${vista === "jugadores" ? " on" : ""}`} onClick={() => setVista("jugadores")}>Jugadores</button>
@@ -277,11 +280,18 @@ function Informes() {
               Por enviar{porEnviar.length > 0 && <span className="nav-badge">{porEnviar.length}</span>}
             </button>
           )}
+          {panel.ve_invitados && (
+            <button type="button" role="tab" aria-selected={vista === "invitados"}
+              className={`chip${vista === "invitados" ? " on" : ""}`} onClick={() => setVista("invitados")}>
+              Invitados
+            </button>
+          )}
         </div>
       )}
       {vista === "validar" && panel.puede_validar ? <PorValidar informes={pendientes} />
         : vista === "enviar" && panel.puede_enviar ? <PorEnviar informes={porEnviar} />
-          : <Jugadores panel={panel} onPanel={setPanel} />}
+          : vista === "invitados" && panel.ve_invitados ? <InvitadosInformes jugadorInicial={params.get("jugador")} />
+            : <Jugadores panel={panel} onPanel={setPanel} />}
     </div>
   );
 }

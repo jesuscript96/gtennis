@@ -65,6 +65,8 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
         filtro = Q(pk__in=jugadores_que_evalua(user).values("pk"))
         if evalua_tenis_solo_informes(user):
             filtro |= Q(pk__in=jugadores_evaluables_fisico().values("pk"))
+        # Invitados (01/12/2026): el entrenador que le asigna dirección.
+        filtro |= Q(pk__in=informes.invitados_tenis_de(user).values("pk"))
         return Jugador.objects.filter(filtro)
 
     def get_queryset(self):
@@ -78,6 +80,9 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
             # Quien valida los de tardes abre cualquier evaluación de su informe.
             if valida_informes(user):
                 filtro |= Q(informe__isnull=False, jugador__escuela__solo_informes=True)
+            # Invitados: su entrenador y el head coach que valida su informe.
+            filtro |= Q(jugador__in=informes.invitados_tenis_de(user))
+            filtro |= Q(jugador__in=informes.invitados_que_valida(user))
         qs = Evaluacion.objects.filter(filtro).select_related("jugador__escuela", "informe").distinct()
         p = self.request.query_params
         if p.get("jugador"):
@@ -101,10 +106,12 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
         """Los jugadores que puede evaluar de tenis, con su escuela y la fecha
         de su última evaluación de tenis."""
         ultimas = dict(Evaluacion.objects.order_by("fecha").values_list("jugador_id", "fecha"))
+        invitados = set(informes.jugadores_invitados().values_list("pk", flat=True))
         return Response([{
             "id": j.id, "nombre": j.nombre,
             "escuela": j.escuela.nombre if j.escuela_id else "",
             "solo_informes": bool(j.escuela_id and j.escuela.solo_informes),
+            "invitado": j.id in invitados,
             "ultima": str(ultimas[j.id]) if j.id in ultimas else None,
         } for j in self._jugadores().select_related("escuela").order_by("nombre")])
 
@@ -251,7 +258,7 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
         pedido = request.query_params.get("idioma")
         pedido = pedido if pedido in ("ES", "EN") else None
         try:
-            if inf is not None and inf.circuito == "alto_rendimiento":
+            if inf is not None and inf.circuito in ("alto_rendimiento", "invitado"):
                 nombre, contenido = informes.pdf_de(inf, pedido or informes.idioma_pdf(inf))
             else:
                 idioma = pedido or informes.idioma_familia(ev.jugador, ev.idioma)
@@ -320,9 +327,17 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
             qs = qs.filter(jugador_id=self.request.query_params["jugador"])
         return qs
 
+    def _jugadores(self):
+        """A quién se le puede hacer la física: tardes, Alto rendimiento y,
+        desde el 01/12/2026, los invitados que dirección te ha asignado."""
+        return Jugador.objects.filter(Q(pk__in=jugadores_con_fisico().values("pk"))
+                                      | Q(pk__in=informes.invitados_fisica_de(self.request.user).values("pk")))
+
     def perform_create(self, serializer):
         jugador = serializer.validated_data["jugador"]
-        if not jugadores_con_fisico().filter(pk=jugador.pk).exists():
+        if not self._jugadores().filter(pk=jugador.pk).exists():
+            if informes.circuito_de(jugador) == "invitado":
+                raise PermissionDenied("La física de este invitado la hace el preparador que ha elegido dirección.")
             raise PermissionDenied("A ese jugador no se le hace la parte física (solo Competición de tardes y Alto rendimiento).")
         _sin_duplicar(jugador, "fisica")
         ev = serializer.save(evaluador=self.request.user, nombre_evaluador=_nombre_evaluador(self.request.user),
@@ -355,7 +370,7 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
             jugador_id = int(request.query_params.get("jugador"))
         except (TypeError, ValueError):
             raise ValidationError({"jugador": "Falta el jugador."})
-        if not jugadores_con_fisico().filter(pk=jugador_id).exists():
+        if not self._jugadores().filter(pk=jugador_id).exists():
             raise PermissionDenied("A ese jugador no se le hace la parte física.")
         return Response({"anterior": anteriores.fisica(jugador_id)})
 
@@ -370,12 +385,14 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         ultimas = {}
         for ev in EvaluacionFisica.objects.order_by("fecha").values("jugador_id", "fecha", "estado"):
             ultimas[ev["jugador_id"]] = ev
+        invitados = set(informes.jugadores_invitados().values_list("pk", flat=True))
         return Response([{
             "id": j.id, "nombre": j.nombre, "edad": j.edad, "foto": j.foto_url or "",
             "escuela": j.escuela.nombre if j.escuela_id else "",
             "solo_informes": bool(j.escuela_id and j.escuela.solo_informes),
+            "invitado": j.id in invitados,
             "ultima": str(ultimas[j.id]["fecha"]) if j.id in ultimas else None,
-        } for j in jugadores_con_fisico()])
+        } for j in self._jugadores().select_related("escuela").order_by("nombre")])
 
     @action(detail=False)
     def reparto(self, request):
@@ -389,17 +406,22 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         for ev in EvaluacionFisica.objects.order_by("fecha", "id").values("id", "jugador_id", "fecha", "estado"):
             ultimas[ev["jugador_id"]] = ev
         persona = lambda u: {"id": u.id, "nombre": _nombre_evaluador(u)}  # noqa: E731
+        # Los invitados con preparador asignado (01/12/2026) salen aparte y en
+        # solo lectura: los asigna dirección en Informes › Invitados.
+        invitados = (informes.jugadores_invitados().filter(asignacion_fisica__isnull=False)
+                     .select_related("escuela").order_by("nombre"))
+        fila = lambda j, c: {  # noqa: E731
+            "id": j.id, "nombre": j.nombre, "edad": j.edad, "circuito": c,
+            "evaluador": persona(asignados[j.id]) if j.id in asignados else None,
+            "ultima": None if j.id not in ultimas else {
+                "id": ultimas[j.id]["id"], "fecha": str(ultimas[j.id]["fecha"]),
+                "estado": ultimas[j.id]["estado"]},
+        }
         return Response({
-            "jugadores": [{
-                "id": j.id, "nombre": j.nombre, "edad": j.edad,
-                "circuito": informes.circuito_de(j),
-                "evaluador": persona(asignados[j.id]) if j.id in asignados else None,
-                "ultima": None if j.id not in ultimas else {
-                    "id": ultimas[j.id]["id"], "fecha": str(ultimas[j.id]["fecha"]),
-                    "estado": ultimas[j.id]["estado"]},
-            } for j in jugadores_con_fisico()],
+            "jugadores": ([fila(j, informes.circuito_de(j)) for j in jugadores_con_fisico()]
+                          + [fila(j, "invitado") for j in invitados]),
             "evaluadores": {c: [persona(u) for u in informes.evaluadores_fisico(c)]
-                            for c in ("tardes", "alto_rendimiento")},
+                            for c in ("tardes", "alto_rendimiento", "invitado")},
             "puede_asignar": coordina_fisico(request.user),
             "yo": request.user.id,
         })
@@ -476,6 +498,8 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 q |= Q(jugador__escuela__solo_informes=True)
             if es_coach(u):
                 q |= Q(jugador__in=jugadores_que_evalua(u, base=Jugador.objects.all()))
+                # Invitados (01/12/2026): los que evalúa un entrenador de su bloque.
+                q |= Q(jugador__in=informes.invitados_que_valida(u))
             qs = qs.filter(q).distinct()
         p = self.request.query_params
         if p.get("estado"):
@@ -486,6 +510,9 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
 
     def _validador(self, inf):
         if not informes.puede_validar(self.request.user, inf):
+            if inf.circuito == "invitado":
+                raise PermissionDenied("Los informes de invitados los validan dirección y el head coach del "
+                                       "entrenador que lo evalúa.")
             if inf.circuito == "alto_rendimiento":
                 raise PermissionDenied("Los informes de Alto rendimiento los validan dirección y el head coach de su color.")
             raise PermissionDenied("Validan quienes tienen la función «Valida informes» (Club → Personas y funciones).")
@@ -536,6 +563,8 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                                          for u in informes.evaluadores_tenis_por_defecto()],
                          # La física la reparte quien coordina la preparación física (19/11/2026).
                          "puede_asignar_fisico": coordina_fisico(request.user),
+                         # Invitados (01/12/2026): dirección elige quién los evalúa.
+                         "ve_invitados": es_direccion(request.user),
                          "preparadores": [{"id": u.id, "nombre": _nombre_evaluador(u)}
                                           for u in informes.evaluadores_fisico("tardes")]})
 
@@ -561,6 +590,113 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 raise ValidationError({"detail": "Ese entrenador no hace informes de Competición de tardes."})
         informes.asignar(jugadores, evaluador, request.user)
         return self.panel(request)
+
+    # --- Invitados (01/12/2026) --------------------------------------------
+    # Dirección decide a qué invitado se evalúa: le da el tenis a un entrenador
+    # (cualquiera) y la física a un preparador. Lo validan dirección y el head
+    # coach de ese entrenador.
+
+    def _solo_direccion(self):
+        if not es_direccion(self.request.user):
+            raise PermissionDenied("A qué invitados se evalúa, y quién, lo decide dirección.")
+
+    @action(detail=False)
+    def invitados(self, request):
+        """Cada invitado con sus visitas, quién le evalúa (tenis y física), su
+        informe en marcha y el último validado, y entre quiénes se elige."""
+        from academy.models import VisitaInvitado
+
+        self._solo_direccion()
+        hoy = timezone.localdate()
+        jugadores = list(informes.jugadores_invitados().select_related("escuela").order_by("nombre"))
+        ids = [j.id for j in jugadores]
+        fechas = {}
+        for jid, f in (VisitaInvitado.objects
+                       .filter(invitado__jugador_creado_id__in=ids, estado=VisitaInvitado.Estado.APROBADA)
+                       .values_list("invitado__jugador_creado_id", "fecha")):
+            fechas.setdefault(jid, set()).add(f)
+        abiertos, ultimos = {}, {}
+        for inf in (Informe.objects.filter(jugador_id__in=ids).select_related("tenis", "fisica")
+                    .order_by("creado")):
+            if inf.estado == Informe.Estado.VALIDADO:
+                if inf.validado_en and (inf.jugador_id not in ultimos
+                                        or inf.validado_en > ultimos[inf.jugador_id].validado_en):
+                    ultimos[inf.jugador_id] = inf
+            else:
+                abiertos[inf.jugador_id] = inf
+        fotos = set(FotoJugador.objects.filter(jugador_id__in=ids).values_list("jugador_id", flat=True))
+        tenis = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.filter(jugador_id__in=ids)
+                 .select_related("evaluador__entrenador")}
+        fisica = {a.jugador_id: a.evaluador for a in AsignacionFisica.objects.filter(jugador_id__in=ids)
+                  .select_related("evaluador__entrenador")}
+        persona = lambda u: None if u is None else {"id": u.id, "nombre": _nombre_evaluador(u)}  # noqa: E731
+
+        def visitas(jid):
+            dias = sorted(fechas.get(jid, ()))
+            antes = [d for d in dias if d < hoy]
+            despues = [d for d in dias if d >= hoy]
+            return {"dias": len(dias), "hoy": hoy in dias,
+                    "ultima": str(antes[-1]) if antes else None,
+                    "proxima": str(despues[0]) if despues else None}
+
+        out = []
+        for j in jugadores:
+            inf, ult = abiertos.get(j.id), ultimos.get(j.id)
+            out.append({
+                "id": j.id, "nombre": j.nombre, "edad": j.edad, "foto": j.id in fotos,
+                "escuela": j.escuela.nombre if j.escuela_id else "",
+                "visitas": visitas(j.id),
+                "evaluador": persona(tenis.get(j.id)),
+                "preparador": persona(fisica.get(j.id)),
+                "informe": None if inf is None else {
+                    "id": inf.id, "estado": inf.estado,
+                    "tenis": {"id": inf.tenis_id, "estado": inf.tenis.estado} if inf.tenis else None,
+                    "fisica": {"id": inf.fisica_id, "estado": inf.fisica.estado} if inf.fisica else None,
+                    "devuelto_partes": inf.devuelto_partes,
+                },
+                "ultimo": None if ult is None else {
+                    "id": ult.id, "fecha": str(timezone.localtime(ult.validado_en).date())},
+            })
+        return Response({
+            "jugadores": out, "yo": request.user.id,
+            "entrenadores": [persona(u) for u in informes.entrenadores_invitados()],
+            "preparadores": [persona(u) for u in informes.preparadores_invitados()],
+        })
+
+    @action(detail=False, methods=["post"], url_path="invitados/asignar")
+    def asignar_invitado(self, request):
+        """`{jugador, entrenador?: id | null, preparador?: id | null}`: dirección
+        da (o quita) el tenis y/o la física de un invitado. Solo cambia lo que
+        se manda. Devuelve la lista de invitados actualizada."""
+        self._solo_direccion()
+        try:
+            jugador_id = int(request.data.get("jugador"))
+        except (TypeError, ValueError):
+            raise ValidationError({"detail": "Falta el invitado."})
+        jugador = informes.jugadores_invitados().filter(pk=jugador_id).first()
+        if jugador is None:
+            raise ValidationError({"detail": "Ese jugador no es un invitado."})
+        partes = {}
+        for campo, opciones, que in (("entrenador", informes.entrenadores_invitados, "un entrenador"),
+                                     ("preparador", informes.preparadores_invitados, "un preparador físico")):
+            if campo not in request.data:
+                continue
+            valor = request.data.get(campo)
+            if valor in (None, ""):
+                partes[campo] = None
+                continue
+            try:
+                uid = int(valor)
+            except (TypeError, ValueError):
+                raise ValidationError({"detail": "Datos no válidos."})
+            elegido = next((u for u in opciones() if u.pk == uid), None)
+            if elegido is None:
+                raise ValidationError({"detail": f"Esa persona no es {que} en activo."})
+            partes[campo] = elegido
+        if not partes:
+            raise ValidationError({"detail": "Elige el entrenador o el preparador."})
+        informes.asignar_invitado(jugador, request.user, **partes)
+        return self.invitados(request)
 
     @action(detail=True)
     def pdf(self, request, pk=None):
@@ -606,7 +742,7 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
 
     def _remitente(self):
         u, no = self.request.user, ("Envían los informes dirección, Administración, quien tenga la función y, "
-                                    "los de Alto rendimiento, el head coach de su color.")
+                                    "los de Alto rendimiento y los de invitados, el head coach que los valida.")
         if not (envia_informes(u) or es_coach(u)):
             raise PermissionDenied(no)
         inf = self.get_object()
@@ -776,6 +912,12 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
             jugador = jugadores_evaluables_fisico().filter(pk=jugador_id).first()
         if jugador is None:
             jugador = jugadores_que_evalua(u, base=Jugador.objects.all()).filter(pk=jugador_id).first()
+        if jugador is None:
+            # Invitados (01/12/2026): quien le evalúa (tenis o física) y quien valida.
+            jugador = Jugador.objects.filter(
+                Q(pk__in=informes.invitados_tenis_de(u).values("pk"))
+                | Q(pk__in=informes.invitados_fisica_de(u).values("pk"))
+                | Q(pk__in=informes.invitados_que_valida(u).values("pk"))).filter(pk=jugador_id).first()
         if jugador is None:
             raise PermissionDenied("Ese jugador no es de los que evalúas.")
         if request.method == "GET":

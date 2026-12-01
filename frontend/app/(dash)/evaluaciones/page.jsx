@@ -17,6 +17,14 @@ const ESTADO_INFORME = {
   VALIDADO: ["Validada", "ok"],
 };
 
+/** Las opciones del desplegable por escuela; con una sola, sin grupos.
+ * Invitados (01/12/2026): los que dirección te ha pedido evaluar. */
+function Grupos({ grupos, opcion }) {
+  const llenos = grupos.filter(([, l]) => l.length > 0);
+  if (llenos.length <= 1) return llenos.flatMap(([, l]) => l.map(opcion));
+  return llenos.map(([t, l]) => <optgroup key={t} label={t}>{l.map(opcion)}</optgroup>);
+}
+
 function EstadoEvaluacion({ e }) {
   if (e.estado === "BORRADOR") return <span className="pill pend">A medias · {e.puntuados}/34</span>;
   const [texto, pill] = ESTADO_INFORME[e.informe?.estado] || ["Terminada", "ok"];
@@ -55,7 +63,8 @@ function Tenis({ pestanas }) {
     !q || e.jugador_nombre.toLowerCase().includes(q) || e.nombre_evaluador.toLowerCase().includes(q));
   // Competición de tardes va aparte en el desplegable (27/10/2026).
   const tardes = jugadores.filter((j) => j.solo_informes);
-  const resto = jugadores.filter((j) => !j.solo_informes);
+  const invitados = jugadores.filter((j) => j.invitado);
+  const resto = jugadores.filter((j) => !j.solo_informes && !j.invitado);
   const opcion = (j) => (
     <option key={j.id} value={j.id}>{j.nombre}{j.ultima ? ` · última ${fmtLarga(j.ultima)}` : ""}</option>
   );
@@ -71,6 +80,8 @@ function Tenis({ pestanas }) {
         En <b>Alto rendimiento</b> evalúas a los jugadores de tu grupo (el head coach, a los de su
         color); al terminar, el informe pasa a validar (lo validan el <b>head coach</b> de su
         color y <b>dirección</b>) y, si te lo devuelven, te llega un aviso con lo que hay que corregir.
+        Si dirección te pide evaluar a un <b>invitado</b>, te sale en el grupo «Invitados»: su informe
+        lleva también la física y lo valida el head coach de tu color.
       </p>
 
       <div className="card eval-nueva">
@@ -78,12 +89,8 @@ function Tenis({ pestanas }) {
         <div className="eval-nueva-fila">
           <select id="eval-jugador" value={elegido} onChange={(e) => setElegido(e.target.value)}>
             <option value="">Elige jugador…</option>
-            {tardes.length > 0 && resto.length > 0 ? (
-              <>
-                <optgroup label="Competición de tardes">{tardes.map(opcion)}</optgroup>
-                <optgroup label="Alto rendimiento">{resto.map(opcion)}</optgroup>
-              </>
-            ) : jugadores.map(opcion)}
+            <Grupos grupos={[["Competición de tardes", tardes], ["Alto rendimiento", resto],
+              ["Invitados", invitados]]} opcion={opcion} />
           </select>
           <button type="button" className="btn" disabled={!elegido || creando} onClick={empezar}>
             {creando ? "Creando…" : "Empezar"}
@@ -176,7 +183,8 @@ function FisicoHechas() {
   const sinEvaluar = jugadores.filter((j) => !j.ultima).length;
   // Desde el 17/11/2026 la física también es de Alto rendimiento: dos grupos en el desplegable.
   const tardes = jugadores.filter((j) => j.solo_informes);
-  const resto = jugadores.filter((j) => !j.solo_informes);
+  const invitados = jugadores.filter((j) => j.invitado);
+  const resto = jugadores.filter((j) => !j.solo_informes && !j.invitado);
   const opcion = (j) => (
     <option key={j.id} value={j.id}>
       {j.nombre}{j.ultima ? ` · última ${fmtLarga(j.ultima)}` : " · sin evaluar"}
@@ -191,7 +199,8 @@ function FisicoHechas() {
         guarda bloque a bloque, así que puedes dejarla a medias y seguir otro día. En Competición de
         tardes el informe espera a que estén tenis y física; en Alto rendimiento la física se suma al
         informe de tenis (en el mismo PDF) y no hace falta para validarlo, pero si la empiezas hay que
-        terminarla antes de aprobarlo.
+        terminarla antes de aprobarlo. Los <b>invitados</b> que dirección te pide evaluar salen en su propio
+        grupo: su informe espera a que estén tenis y física, como el de tardes.
       </p>
 
       <div className="card eval-nueva">
@@ -199,12 +208,8 @@ function FisicoHechas() {
         <div className="eval-nueva-fila">
           <select id="fis-jugador" value={elegido} onChange={(e) => setElegido(e.target.value)}>
             <option value="">Elige jugador…</option>
-            {tardes.length > 0 && resto.length > 0 ? (
-              <>
-                <optgroup label="Competición de tardes">{tardes.map(opcion)}</optgroup>
-                <optgroup label="Alto rendimiento">{resto.map(opcion)}</optgroup>
-              </>
-            ) : jugadores.map(opcion)}
+            <Grupos grupos={[["Competición de tardes", tardes], ["Alto rendimiento", resto],
+              ["Invitados", invitados]]} opcion={opcion} />
           </select>
           <button type="button" className="btn" disabled={!elegido || creando} onClick={empezar}>
             {creando ? "Creando…" : "Empezar"}

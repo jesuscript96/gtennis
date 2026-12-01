@@ -458,6 +458,10 @@ export const altaEquipoTardes = (usuario, funcion) =>
 export const bajaEquipoTardes = (id) => req(`/tardes/equipo/${id}/`, { method: "DELETE" });
 export const asignarInforme = (jugadores, evaluador) =>
   req("/informes/asignar/", { method: "POST", body: JSON.stringify({ jugadores, evaluador }) });
+// Invitados (01/12/2026): dirección elige quién evalúa el tenis y la física de cada uno.
+export const getInformesInvitados = () => req("/informes/invitados/");
+export const asignarInvitado = (jugador, partes) =>
+  req("/informes/invitados/asignar/", { method: "POST", body: JSON.stringify({ jugador, ...partes }) });
 export const getInformes = async (params = {}) => {
   const s = new URLSearchParams(params).toString();
   return rows(await req(entera(`/informes/${s ? `?${s}` : ""}`)));

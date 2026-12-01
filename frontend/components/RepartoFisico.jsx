@@ -11,7 +11,7 @@ import { fmtLarga } from "../lib/torneos";
 // tienen «Evalúa física de Alto rendimiento» y en Competición de tardes entre el
 // equipo de física de tardes. Los demás ven el reparto y sus «Asignados a mí».
 
-const ESCUELAS = [["tardes", "Competición de tardes"], ["alto_rendimiento", "Alto rendimiento"]];
+const ESCUELAS = [["tardes", "Competición de tardes"], ["alto_rendimiento", "Alto rendimiento"], ["invitado", "Invitados"]];
 
 function pasa(j, filtro, yo) {
   if (filtro === "mios") return j.evaluador?.id === yo;
@@ -44,7 +44,8 @@ function Fila({ j, datos, asignar, guardando }) {
         <span className={`pill ${pill}`}>{texto}</span>
       </div>
       <div className="inf-fila-partes">
-        {datos.puede_asignar ? (
+        {/* Los invitados (01/12/2026) los asigna dirección en Informes › Invitados. */}
+        {datos.puede_asignar && j.circuito !== "invitado" ? (
           <label className="inf-asignado">
             Lo evalúa:
             <select value={j.evaluador?.id || ""} disabled={guardando}
@@ -139,7 +140,10 @@ export default function RepartoFisico() {
         return (
           <section key={c} className="reparto-escuela">
             <h2 className="reparto-titulo">{titulo} <span className="eval-lista-meta">· {lista.length}</span></h2>
-            {datos.puede_asignar && sin.length > 0 && (
+            {c === "invitado" && (
+              <p className="eval-nota">A quién se evalúa de los invitados, y quién, lo elige dirección en Informes › Invitados.</p>
+            )}
+            {datos.puede_asignar && c !== "invitado" && sin.length > 0 && (
               <Masivo key={`${c}-${sin.length}`} ids={sin} equipo={datos.evaluadores[c]} asignar={asignar} guardando={guardando} />
             )}
             <ul className="inf-lista">

@@ -21,7 +21,9 @@ export default function InformeDeLaEvaluacion({ informe, parte }) {
   return (
     <div className={`informe-de-eval${devuelta ? " devuelta" : ""}`}>
       <span>
-        {informe.circuito === "alto_rendimiento"
+        {informe.circuito === "invitado"
+          ? <>Es el <b>informe de invitado</b> (tenis + preparación física, en el mismo PDF): cuando estén las dos partes pasa a validar (<b>dirección</b> o el <b>head coach</b> del entrenador).{" "}</>
+          : informe.circuito === "alto_rendimiento"
           ? (parte === "fisico"
             ? <>Se suma a su <b>informe</b> de Alto rendimiento (tenis + preparación física, en el mismo PDF). Quien valida el informe tiene que esperar a que la termines.{" "}</>
             : <>Es su <b>informe</b> de Alto rendimiento: al terminarla pasa a validar (el <b>head coach</b> de su color o <b>dirección</b>); si hay física, va en el mismo PDF.{" "}</>)

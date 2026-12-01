@@ -33,7 +33,7 @@ TEXTOS = {
         "sin_observaciones": "Sin observaciones", "sin_resultados": "Sin resultados registrados",
         "fisico_titulo": "Preparación física", "fisico_sub": "Evaluación trimestral del preparador físico. Cada aspecto del 1 al 5.",
         "tenis": "Tenis", "preparador": "Preparación física", "vs_anterior": "vs. informe anterior",
-        "academia_tardes": "Competición de tardes",
+        "academia_tardes": "Competición de tardes", "academia_invitado": "Jugador invitado",
         "meses": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                   "septiembre", "octubre", "noviembre", "diciembre"],
     },
@@ -48,7 +48,7 @@ TEXTOS = {
         "sin_observaciones": "No observations", "sin_resultados": "No results recorded",
         "fisico_titulo": "Physical preparation", "fisico_sub": "Quarterly assessment by the strength and conditioning coach. Each aspect from 1 to 5.",
         "tenis": "Tennis", "preparador": "Physical preparation", "vs_anterior": "vs. previous report",
-        "academia_tardes": "Afternoon competition",
+        "academia_tardes": "Afternoon competition", "academia_invitado": "Guest player",
         "meses": ["January", "February", "March", "April", "May", "June", "July", "August",
                   "September", "October", "November", "December"],
     },
@@ -275,6 +275,9 @@ def datos_informe(inf, idioma="ES"):
     d = datos(inf.tenis, idioma)
     if inf.circuito == "tardes":
         d["t"] = {**d["t"], "academia": d["t"]["academia_tardes"]}
+    elif inf.circuito == "invitado":
+        # Invitados (01/12/2026): cabecera propia; su informe no es trimestral.
+        d["t"] = {**d["t"], "academia": d["t"]["academia_invitado"]}
     previo = anterior(inf)
     if previo and previo.tenis:
         # Si el anterior se puntuó con otra escala (del 1 al 5), se lleva a la de ahora.
@@ -294,6 +297,14 @@ def datos_informe(inf, idioma="ES"):
 
     d["fisico"] = (datos_fisico(inf, idioma)
                    if inf.fisica and inf.fisica.estado == EvaluacionFisica.Estado.TERMINADA else None)
+    if d["fisico"] and inf.circuito == "invitado":
+        d["fisico"]["sub"] = (d["fisico"]["sub"].replace("Evaluación trimestral del", "Evaluación del")
+                              .replace("Quarterly assessment by", "Assessment by"))
+        sin_ciclo = {"puntos_fuertes": ("Puntos fuertes", "Strengths"),
+                     "a_mejorar": ("Aspectos físicos prioritarios a mejorar", "Physical priorities to work on")}
+        for (clave, _), texto in zip(catalogo.TEXTOS_FISICO, d["fisico"]["textos"]):
+            if clave in sin_ciclo:
+                texto["etiqueta"] = sin_ciclo[clave][1 if idioma == "EN" else 0]
     d["foto"] = _foto_subida(inf.jugador) or d["foto"]
     if inf.validado_en:
         d["fecha"] = _fecha(timezone.localtime(inf.validado_en).date(), d["t"])

@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   getInvitados, crearInvitado, editarInvitado, aprobarInvitado, rechazarInvitado,
   anadirDiasInvitado, borrarInvitado, editarVisita, quitarVisita, aprobarVisita,
@@ -380,6 +381,11 @@ function ListaInvitados({ items, cat, esAdmin, user, accion, franjas, divNombre,
                               title="La ficha y sus días pendientes">Aprobar</button>
                             <button className="btn danger sm" onClick={() => accion(() => rechazarInvitado(i.id))}>Rechazar</button>
                           </>
+                        )}
+                        {/* Informe de invitado (01/12/2026): dirección elige quién le evalúa. */}
+                        {user?.gestion_deportiva && i.jugador_creado && (
+                          <Link className="btn ghost sm" href={`/informes?vista=invitados&jugador=${i.jugador_creado}`}
+                            title="Elegir entrenador y preparador para su informe">Evaluar</Link>
                         )}
                         {esAdmin && !i.jugador_creado && (
                           <button className="btn ghost sm" title="Borrar invitado"

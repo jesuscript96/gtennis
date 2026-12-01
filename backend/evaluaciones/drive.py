@@ -267,6 +267,24 @@ def _carpeta_ar(s, destino):
                          min(AR_TRAMOS_QUE_EXISTEN, len(_tramos(settings.DRIVE_AR_RUTA))))
 
 
+# Invitados (01/12/2026): igual, en una carpeta «Invitados» dentro de «Gestion
+# deportiva». Hasta «Gestion deportiva» ya existe; lo demás lo crea la app.
+INV_TRAMOS_QUE_EXISTEN = 2
+
+
+def _carpeta_inv(s, destino):
+    return _carpeta_club(s, settings.DRIVE_INV_RUTA, destino, "inv:",
+                         min(INV_TRAMOS_QUE_EXISTEN, len(_tramos(settings.DRIVE_INV_RUTA))))
+
+
+def _carpeta_circuito(s, inf, destino):
+    if inf.circuito == "alto_rendimiento":
+        return _carpeta_ar(s, destino)
+    if inf.circuito == "invitado":
+        return _carpeta_inv(s, destino)
+    return _carpeta_ct(s, destino)
+
+
 def subir_informe(inf, idioma="ES", copia_es=False):
     """Deja el PDF del informe en la carpeta que le toca por su estado y
     reescribe el mismo fichero: solo se guarda la última versión. Con
@@ -280,10 +298,11 @@ def subir_informe(inf, idioma="ES", copia_es=False):
         destino = "validados" if inf.estado == inf.Estado.VALIDADO else "pendientes"
         if ct_configurado():
             s = _sesion(settings.DRIVE_CT_USUARIO)
-            carpeta = _carpeta_ar(s, destino) if inf.circuito == "alto_rendimiento" else _carpeta_ct(s, destino)
+            carpeta = _carpeta_circuito(s, inf, destino)
         else:
             s = _sesion()
-            escuela = inf.jugador.escuela.nombre if inf.jugador.escuela_id else "Sin escuela"
+            escuela = ("Invitados" if inf.circuito == "invitado" else
+                       inf.jugador.escuela.nombre if inf.jugador.escuela_id else "Sin escuela")
             carpeta = _carpeta_ruta(s, [escuela, inf.jugador.nombre.strip(), SUBCARPETA[destino]])
         nombre, contenido = pdf.nombre_informe(inf, idioma), pdf.generar_informe(inf, idioma)
         params = {**COMUN, "uploadType": "multipart", "fields": "id,webViewLink,parents"}
@@ -326,7 +345,8 @@ def comprobar_rutas():
         return {"error": "Drive del club no conectado."}
     s = _sesion(settings.DRIVE_CT_USUARIO)
     out = {}
-    for escuela, ruta in (("tardes", settings.DRIVE_CT_RUTA), ("alto_rendimiento", settings.DRIVE_AR_RUTA)):
+    for escuela, ruta in (("tardes", settings.DRIVE_CT_RUTA), ("alto_rendimiento", settings.DRIVE_AR_RUTA),
+                          ("invitado", settings.DRIVE_INV_RUTA)):
         fila = {"ruta": ruta}
         try:
             padre = "root"

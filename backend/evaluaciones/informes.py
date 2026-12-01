@@ -1,7 +1,9 @@
 """El circuito del informe de Competición de tardes (27/10/2026) y, desde el
 10/11/2026, también de Alto rendimiento (lo valida dirección y el head coach de
 su color). Desde el 17/11/2026 el de Alto rendimiento puede llevar además la
-parte física (opcional: manda el tenis).
+parte física (opcional: manda el tenis). Desde el 01/12/2026, los invitados:
+dirección elige el entrenador (tenis) y el preparador (física) de cada uno, y
+lo validan dirección y el head coach de ese entrenador.
 
 Tenis y físico se hacen por separado; cada uno queda colgando del informe
 abierto de su jugador. Cuando las dos partes están terminadas, el informe pasa
@@ -163,8 +165,11 @@ def pdf_de(inf, idioma="ES"):
 
 def puede_validar(user, inf):
     """Quién aprueba, devuelve o reabre este informe. Alto rendimiento
-    (12/11/2026): dirección y el head coach de su color. Tardes: quien tiene
-    «Valida informes»."""
+    (12/11/2026): dirección y el head coach de su color. Invitados
+    (01/12/2026): dirección y el head coach del entrenador que le ha asignado
+    dirección. Tardes: quien tiene «Valida informes»."""
+    if inf.circuito == "invitado":
+        return es_direccion(user) or any(u.pk == user.pk for u in head_coaches_invitado(inf.jugador))
     if inf.circuito == "alto_rendimiento":
         if es_direccion(user):
             return True
@@ -186,7 +191,8 @@ def puede_enviar(user, inf):
 
     if envia_informes(user):
         return True
-    return inf.circuito == "alto_rendimiento" and es_coach(user) and puede_validar(user, inf)
+    # El de un invitado, el head coach que lo valida (01/12/2026).
+    return inf.circuito in ("alto_rendimiento", "invitado") and es_coach(user) and puede_validar(user, inf)
 
 
 def head_coaches_de(jugador):
@@ -203,6 +209,8 @@ def head_coaches_de(jugador):
 
 def usuarios_validan(inf):
     """A quién se avisa de que este informe está listo para validar."""
+    if inf.circuito == "invitado":
+        return usuarios_direccion() + head_coaches_invitado(inf.jugador)
     if inf.circuito == "alto_rendimiento":
         return usuarios_direccion() + head_coaches_de(inf.jugador)
     return usuarios_avisar_validar()
@@ -333,8 +341,9 @@ def aprobar(inf, usuario, destinatarios):
     inf.save()
     guardar_correos_en_ficha(inf.jugador, destinatarios)
     aviso_drive = guardar_en_drive(inf)
+    siguiente = "" if inf.circuito == "invitado" else " El siguiente toca en unos 90 días."
     _avisar(autores(inf), f"Informe de {inf.jugador.nombre} validado",
-            "Ya está validado y en la carpeta «Validados» de Drive. El siguiente toca en unos 90 días.")
+            f"Ya está validado y en la carpeta «Validados» de Drive.{siguiente}")
     return aviso_drive
 
 
@@ -443,9 +452,12 @@ def _correo_de_la_cuenta():
 def head_coaches(inf):
     """Quién atiende a la familia si responde (19/11/2026): en tardes, quien
     coordina Competición de tardes; en Alto rendimiento, el head coach del
-    color de su entrenador responsable."""
+    color de su entrenador responsable; en un invitado, el head coach del
+    entrenador que le evalúa."""
     from academy.scope import coaches_del_entrenador
 
+    if inf.circuito == "invitado":
+        return head_coaches_invitado(inf.jugador)
     if inf.circuito == "alto_rendimiento":
         return [u for u in coaches_del_entrenador(inf.jugador.entrenador_responsable) if u.is_active]
     return coordinadores()
@@ -653,8 +665,10 @@ def preparadores():
 
 
 def circuito_de(jugador):
-    """«tardes» (escuela solo informes) o «alto_rendimiento»."""
-    return "tardes" if jugador.escuela_id and jugador.escuela.solo_informes else "alto_rendimiento"
+    """«tardes» (escuela solo informes), «invitado» o «alto_rendimiento»."""
+    from .models import circuito_de as _circuito
+
+    return _circuito(jugador)
 
 
 def evaluadores_fisico(circuito):
@@ -663,6 +677,8 @@ def evaluadores_fisico(circuito):
     «Evalúa física de Alto rendimiento». Sin nadie marcado, los preparadores."""
     if circuito == "tardes":
         return preparadores()
+    if circuito == "invitado":
+        return preparadores_invitados()
     return _usuarios(funciones__codigo=FISICO_AR) or _usuarios(role="PREPARADOR")
 
 
@@ -710,3 +726,119 @@ def asignar_fisico(jugadores, evaluador, por):
                 f"Te toca la parte física del informe de: {_lista(nuevos)}. Los tienes en Evaluaciones "
                 f"físicas › Jugadores, en «Asignados a mí».")
     return nuevos
+
+
+# --- Invitados (01/12/2026) -----------------------------------------------------
+# Dirección decide, cuando quiere, que se evalúe a un invitado: le asigna el
+# entrenador que hace el tenis (cualquiera) y el preparador que hace la física.
+# El informe lleva las dos partes, como el de tardes, y lo validan dirección y
+# el head coach de ese entrenador. Sin ciclo de 90 días: si se le vuelve a
+# evaluar, se abre un informe nuevo.
+
+def jugadores_invitados(base=None):
+    """Los jugadores que son invitados (con ficha de Invitado), activos o no."""
+    from academy.models import Jugador
+
+    qs = base if base is not None else Jugador.objects.all()
+    return qs.filter(invitaciones__isnull=False).exclude(escuela__solo_informes=True).distinct()
+
+
+def entrenadores_invitados():
+    """A quién puede dar dirección el tenis de un invitado: cualquier
+    entrenador o head coach en activo."""
+    from django.db.models import Q
+
+    return _usuarios(Q(entrenador__activo=True) | Q(coach__activo=True), ~Q(role="PREPARADOR"))
+
+
+def preparadores_invitados():
+    """A quién puede dar dirección la física de un invitado: los preparadores
+    y quien está en el equipo de física de tardes o de Alto rendimiento."""
+    from django.db.models import Q
+
+    return _usuarios(Q(role="PREPARADOR") | Q(tardes__funcion=MiembroTardes.Funcion.FISICO)
+                     | Q(funciones__codigo=FISICO_AR))
+
+
+def evaluador_invitado(jugador):
+    """El entrenador (usuario) al que dirección ha dado el tenis del invitado."""
+    a = AsignacionInforme.objects.filter(jugador=jugador).select_related("evaluador").first()
+    return a.evaluador if a else None
+
+
+def head_coaches_invitado(jugador):
+    """Los head coaches del entrenador que evalúa al invitado: validan su
+    informe con dirección y les llegan las respuestas de la familia. Si ese
+    entrenador es él mismo head coach, también él."""
+    from academy.scope import coaches_del_entrenador
+
+    u = evaluador_invitado(jugador)
+    if u is None:
+        return []
+    out = [u] if es_coach(u) else []
+    out += [c for c in coaches_del_entrenador(getattr(u, "entrenador", None)) if c.is_active]
+    vistos, unicos = set(), []
+    for c in out:
+        if c.pk not in vistos:
+            vistos.add(c.pk)
+            unicos.append(c)
+    return unicos
+
+
+def invitados_en_evaluacion():
+    """Los invitados a los que dirección ha mandado evaluar (con entrenador o
+    preparador asignado) o que ya tienen algún informe."""
+    from django.db.models import Q
+
+    return jugadores_invitados().filter(Q(asignacion_informe__isnull=False) | Q(asignacion_fisica__isnull=False)
+                                        | Q(informes__isnull=False)).distinct()
+
+
+def invitados_tenis_de(user):
+    """Los invitados cuyo tenis puede hacer `user`: el entrenador asignado y,
+    de todos los que se están evaluando, dirección."""
+    if es_direccion(user):
+        return invitados_en_evaluacion()
+    return jugadores_invitados().filter(asignacion_informe__evaluador=user)
+
+
+def invitados_fisica_de(user):
+    """Los invitados cuya física puede hacer `user`: el preparador asignado y,
+    de todos los que se están evaluando, dirección."""
+    if es_direccion(user):
+        return invitados_en_evaluacion()
+    return jugadores_invitados().filter(asignacion_fisica__evaluador=user)
+
+
+def invitados_que_valida(user):
+    """Los invitados cuyos informes valida `user` como head coach: los que
+    evalúa un entrenador de su bloque (o él mismo). Dirección, todos."""
+    from django.db.models import Q
+
+    if es_direccion(user):
+        return jugadores_invitados()
+    if not es_coach(user):
+        return jugadores_invitados().none()
+    ents = user.coach.entrenadores.all()
+    return jugadores_invitados().filter(Q(asignacion_informe__evaluador__entrenador__in=ents)
+                                        | Q(asignacion_informe__evaluador=user)).distinct()
+
+
+def asignar_invitado(jugador, por, **partes):
+    """Dirección da (o quita, con None) el tenis (`entrenador`) y/o la física
+    (`preparador`) de un invitado. Al nuevo le llega un aviso. Solo cambia las
+    partes que se pasan."""
+    if "entrenador" in partes:
+        u = partes["entrenador"]
+        nuevos = _asignar(AsignacionInforme, [jugador], u, por)
+        if nuevos and u.pk != por.pk:
+            _avisar([u], f"Evaluación del invitado {jugador.nombre}",
+                    f"Dirección te ha pedido la evaluación de tenis de {jugador.nombre}, que está con nosotros "
+                    f"como invitado. Lo tienes en Rendimiento → Evaluaciones, en «Nueva evaluación».")
+    if "preparador" in partes:
+        u = partes["preparador"]
+        nuevos = _asignar(AsignacionFisica, [jugador], u, por)
+        if nuevos and u.pk != por.pk:
+            _avisar([u], f"Evaluación física del invitado {jugador.nombre}",
+                    f"Dirección te ha pedido la evaluación física de {jugador.nombre}, que está con nosotros "
+                    f"como invitado. Lo tienes en Evaluaciones físicas › Jugadores, en «Asignados a mí».")

@@ -265,9 +265,14 @@ export default function InformePage() {
     <div>
       <div className="page-head">
         <h1>{inf.jugador_nombre}<span className="h1-sub"> · informe{inf.version > 1 ? ` v${inf.version}` : ""}</span></h1>
-        <Link href="/informes" className="btn ghost sm">Todos los informes</Link>
+        <Link href={inf.circuito === "invitado" && user?.gestion_deportiva ? "/informes?vista=invitados" : "/informes"}
+          className="btn ghost sm">Todos los informes</Link>
       </div>
 
+      {inf.circuito === "invitado" && (
+        <p className="help">Informe de <b>invitado</b>: el tenis lo hace el entrenador y la física el preparador
+          que ha elegido dirección. Lo validan dirección y el head coach de ese entrenador.</p>
+      )}
       <div className="inf-cabecera">
         <FotoJugador jugadorId={inf.jugador} nombre={inf.jugador_nombre} />
         <div className="inf-resumen">
