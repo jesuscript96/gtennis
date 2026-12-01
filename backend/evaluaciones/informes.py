@@ -745,10 +745,13 @@ def jugadores_invitados(base=None):
 
 def entrenadores_invitados():
     """A quién puede dar dirección el tenis de un invitado: cualquier
-    entrenador o head coach en activo."""
+    entrenador o head coach en activo y quien evalúa el tenis de Competición
+    de tardes (Alberto coordina sin ficha de entrenador activa)."""
     from django.db.models import Q
 
-    return _usuarios(Q(entrenador__activo=True) | Q(coach__activo=True), ~Q(role="PREPARADOR"))
+    return _usuarios(Q(entrenador__activo=True) | Q(coach__activo=True)
+                     | Q(tardes__funcion=MiembroTardes.Funcion.TENIS) | Q(funciones__codigo=COORDINA_TARDES),
+                     ~Q(role="PREPARADOR"))
 
 
 def preparadores_invitados():

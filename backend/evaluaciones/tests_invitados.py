@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from academy.models import Aviso, Coach, Entrenador, Escuela, Invitado, Jugador, VisitaInvitado
 from academy.scope import jugadores_que_evalua
-from users.models import User
+from users.models import Funcion, User
 
 from . import catalogo, correo, drive, informes, pdf, recordatorios
 from .models import AsignacionFisica, AsignacionInforme, Evaluacion, Informe, RecordatorioInforme
@@ -103,6 +103,11 @@ class InvitadosTests(TestCase):
         # Cualquier entrenador o head coach; los preparadores, aparte.
         entrenadores = {p["id"] for p in datos["entrenadores"]}
         self.assertTrue({self.u_patricio.id, self.u_mario.id, self.santi.id, self.pablo.id} <= entrenadores)
+        # También quien coordina tardes aunque su ficha de entrenador esté inactiva.
+        alberto = User.objects.create_user(username="alberto.sanz", password="x", role=User.Role.ENTRENADOR)
+        Entrenador.objects.create(nombre="Alberto Sanz", user=alberto, activo=False)
+        Funcion.objects.create(usuario=alberto, codigo="COORDINA_TARDES")
+        self.assertIn(alberto, informes.entrenadores_invitados())
         self.assertNotIn(self.josep.id, entrenadores)
         self.assertEqual({p["id"] for p in datos["preparadores"]}, {self.josep.id, self.alex.id})
 
