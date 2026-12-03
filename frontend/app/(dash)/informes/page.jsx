@@ -160,8 +160,8 @@ function PorValidar({ informes }) {
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
               {i.circuito === "invitado" ? "Invitado · " : ""}
-              {i.circuito === "alto_rendimiento"
-                ? `Alto rendimiento · Tenis: ${i.tenis?.evaluador || "—"}${i.fisica ? ` · Físico: ${i.fisica.evaluador || "—"}${i.fisica.estado === "TERMINADA" ? "" : " (a medias)"}` : ""}`
+              {i.fisica_opcional
+                ? `${i.circuito === "alto_rendimiento" ? "Alto rendimiento · " : ""}Tenis: ${i.tenis?.evaluador || "—"}${i.fisica ? ` · Físico: ${i.fisica.evaluador || "—"}${i.fisica.estado === "TERMINADA" ? "" : " (a medias)"}` : " · sin física"}`
                 : `Tenis: ${i.tenis?.evaluador || "—"} · Físico: ${i.fisica?.evaluador || "—"}`}
               {i.version > 1 && ` · corregido (v${i.version})`}
             </span>
@@ -267,8 +267,9 @@ function Informes() {
         El informe trimestral de cada jugador de <b>Competición de tardes</b>: la evaluación de tenis y la
         de preparación física van en un solo PDF. Quien coordina asigna a cada jugador el entrenador que
         hace su parte de tenis, y quien coordina la preparación física, el preparador de la parte física
-        (también en Evaluaciones físicas). Cuando las dos partes están terminadas, se avisa a quien coordina y pasa
-        a validar: quien tiene la función «Valida informes» lo aprueba (y lo envía a la familia) o lo
+        (también en Evaluaciones físicas). Cuando el tenis está terminado, se avisa a quien coordina y pasa
+        a validar; la física es opcional: si el preparador la hace, va en el mismo PDF (si la empieza, hay que
+        terminarla antes de aprobarlo). Para validar, quien tiene la función «Valida informes» lo aprueba (y lo envía a la familia) o lo
         devuelve con una nota. Los de <b>Alto rendimiento</b> (el tenis lo hace el entrenador de su
         grupo; la preparación física se suma si el preparador la hace) los validan y los envían <b>dirección</b> y el <b>head coach</b> de
         su color, también aquí en «Por validar». Una vez validado, el entrenador que hizo el tenis se

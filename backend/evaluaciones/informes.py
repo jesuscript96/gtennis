@@ -255,8 +255,9 @@ def tras_borrar_parte(inf, fisica=False):
     """Después de borrar una evaluación: si su informe se ha quedado sin
     ninguna parte, se borra también, y su PDF va a la papelera de Drive
     (12/11/2026: se borran los de prueba para empezar del 1 al 10). Si se
-    borra la física de un informe de Alto rendimiento que se había reabierto
-    para sumársela (24/11/2026), el tenis ya terminado vuelve a validar."""
+    borra la física de un informe de Alto rendimiento (o, desde el 03/12/2026,
+    de tardes) que se había reabierto para sumársela (24/11/2026), el tenis ya
+    terminado vuelve a validar."""
     from . import drive
 
     if inf is None:
@@ -265,7 +266,7 @@ def tras_borrar_parte(inf, fisica=False):
     if inf is None:
         return
     if (fisica and inf.tenis_id and inf.estado == Informe.Estado.EN_CURSO
-            and inf.circuito == "alto_rendimiento" and inf.completo):
+            and inf.fisica_opcional and inf.completo):
         parte_terminada(inf.tenis)
         return
     if inf.tenis_id or inf.fisica_id:
@@ -287,7 +288,9 @@ def parte_terminada(ev):
     inf.refresh_from_db()
     if not inf.completo:
         return inf
-    fisica_de_ar = isinstance(ev, EvaluacionFisica) and inf.circuito == "alto_rendimiento"
+    # La física opcional (Alto rendimiento y, desde el 03/12/2026, tardes) puede
+    # llegar después de que el tenis haya pasado a validar.
+    fisica_de_ar = isinstance(ev, EvaluacionFisica) and inf.fisica_opcional
     if fisica_de_ar and inf.estado == Informe.Estado.DEVUELTO and "fisico" not in inf.devuelto_partes:
         # La física no era lo devuelto: no se da por corregido el tenis.
         return inf
@@ -296,8 +299,8 @@ def parte_terminada(ev):
         inf.save(update_fields=["actualizado"])
         guardar_en_drive(inf)
         if fisica_de_ar:
-            # Alto rendimiento: la física llega después del tenis; quien valida
-            # tiene que saber que el PDF ya la lleva.
+            # Física opcional: llega después del tenis; quien valida tiene que
+            # saber que el PDF ya la lleva.
             _avisar(usuarios_validan(inf), f"Informe de {inf.jugador.nombre}: parte física terminada",
                     f"{inf.fisica.nombre_evaluador} ha terminado la preparación física. "
                     f"Ya está en el PDF del informe, que sigue pendiente de validar.")
@@ -318,6 +321,11 @@ def parte_terminada(ev):
                   f"({inf.tenis.nombre_evaluador}) ya estaba. El PDF ya lleva las dos partes.")
     elif inf.circuito == "alto_rendimiento":
         partes = f"{inf.tenis.nombre_evaluador} ha terminado la evaluación de tenis."
+    elif inf.fisica_opcional and not (inf.fisica and inf.fisica.estado == EvaluacionFisica.Estado.TERMINADA):
+        # Tardes sin física (03/12/2026): se puede validar ya; si el preparador
+        # la termina antes de enviarlo, se suma al PDF.
+        partes = (f"{inf.tenis.nombre_evaluador} ha terminado la evaluación de tenis. No lleva preparación "
+                  f"física: si el preparador la termina antes de enviarlo, se suma al PDF.")
     else:
         partes = "Tenis y preparación física están terminados."
     _avisar(usuarios_validan(inf),
@@ -329,9 +337,9 @@ def parte_terminada(ev):
 def aprobar(inf, usuario, destinatarios):
     if inf.estado != Informe.Estado.PENDIENTE:
         raise InformeError("Solo se aprueban informes pendientes de validar.")
-    if inf.circuito == "alto_rendimiento" and inf.fisica and inf.fisica.estado != EvaluacionFisica.Estado.TERMINADA:
-        # En Alto rendimiento la física es opcional, pero si se ha empezado no
-        # se deja a medias en un informe aprobado (que ya no se toca).
+    if inf.fisica_opcional and inf.fisica and inf.fisica.estado != EvaluacionFisica.Estado.TERMINADA:
+        # En Alto rendimiento y en tardes la física es opcional, pero si se ha
+        # empezado no se deja a medias en un informe aprobado (que ya no se toca).
         raise InformeError("La parte física está empezada y sin terminar: que se termine antes de aprobar el "
                            "informe (o se borra, si no va a llevarla).")
     inf.estado = Informe.Estado.VALIDADO

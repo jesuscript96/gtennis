@@ -77,15 +77,19 @@ class InformeTests(TestCase):
         t = self._tenis()
         r = self.api(self.salva).post(f"/api/evaluaciones/{t}/terminar/", {}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data["informe"]["estado"], "EN_CURSO")
+        # Desde el 03/12/2026 la física es opcional en tardes: con el tenis ya pasa a validar.
+        self.assertEqual(r.data["informe"]["estado"], "PENDIENTE")
+        # Desde el 02/11 valida el coordinador de tardes: el aviso le llega solo a él.
+        self.assertTrue(Aviso.objects.filter(usuario=self.alberto, titulo__contains="listo para validar",
+                                             mensaje__contains="No lleva preparación física").exists())
+        self.assertFalse(Aviso.objects.filter(usuario=self.ivan, titulo__contains="listo para validar").exists())
+        self.assertFalse(Aviso.objects.filter(usuario=self.dani, titulo__contains="listo para validar").exists())
+        # La física que llega después se suma al informe, que sigue por validar, y se avisa.
         f = self._fisico()
         r = self.api(self.josep).post(f"/api/evaluaciones-fisicas/{f}/terminar/", {}, format="json")
         inf = Informe.objects.get()
         self.assertEqual((inf.tenis_id, inf.fisica_id, inf.estado), (t, f, "PENDIENTE"))
-        # Desde el 02/11 valida el coordinador de tardes: el aviso le llega solo a él.
-        self.assertTrue(Aviso.objects.filter(usuario=self.alberto, titulo__contains="listo para validar").exists())
-        self.assertFalse(Aviso.objects.filter(usuario=self.ivan, titulo__contains="listo para validar").exists())
-        self.assertFalse(Aviso.objects.filter(usuario=self.dani, titulo__contains="listo para validar").exists())
+        self.assertTrue(Aviso.objects.filter(usuario=self.alberto, titulo__contains="parte física terminada").exists())
         # Quien valida abre y corrige las dos partes (decisión 11).
         self.assertEqual(self.api(self.ivan_g).get(f"/api/informes/{inf.id}/").data["puede_validar"], True)
         r = self.api(self.ivan_g).get(f"/api/evaluaciones/{t}/")

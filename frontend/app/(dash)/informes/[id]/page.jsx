@@ -31,11 +31,12 @@ function Respuestas({ inf }) {
 function Partes({ inf, user }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  // Alto rendimiento: manda el tenis y la física es opcional (17/11/2026).
-  const ar = inf.circuito === "alto_rendimiento";
+  // Manda el tenis y la física es opcional: Alto rendimiento (17/11/2026) y
+  // Competición de tardes (03/12/2026).
+  const opcional = inf.fisica_opcional;
   const filas = [
     ["tenis", "Tenis", inf.tenis, user?.evalua_tenis_informes],
-    ["fisico", ar ? "Preparación física (opcional)" : "Preparación física", inf.fisica, user?.evalua_fisico],
+    ["fisico", opcional ? "Preparación física (opcional)" : "Preparación física", inf.fisica, user?.evalua_fisico],
   ];
   return (
     <div className="inf-partes">
@@ -50,7 +51,7 @@ function Partes({ inf, user }) {
                 {p.evaluador || "—"} · {p.formato === "TEXTO" ? "informe de texto" : `${p.puntuados}/${p.total} notas`}
                 {p.terminada_en && ` · terminada el ${fecha(p.terminada_en)}`}
               </p>
-            ) : <p className="eval-nota">{ar && clave === "fisico"
+            ) : <p className="eval-nota">{opcional && clave === "fisico"
               ? "Nadie la ha empezado: el informe va solo con tenis."
               : "Nadie la ha empezado todavía."}</p>}
             {/* La física solo se abre quien la evalúa (el head coach ve que existe, nada más). */}
@@ -98,7 +99,7 @@ function Validar({ inf, onCambio }) {
       <p className="eval-nota">
         Revisa el PDF. Si hay que cambiar algo pequeño, puedes corregirlo tú: abre la evaluación
         {inf.circuito === "alto_rendimiento" ? " de tenis" : " (las dos partes)"}. Si no, devuélvelo a quien la hizo con una nota.
-        {inf.circuito === "alto_rendimiento" && (inf.fisica
+        {inf.fisica_opcional && (inf.fisica
           ? (inf.fisica.estado === "TERMINADA"
             ? " Lleva también la preparación física."
             : " La preparación física está a medias: hay que terminarla antes de aprobar.")
@@ -163,7 +164,7 @@ function Validar({ inf, onCambio }) {
         <div className="inf-form">
           <label>Qué parte hay que corregir</label>
           <div className="inf-checks">
-            {[["tenis", "Tenis"], ["fisico", "Preparación física"]].map(([k, t]) => (
+            {[["tenis", "Tenis"], ["fisico", "Preparación física"]].filter(([k]) => k === "tenis" || inf.fisica).map(([k, t]) => (
               <label key={k}><input type="checkbox" checked={partes.includes(k)} onChange={() => marca(k)} /> {t}</label>
             ))}
           </div>
@@ -300,7 +301,7 @@ export default function InformePage() {
             {inf.idioma === "EN" && <span className="eval-nota"> · a la familia se le envía en inglés; aquí y en Drive lo tienes también en español</span>}
           </p>
           {inf.estado === "EN_CURSO" && (
-            <p className="eval-nota">{inf.circuito === "alto_rendimiento"
+            <p className="eval-nota">{inf.fisica_opcional
               ? "Cuando la evaluación de tenis esté terminada, pasa a validar (la física se suma si está hecha)."
               : "Cuando tenis y preparación física estén terminadas, pasa a validar."}</p>
           )}

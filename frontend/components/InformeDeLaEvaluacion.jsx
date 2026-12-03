@@ -11,9 +11,9 @@ const TEXTO = {
 };
 const PILL = { EN_CURSO: "gris", PENDIENTE: "pend", DEVUELTO: "no", VALIDADO: "ok" };
 
-/** El informe del que forma parte la evaluación (de Competición de tardes,
- *  tenis + físico; de Alto rendimiento lo manda el tenis, la física se suma
- *  si está hecha, y lo valida dirección o el head coach), y la nota de quien
+/** El informe del que forma parte la evaluación (de Alto rendimiento y, desde
+ *  el 03/12/2026, de Competición de tardes lo manda el tenis y la física se
+ *  suma si está hecha; el de invitado necesita las dos), y la nota de quien
  *  lo devolvió si toca corregir esta parte. */
 export default function InformeDeLaEvaluacion({ informe, parte }) {
   if (!informe) return null;
@@ -27,9 +27,11 @@ export default function InformeDeLaEvaluacion({ informe, parte }) {
           ? (parte === "fisico"
             ? <>Se suma a su <b>informe</b> de Alto rendimiento (tenis + preparación física, en el mismo PDF). Quien valida el informe tiene que esperar a que la termines.{" "}</>
             : <>Es su <b>informe</b> de Alto rendimiento: al terminarla pasa a validar (el <b>head coach</b> de su color o <b>dirección</b>); si hay física, va en el mismo PDF.{" "}</>)
-          : <>Forma parte del <b>informe conjunto</b> (tenis + preparación física):{" "}</>}
+          : parte === "fisico"
+            ? <>Se suma a su <b>informe</b> de Competición de tardes (tenis + preparación física, en el mismo PDF). Es opcional, pero si la empiezas, quien valida tiene que esperar a que la termines.{" "}</>
+            : <>Es su <b>informe</b> de Competición de tardes: al terminarla pasa a validar; si hay física, va en el mismo PDF.{" "}</>}
         <span className={`pill ${PILL[informe.estado]}`}>
-          {informe.estado === "EN_CURSO" && informe.circuito === "alto_rendimiento" ? "A medias" : TEXTO[informe.estado]}
+          {informe.estado === "EN_CURSO" && informe.fisica_opcional ? "A medias" : TEXTO[informe.estado]}
         </span>
       </span>
       {/* Informes solo lo abre quien evalúa en tardes, valida o envía: al

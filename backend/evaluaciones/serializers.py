@@ -17,7 +17,8 @@ class _ConInforme:
 
         req = self.context.get("request")
         return {"id": inf.id, "estado": inf.estado, "estado_display": inf.get_estado_display(),
-                "circuito": inf.circuito, "devuelto_partes": inf.devuelto_partes,
+                "circuito": inf.circuito, "fisica_opcional": inf.fisica_opcional,
+                "devuelto_partes": inf.devuelto_partes,
                 "nota_devolucion": inf.nota_devolucion if inf.estado == Informe.Estado.DEVUELTO else "",
                 # La reunión con el jugador (02/12/2026): el entrenador la lleva desde Evaluaciones.
                 "enviado_en": inf.enviado_en,
@@ -253,6 +254,8 @@ class InformeSerializer(serializers.ModelSerializer):
     puede_enviar = serializers.SerializerMethodField()
     enviado_por_nombre = serializers.SerializerMethodField()
     circuito = serializers.CharField(read_only=True)
+    # Se valida y se envía con el tenis; la física se suma si está (03/12/2026: también tardes).
+    fisica_opcional = serializers.BooleanField(read_only=True)
     correo_activo = serializers.SerializerMethodField()
     responder_a = serializers.SerializerMethodField()
     sin_correo_head_coach = serializers.SerializerMethodField()
@@ -263,7 +266,7 @@ class InformeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Informe
         fields = ["id", "jugador", "jugador_nombre", "edad", "estado", "estado_display", "version", "completo",
-                  "circuito", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
+                  "circuito", "fisica_opcional", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
                   "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia",
                   "destinatarios_propuestos", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",

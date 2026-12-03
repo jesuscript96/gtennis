@@ -241,10 +241,10 @@ function FisicoHechas() {
         La parte de <b>preparación física</b> del informe trimestral de cada jugador de Competición de
         tardes y de Alto rendimiento: 11 aspectos del 1 al 10 en tres bloques y tus observaciones. Se
         guarda bloque a bloque, así que puedes dejarla a medias y seguir otro día. En Competición de
-        tardes el informe espera a que estén tenis y física; en Alto rendimiento la física se suma al
-        informe de tenis (en el mismo PDF) y no hace falta para validarlo, pero si la empiezas hay que
-        terminarla antes de aprobarlo. Los <b>invitados</b> que dirección te pide evaluar salen en su propio
-        grupo: su informe espera a que estén tenis y física, como el de tardes.
+        tardes y en Alto rendimiento la física se suma al informe de tenis (en el mismo PDF) y no hace
+        falta para validarlo, pero si la empiezas hay que terminarla antes de aprobarlo. Los
+        <b> invitados</b> que dirección te pide evaluar salen en su propio grupo: su informe espera a que
+        estén tenis y física.
       </p>
 
       <div className="card eval-nueva">

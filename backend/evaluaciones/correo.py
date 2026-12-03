@@ -1,6 +1,7 @@
 """Correo que acompaña al informe en PDF, con el texto que dio el club para
 Competición de tardes (29/10/2026), uno para Alto rendimiento (19/11/2026),
-donde la parte física es opcional, y otro para los invitados (01/12/2026). `{nombre}` es el nombre del jugador.
+donde la parte física es opcional (en tardes también desde el 03/12/2026: si no
+la lleva, el texto no nombra al preparador), y otro para los invitados (01/12/2026). `{nombre}` es el nombre del jugador.
 Las respuestas de la familia van a gestion@ y a su head coach (en tardes, a
 quien coordina): ver `informes.responder_a`."""
 
@@ -14,15 +15,15 @@ ASUNTO = {
 TEXTO = {
     "ES": (
         "Hola:\n\n"
-        "Os enviamos adjunto el informe técnico de {nombre}, con la valoración de su entrenador de tenis "
-        "y de su preparador físico.\n\n"
+        "Os enviamos adjunto el informe técnico de {nombre}, con la valoración de su entrenador de tenis"
+        "{fisico}.\n\n"
         "El coordinador se pondrá en contacto con vosotros para realizar una tutoría.\n\n"
         "Un saludo,\nDirección deportiva · G Tenis"
     ),
     "EN": (
         "Hello,\n\n"
-        "Please find attached {nombre}'s technical report, with the assessment of their tennis coach "
-        "and their fitness coach.\n\n"
+        "Please find attached {nombre}'s technical report, with the assessment of their tennis coach"
+        "{fisico}.\n\n"
         "The coordinator will get in touch with you to arrange a one-to-one meeting.\n\n"
         "Kind regards,\nSports management · G Tenis"
     ),
@@ -85,5 +86,5 @@ def correo(nombre, idioma="ES", circuito="tardes", con_fisica=True):
     if circuito == "alto_rendimiento":
         texto = TEXTO_AR[idioma].format(nombre=nombre, fisico=FISICO_AR[idioma] if con_fisica else "")
     else:
-        texto = TEXTO[idioma].format(nombre=nombre)
+        texto = TEXTO[idioma].format(nombre=nombre, fisico=FISICO_AR[idioma] if con_fisica else "")
     return ASUNTO[idioma].format(nombre=nombre), texto

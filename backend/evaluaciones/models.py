@@ -307,16 +307,24 @@ class Informe(models.Model):
 
     @property
     def circuito(self):
-        """«tardes» (tenis + físico), «alto_rendimiento» (manda el tenis; la
-        física es opcional) o, desde el 01/12/2026, «invitado» (tenis + físico,
-        con el entrenador y el preparador que elige dirección). Desde el
-        10/11/2026 todos pasan por la validación (decisión 12)."""
+        """«tardes» y «alto_rendimiento» (manda el tenis; la física es
+        opcional: en tardes desde el 03/12/2026) o, desde el 01/12/2026,
+        «invitado» (tenis + físico, con el entrenador y el preparador que elige
+        dirección). Desde el 10/11/2026 todos pasan por la validación (decisión 12)."""
         return circuito_de(self.jugador)
+
+    @property
+    def fisica_opcional(self):
+        """Con el tenis terminado ya se valida y se envía; la física se suma al
+        PDF si el preparador la hace. Alto rendimiento desde el 17/11/2026;
+        Competición de tardes desde el 03/12/2026 (lo pidió el club). Los
+        invitados siguen necesitando las dos partes."""
+        return self.circuito in ("alto_rendimiento", "tardes")
 
     @property
     def completo(self):
         tenis = bool(self.tenis and self.tenis.estado == Evaluacion.Estado.TERMINADA)
-        if self.circuito == "alto_rendimiento":
+        if self.fisica_opcional:
             return tenis
         return bool(tenis and self.fisica and self.fisica.estado == EvaluacionFisica.Estado.TERMINADA)
 
