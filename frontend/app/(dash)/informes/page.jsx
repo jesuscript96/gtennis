@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { asignarFisico, asignarInforme, getInformes, getPanelInformes } from "../../../lib/api";
 import InvitadosInformes from "../../../components/InvitadosInformes";
 import { ESTADO_INFORME, abrirParte, textoCiclo, textoParte } from "../../../lib/informes";
+import { estadoReunion } from "../../../components/ReunionInforme";
 import { fmtLarga } from "../../../lib/torneos";
 
 /** Filtros del panel: «Asignados a mí» para quien evalúa (tenis o física) y «Sin entrenador» /
@@ -173,12 +174,14 @@ function PorValidar({ informes }) {
 }
 
 /** Los aprobados que aún no han salido hacia la familia (24/11/2026), para quien los envía:
- * antes se quedaban en «Validados» sin que nadie lo supiera. */
+ * antes se quedaban en «Validados» sin que nadie lo supiera. Desde el 02/12/2026, primero
+ * los que ya tienen hecha la reunión con el jugador; los demás, con cómo va la reunión. */
 function PorEnviar({ informes }) {
   if (informes.length === 0) return <p className="msg">No hay informes aprobados esperando a enviarse.</p>;
+  const ordenados = [...informes].sort((a, b) => Number(a.falta_reunion) - Number(b.falta_reunion));
   return (
     <ul className="eval-lista">
-      {informes.map((i) => (
+      {ordenados.map((i) => (
         <li key={i.id}>
           <Link href={`/informes/${i.id}`} className="card">
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
@@ -186,10 +189,14 @@ function PorEnviar({ informes }) {
               {{ alto_rendimiento: "Alto rendimiento", invitado: "Invitado" }[i.circuito] || "Competición de tardes"}
               {i.validado_por_nombre && ` · aprobado por ${i.validado_por_nombre}`}
               {i.destinatarios.length === 0 && " · falta el correo de la familia"}
+              {i.falta_reunion && i.reunion?.entrenador && ` · se reúne ${i.reunion.entrenador}`}
             </span>
+            {i.falta_reunion && !i.envio_programado && (
+              <span className={`pill ${estadoReunion(i.reunion)[1]}`}>{estadoReunion(i.reunion)[0]}</span>
+            )}
             {i.envio_programado
               ? <span className="pill ok">Sale el {fmtLarga(i.envio_programado.slice(0, 10))} a las 8:30</span>
-              : <span className="pill pend">Desde {fmtLarga((i.validado_en || i.actualizado).slice(0, 10))}</span>}
+              : !i.falta_reunion && <span className="pill pend">Desde {fmtLarga((i.validado_en || i.actualizado).slice(0, 10))}</span>}
           </Link>
         </li>
       ))}
@@ -230,9 +237,11 @@ function Informes() {
         <p className="help">
           Los informes de <b>Alto rendimiento</b> de tu color y los de los <b>invitados</b> que evalúa un
           entrenador tuyo (o tú). En «Por validar», los que esperan tu visto
-          bueno: ábrelos, revisa el PDF y apruébalos o devuélvelos al entrenador con una nota. Al aprobarlos
-          puedes enviarlos a la familia, ahora o mañana a las 8:30; los que apruebes sin enviar te esperan
-          en «Por enviar». Dirección también puede validarlos y enviarlos.
+          bueno: ábrelos, revisa el PDF y apruébalos o devuélvelos al entrenador con una nota. Una vez
+          aprobado, el entrenador se reúne con el jugador para comentárselo y lo confirma; entonces lo
+          envías a la familia desde «Por enviar», ahora o mañana a las 8:30 (si hace falta, puedes enviarlo
+          sin esperar a la reunión). Los de invitados no pasan por reunión. Dirección también puede
+          validarlos y enviarlos.
         </p>
         {panel.puede_enviar && (
           <div className="tabs-inv" role="tablist">
@@ -262,7 +271,9 @@ function Informes() {
         a validar: quien tiene la función «Valida informes» lo aprueba (y lo envía a la familia) o lo
         devuelve con una nota. Los de <b>Alto rendimiento</b> (el tenis lo hace el entrenador de su
         grupo; la preparación física se suma si el preparador la hace) los validan y los envían <b>dirección</b> y el <b>head coach</b> de
-        su color, también aquí en «Por validar». El siguiente toca a los 90 días de validarlo.
+        su color, también aquí en «Por validar». Una vez validado, el entrenador que hizo el tenis se
+        reúne con el jugador para comentárselo y lo confirma; después se envía a la familia desde «Por
+        enviar» (dirección y el head coach pueden enviarlo antes). El siguiente toca a los 90 días de validarlo.
       </p>
       {(panel.puede_validar || panel.puede_enviar || panel.ve_invitados) && (
         <div className="tabs-inv" role="tablist">

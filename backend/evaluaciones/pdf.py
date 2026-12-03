@@ -34,6 +34,8 @@ TEXTOS = {
         "fisico_titulo": "Preparación física", "fisico_sub": "Evaluación trimestral del preparador físico. Cada aspecto del 1 al 5.",
         "tenis": "Tenis", "preparador": "Preparación física", "vs_anterior": "vs. informe anterior",
         "academia_tardes": "Competición de tardes", "academia_invitado": "Jugador invitado",
+        "valoracion": "Valoración del entrenador", "texto_sub": "Valoración escrita por su entrenador.",
+        "fisico_texto_sub": "Valoración del preparador físico.",
         "meses": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                   "septiembre", "octubre", "noviembre", "diciembre"],
     },
@@ -49,6 +51,8 @@ TEXTOS = {
         "fisico_titulo": "Physical preparation", "fisico_sub": "Quarterly assessment by the strength and conditioning coach. Each aspect from 1 to 5.",
         "tenis": "Tennis", "preparador": "Physical preparation", "vs_anterior": "vs. previous report",
         "academia_tardes": "Afternoon competition", "academia_invitado": "Guest player",
+        "valoracion": "Coach's assessment", "texto_sub": "Written assessment by the coach.",
+        "fisico_texto_sub": "Assessment by the strength and conditioning coach.",
         "meses": ["January", "February", "March", "April", "May", "June", "July", "August",
                   "September", "October", "November", "December"],
     },
@@ -117,6 +121,12 @@ def _destacado(frases):
     return {"texto": texto, "tam": "" if len(texto) <= 24 else "larga" if len(texto) <= 44 else "muy-larga"}
 
 
+def _pie(t, ev):
+    # El pie va dentro de una regla CSS: se escapa como CSS, no como HTML.
+    pie = f"G Tenis · {t['informe']} · {ev.jugador.nombre}"
+    return re.sub(r"[<>]", "", pie).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def datos(ev, idioma=None):
     """Todo lo que pinta la plantilla, ya calculado y formateado, en `idioma`
     (por defecto, el de la evaluación). Los textos del entrenador se traducen
@@ -126,6 +136,12 @@ def datos(ev, idioma=None):
     t = _con_escala(TEXTOS[idioma], escala)
     en = idioma == "EN"
     tr = traduccion.tenis(ev, idioma)
+    if ev.formato == "TEXTO":
+        # Informe de texto (03/12/2026): la portada y los apartados, sin notas.
+        return {"t": t, "escala": escala, "pie": _pie(t, ev), "jugador": ev.jugador.nombre,
+                "entrenador": ev.nombre_evaluador, "fecha": _fecha(ev.fecha, t),
+                "iniciales": _iniciales(ev.jugador.nombre), "foto": _foto(ev.jugador),
+                "texto": tr["secciones"]}
     bloques = []
     for i, b in enumerate(catalogo.BLOQUES, 1):
         notas = [ev.puntuaciones.get(k) for k, _, _ in b["criterios"]]
@@ -149,15 +165,12 @@ def datos(ev, idioma=None):
         })
     todas = [n for n in ev.puntuaciones.values() if n]
     ordenados = sorted(bloques, key=lambda b: -(b["media_num"] or 0))
-    # El pie va dentro de una regla CSS: se escapa como CSS, no como HTML.
-    pie = f"G Tenis · {t['informe']} · {ev.jugador.nombre}"
-    pie = re.sub(r"[<>]", "", pie).replace("\\", "\\\\").replace('"', '\\"')
     return {
         "t": t,
         "escala": escala,
         # La leyenda de la página 2: algo más de la mitad encendida.
         "leyenda": [i < round(escala * 0.6) for i in range(escala)],
-        "pie": pie,
+        "pie": _pie(t, ev),
         "jugador": ev.jugador.nombre,
         "entrenador": ev.nombre_evaluador,
         "fecha": _fecha(ev.fecha, t),
@@ -231,6 +244,11 @@ def datos_fisico(inf, idioma):
     ev = inf.fisica
     en = idioma == "EN"
     escala = ev.escala or 5
+    t = TEXTOS[idioma]
+    if ev.formato == "TEXTO":
+        return {"escala": escala, "sub": t["fisico_texto_sub"], "evaluador": ev.nombre_evaluador,
+                "bloques": [], "textos": [], "sin_observaciones": t["sin_observaciones"],
+                "texto": traduccion.fisica(ev, idioma)["secciones"]}
     previo = anterior(inf)
     prev_p = previo.fisica.puntuaciones if previo and previo.fisica else None
     # Si el anterior se puntuó con otra escala (del 1 al 5), se lleva a la de ahora.
@@ -279,7 +297,7 @@ def datos_informe(inf, idioma="ES"):
         # Invitados (01/12/2026): cabecera propia; su informe no es trimestral.
         d["t"] = {**d["t"], "academia": d["t"]["academia_invitado"]}
     previo = anterior(inf)
-    if previo and previo.tenis:
+    if previo and previo.tenis and not d.get("texto"):
         # Si el anterior se puntuó con otra escala (del 1 al 5), se lleva a la de ahora.
         factor = (inf.tenis.escala or 5) / (previo.tenis.escala or 5)
 

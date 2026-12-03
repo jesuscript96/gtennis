@@ -381,6 +381,13 @@ class Coach(models.Model):
         help_text="Con color, sus entrenadores ven y editan a los jugadores "
                   "que gestionan los demás del bloque. Vacío: no es un grupo.",
     )
+    # Informe de texto (03/12/2026): los jugadores de este bloque (por quien
+    # les gestiona) se evalúan con un comentario libre que la IA pasa a limpio,
+    # en tenis y en física, en vez de con notas. El grupo amarillo (Dani).
+    informe_texto = models.BooleanField(
+        default=False, db_default=False, verbose_name="Informe de texto",
+        help_text="Sus jugadores se evalúan con un texto libre (tenis y física) en vez de con notas.",
+    )
 
     class Meta:
         verbose_name = "Coach"

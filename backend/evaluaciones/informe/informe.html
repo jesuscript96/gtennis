@@ -134,7 +134,7 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
     url("img/pista-atardecer.jpg") center 62% / cover no-repeat;
 }
 .banda .txt { position: absolute; left: 15mm; bottom: 9mm; }
-.banda h2 { font-size: 21pt; color: #fff; }
+.banda h2 { font-size: 21pt; color: #fff; white-space: nowrap; }
 .banda p { margin: 4pt 0 0; font-size: 8.5pt; color: rgba(255,255,255,0.85); }
 .banda .leyenda { position: absolute; right: 15mm; bottom: 9mm; font-size: 7.5pt; color: rgba(255,255,255,0.85); }
 .banda .leyenda i { display: inline-block; width: 10pt; height: 5pt; border-radius: 1.5pt; background: var(--arcilla); margin-left: 2pt; }
@@ -183,6 +183,15 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
 .fis-textos .etq { display: block; color: var(--arcilla-osc); margin-bottom: 5pt; }
 .fis-textos p { margin: 0; font: italic 400 9pt/1.45 "Fraunces"; color: #3a3835; }
 .fis-textos p.vacio { font: 400 8pt "Inter"; color: var(--suave); font-style: normal; }
+/* ---------- Informe de texto (03/12/2026): apartados en vez de notas ---------- */
+.texto-libre { margin-top: 3mm; }
+.texto-libre > .etq { display: block; color: var(--gris); margin-bottom: 2pt; }
+.apartado { margin-top: 5.5mm; }
+.apartado.primero { margin-top: 3mm; }
+.apartado h2 { font-size: 14pt; color: var(--arcilla-osc); padding-left: 9pt; border-left: 2.5pt solid var(--arcilla);
+  margin-bottom: 5pt; break-after: avoid; }
+.apartado p { margin: 0 0 6pt; font-size: 10pt; line-height: 1.6; orphans: 3; widows: 3; }
+.fisico-pag .texto-libre { margin-top: 6mm; }
 </style>
 </head>
 <body>
@@ -203,8 +212,19 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
 <div class="ancho">
   <div class="bajo-portada">
     <div class="meta">{{ fecha }} · {% if fisico %}{{ t.tenis }}: <b>{{ entrenador }}</b> · {{ t.preparador }}: <b>{{ fisico.evaluador }}</b>{% else %}{{ t.evaluado }} <b>{{ entrenador }}</b>{% endif %}</div>
-    <div class="escala">{{ t.escala_corta }}</div>
+    <div class="escala">{% if texto %}{{ t.texto_sub }}{% else %}{{ t.escala_corta }}{% endif %}</div>
   </div>
+  {% if texto %}
+  <section class="texto-libre">
+    <span class="etq">{{ t.valoracion }}</span>
+    {% for a in texto %}
+    <div class="apartado{% if forloop.first %} primero{% endif %}">
+      {% if a.titulo %}<h2>{{ a.titulo }}</h2>{% endif %}
+      {% for p in a.parrafos %}<p>{{ p }}</p>{% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+  {% else %}
   <table class="cifras"><tr>
     <td><div class="cifra principal">
       <span class="etq">{{ t.media }}</span>
@@ -270,8 +290,10 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
     <td><span class="etq">{{ t.competicion }}</span>
       <div{% if not competicion %} class="vacio"{% endif %}>{{ competicion|default:t.sin_resultados }}</div></td>
   </tr></table></div>
+  {% endif %}
 </div>
 
+{% if not texto %}
 <!-- ===== Página 2 ===== -->
 <section class="detalle">
   <div class="banda">
@@ -306,6 +328,7 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
     </table>
   </div>
 </section>
+{% endif %}
 
 {% if fisico %}
 <!-- ===== Página de preparación física ===== -->
@@ -315,6 +338,16 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
     <div class="leyenda">{{ fisico.evaluador }}</div>
   </div>
   <div class="ancho">
+    {% if fisico.texto %}
+    <section class="texto-libre">
+      {% for a in fisico.texto %}
+      <div class="apartado{% if forloop.first %} primero{% endif %}">
+        {% if a.titulo %}<h2>{{ a.titulo }}</h2>{% endif %}
+        {% for p in a.parrafos %}<p>{{ p }}</p>{% endfor %}
+      </div>
+      {% endfor %}
+    </section>
+    {% else %}
     <section class="seccion">
       <table class="anillos fis"><tr>
         {% for b in fisico.bloques %}
@@ -373,6 +406,7 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
         {% if x.texto %}<p>{{ x.texto }}</p>{% else %}<p class="vacio">{{ fisico.sin_observaciones }}</p>{% endif %}</td>
       {% endfor %}
     </tr></table>
+    {% endif %}
   </div>
 </section>
 {% endif %}

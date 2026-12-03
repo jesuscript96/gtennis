@@ -107,10 +107,14 @@ class Command(BaseCommand):
             if ahora.hour >= 8 and (ultima_revision is None or (ahora - ultima_revision).total_seconds() >= 3600):
                 ultima_revision = ahora
                 try:
-                    from evaluaciones.recordatorios import revisar
+                    from evaluaciones.recordatorios import revisar, revisar_reuniones
                     n = revisar()
                     if n:
                         self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} recordatorios de informes: {n} jugadores")
+                    # Reunión del entrenador con el jugador (02/12/2026).
+                    n = revisar_reuniones()
+                    if n:
+                        self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} recordatorios de reunión: {n}")
                 except Exception:  # noqa: BLE001 — que un fallo aquí no pare la generación
                     self.stdout.write(traceback.format_exc()[-2000:])
                 # Correos de torneos del día 1 a las familias (25/11/2026): el

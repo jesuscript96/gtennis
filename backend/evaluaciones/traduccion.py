@@ -8,6 +8,7 @@ recibe `ia.IANoDisponible`.
 """
 import hashlib
 import json
+import re
 
 from . import catalogo, ia
 
@@ -28,9 +29,34 @@ def _traducir(obj, textos, origen, idioma):
     return out
 
 
+def parrafos(texto):
+    """Los párrafos de un apartado: separados por una línea en blanco; un salto
+    de línea suelto queda como un espacio."""
+    return [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", texto or "") if p.strip()]
+
+
+def secciones(obj, origen, idioma):
+    """Los apartados de un informe de texto (03/12/2026) en `idioma`:
+    [{"titulo", "parrafos"}]. Cada título y cada párrafo se traduce aparte."""
+    apartados = [(s.get("titulo") or "", parrafos(s.get("texto"))) for s in obj.texto or []]
+    apartados = [(t, ps) for t, ps in apartados if ps]
+    textos = {}
+    for i, (titulo, ps) in enumerate(apartados):
+        if titulo.strip():
+            textos[f"s{i}_t"] = titulo.strip()
+        textos.update({f"s{i}_p{j}": p for j, p in enumerate(ps)})
+    out = _traducir(obj, textos, origen, idioma)
+    return [{"titulo": out.get(f"s{i}_t", ""), "parrafos": [out[f"s{i}_p{j}"] for j in range(len(ps))]}
+            for i, (_, ps) in enumerate(apartados)]
+
+
 def tenis(ev, idioma):
     """Los textos de la evaluación de tenis en `idioma`:
-    `{"comentarios": {bloque: texto}, "fortalezas": [...], "mejoras": [...]}`."""
+    `{"comentarios": {bloque: texto}, "fortalezas": [...], "mejoras": [...]}`;
+    si es de texto, además `"secciones"` (y lo demás vacío)."""
+    if ev.formato == "TEXTO":
+        return {"comentarios": {}, "fortalezas": [], "mejoras": [],
+                "secciones": secciones(ev, ev.idioma, idioma)}
     fortalezas = [f for f in ev.fortalezas if f.strip()]
     mejoras = [m for m in ev.mejoras if m.strip()]
     textos = {f"c_{k}": c["pulido"] for k, c in ev.comentarios.items() if (c or {}).get("pulido")}
@@ -45,6 +71,9 @@ def tenis(ev, idioma):
 
 
 def fisica(evf, idioma):
-    """Los textos del preparador físico (se escriben en español) en `idioma`."""
+    """Los textos del preparador físico (se escriben en español) en `idioma`.
+    Si es de texto, `{"secciones": [...]}`."""
+    if evf.formato == "TEXTO":
+        return {"secciones": secciones(evf, "ES", idioma)}
     textos = {k: v for k, v in evf.textos.items() if k in dict(catalogo.TEXTOS_FISICO) and (v or "").strip()}
     return _traducir(evf, textos, "ES", idioma)

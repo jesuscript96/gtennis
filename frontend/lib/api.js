@@ -425,6 +425,9 @@ export const cambiarIdiomaFamilia = (id, idioma) =>
 export const terminarEvaluacion = (id, frases = {}) =>
   req(`/evaluaciones/${id}/terminar/`, { method: "POST", body: JSON.stringify(frases) });
 export const getFicheroEvaluacion = (id) => req(`/evaluaciones/${id}/fichero/`);
+// Informe de texto (03/12/2026): guarda el texto y Claude lo pasa a limpio en apartados ({…evaluación, aviso}).
+export const formatearEvaluacion = (id, texto) =>
+  req(`/evaluaciones/${id}/formatear/`, { method: "POST", body: JSON.stringify({ texto }) });
 // Sube (o reescribe) el informe terminado en la carpeta del jugador en Drive ({…evaluación, aviso}).
 export const guardarEvaluacionEnDrive = (id) =>
   req(`/evaluaciones/${id}/drive/`, { method: "POST", body: "{}" });
@@ -473,6 +476,10 @@ export const aprobarInforme = (id, destinatarios, enviar = false) =>
 export const enviarInforme = (id, cuando = "ahora") =>
   req(`/informes/${id}/enviar/`, { method: "POST", body: JSON.stringify({ cuando }) });
 export const cancelarEnvioInforme = (id) => req(`/informes/${id}/cancelar_envio/`, { method: "POST", body: "{}" });
+// Reunión con el jugador (02/12/2026): `{cuando}` pone la fecha (null la quita),
+// `{hecha: true, nota}` la confirma y `{hecha: false}` lo deshace.
+export const reunionInforme = (id, datos) =>
+  req(`/informes/${id}/reunion/`, { method: "POST", body: JSON.stringify(datos) });
 export const comprobarCorreo = () => req("/informes/correo/");
 export const guardarCorreoPersona = (id, email) =>
   req(`/auth/personal/${id}/`, { method: "PATCH", body: JSON.stringify({ email }) });
@@ -526,3 +533,5 @@ export const guardarEvaluacionFisica = (id, body) =>
 export const borrarEvaluacionFisica = (id) => req(`/evaluaciones-fisicas/${id}/`, { method: "DELETE" });
 export const terminarEvaluacionFisica = (id) =>
   req(`/evaluaciones-fisicas/${id}/terminar/`, { method: "POST", body: "{}" });
+export const formatearEvaluacionFisica = (id, texto) =>
+  req(`/evaluaciones-fisicas/${id}/formatear/`, { method: "POST", body: JSON.stringify({ texto }) });

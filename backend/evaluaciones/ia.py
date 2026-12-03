@@ -157,6 +157,79 @@ def pulir_frases(fortalezas, mejoras, idioma):
     return f, m
 
 
+# --- Informe de texto (03/12/2026) -----------------------------------------
+# El grupo amarillo no pone notas: el evaluador escribe o dicta lo que quiere
+# decir del jugador y Claude lo deja en apartados, sin añadir nada.
+
+SISTEMA_FORMATEAR = """Pasas a limpio la valoración que {quien} de una academia de tenis de alta competición ha escrito o dictado sobre un jugador, para el informe que recibe su familia.
+
+Tu única tarea es darle forma, sin cambiar su contenido:
+- Corrige ortografía y gramática, ordena las frases y quita muletillas, repeticiones y titubeos del dictado.
+- Respeta exactamente lo que dice: sus ideas, sus matices, sus ejemplos y sus cifras. No añadas información, valoraciones, consejos, conclusiones, saludos ni despedidas que no estén en el texto, y no quites nada de lo que sí dice.
+- Si el dictado tiene una palabra mal transcrita y el contexto deja claro cuál era, corrígela.
+- Escribe en tercera persona sobre el jugador, con un tono claro y profesional.
+- Escribe en el idioma que se te indique; si el texto está en otro, tradúcelo fielmente.
+- Organízalo en apartados por los temas de los que habla el texto, agrupando lo que va junto y respetando su orden en lo posible. Cada apartado lleva un título corto (de dos a cinco palabras) que nombra un tema que el texto trata; no crees apartados de temas que no aparecen. Si el texto es corto o habla de una sola cosa, devuelve un único apartado con el título vacío.
+- Cada apartado tiene uno o varios párrafos. Sin viñetas, sin comillas, sin negritas ni ningún otro formato.
+
+Devuelve solo los apartados: sin presentaciones, explicaciones ni comentarios sobre lo que has hecho."""
+
+QUIEN_FORMATEA = {"tenis": "el entrenador de tenis", "fisica": "el preparador físico"}
+
+_ESQUEMA_FORMATEAR = {
+    "type": "object",
+    "properties": {"apartados": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"titulo": {"type": "string"}, "parrafos": {"type": "array", "items": {"type": "string"}}},
+        "required": ["titulo", "parrafos"],
+        "additionalProperties": False,
+    }}},
+    "required": ["apartados"],
+    "additionalProperties": False,
+}
+
+
+def palabras(texto):
+    return len(re.findall(r"\w+", texto or ""))
+
+
+def palabras_secciones(secciones):
+    return sum(palabras(s.get("titulo")) + palabras(s.get("texto")) for s in secciones or [])
+
+
+def sin_formato(texto):
+    """El texto del evaluador tal cual, en un solo apartado sin título y con
+    sus párrafos (lo que queda si Claude no está)."""
+    parrafos = [re.sub(r"[ \t]+", " ", p).strip() for p in re.split(r"\n\s*\n", texto or "")]
+    return [{"titulo": "", "texto": "\n\n".join(p for p in parrafos if p)}]
+
+
+def formatear(texto, parte, idioma="ES"):
+    """El comentario libre del evaluador (`parte`: «tenis» o «fisica»),
+    pasado a limpio en `idioma`: [{"titulo", "texto"}], con los párrafos de
+    cada apartado separados por una línea en blanco."""
+    respuesta = _llamar(
+        max_tokens=8000,
+        system=SISTEMA_FORMATEAR.format(quien=QUIEN_FORMATEA[parte]),
+        output_config={"format": {"type": "json_schema", "schema": _ESQUEMA_FORMATEAR}},
+        messages=[{"role": "user", "content": f"Idioma del informe: {IDIOMA[idioma]}.\n\nTexto:\n{texto}"}],
+    )
+    try:
+        datos = json.loads(_texto(respuesta))
+        secciones = []
+        for a in datos["apartados"]:
+            parrafos = [limpiar_respuesta(str(p)) for p in a["parrafos"] if str(p).strip()]
+            if parrafos:
+                secciones.append({"titulo": str(a["titulo"]).strip().strip(".:"), "texto": "\n\n".join(parrafos)})
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise IANoDisponible("Claude ha devuelto un texto que no se puede leer.") from e
+    if not secciones:
+        raise IANoDisponible("Claude no ha devuelto texto.")
+    if len(secciones) == 1:
+        secciones[0]["titulo"] = ""
+    return secciones
+
+
 SISTEMA_TRADUCIR = """Traduces los textos del informe trimestral de un jugador de una academia de tenis, para enviárselo a su familia.
 
 - Traducción fiel y natural, con el mismo tono claro y profesional. No añadas, quites ni reinterpretes nada.

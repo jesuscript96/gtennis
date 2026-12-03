@@ -123,6 +123,20 @@ def escala_de(jugador):
     return ESCALA_TARDES if de_tardes else ESCALA_ALTO_RENDIMIENTO
 
 
+def formato_de(jugador):
+    """Cómo se evalúa a este jugador en una evaluación nueva (03/12/2026):
+    TEXTO si quien le gestiona está en un bloque con informe de texto (el
+    grupo amarillo); si no, NOTAS. Vale para el tenis y para la física."""
+    from academy.models import Coach
+
+    from .models import Formato
+
+    gestor = jugador.entrenador_responsable_id
+    if gestor and Coach.objects.filter(activo=True, informe_texto=True, entrenadores=gestor).exists():
+        return Formato.TEXTO
+    return Formato.NOTAS
+
+
 def para_api():
     """El catálogo tal y como lo pinta el asistente del frontend."""
     return [

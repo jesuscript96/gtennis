@@ -18,6 +18,17 @@ def circuito_de(jugador):
     return "invitado" if es_invitado(jugador) else "alto_rendimiento"
 
 
+class Formato(models.TextChoices):
+    """Cómo se hace una evaluación (03/12/2026). NOTAS: las notas por criterio
+    y sus comentarios, como siempre. TEXTO: un comentario libre del evaluador
+    que la IA pasa a limpio sin añadir nada (el grupo amarillo: bloques con
+    `Coach.informe_texto`). Se decide al crearla y no cambia: lo empezado con
+    notas se acaba con notas."""
+
+    NOTAS = "NOTAS", "Notas"
+    TEXTO = "TEXTO", "Texto"
+
+
 class Evaluacion(models.Model):
     """Un Informe de Rendimiento de un jugador, hecho por un entrenador.
 
@@ -62,6 +73,17 @@ class Evaluacion(models.Model):
     # esas mismas frases pasadas a limpio por Claude.
     fortalezas_original = models.JSONField(default=list, blank=True)
     mejoras_original = models.JSONField(default=list, blank=True)
+    # Informe de texto (03/12/2026): `texto_original` es lo que escribió o
+    # dictó el evaluador; `texto`, ese mismo texto pasado a limpio en apartados
+    # [{"titulo", "texto"}] (párrafos separados por una línea en blanco), que
+    # es lo que va al PDF; `texto_base`, el original del que salió `texto`
+    # (si no coinciden, hay que volver a pasarlo a limpio). db_default: durante
+    # el despliegue el código anterior crea evaluaciones sin estas columnas.
+    formato = models.CharField(max_length=5, choices=Formato.choices, default=Formato.NOTAS,
+                               db_default=Formato.NOTAS)
+    texto_original = models.TextField(blank=True, default="", db_default="")
+    texto = models.JSONField(default=list, blank=True, db_default=[])
+    texto_base = models.TextField(blank=True, default="", db_default="")
     # Los textos ya traducidos para el PDF de la familia, si no es en español
     # (`traduccion.py`): {"firma", "textos"}. Se rehace si cambia algo.
     traduccion = models.JSONField(default=dict, blank=True)
@@ -157,6 +179,12 @@ class EvaluacionFisica(models.Model):
     escala = models.PositiveSmallIntegerField(default=5, db_default=5)
     # {"puntos_fuertes": "…", "a_mejorar": "…", "notas_fisio": "…"}
     textos = models.JSONField(default=dict, blank=True)
+    # Informe de texto (03/12/2026): como en `Evaluacion`.
+    formato = models.CharField(max_length=5, choices=Formato.choices, default=Formato.NOTAS,
+                               db_default=Formato.NOTAS)
+    texto_original = models.TextField(blank=True, default="", db_default="")
+    texto = models.JSONField(default=list, blank=True, db_default=[])
+    texto_base = models.TextField(blank=True, default="", db_default="")
     # Como en `Evaluacion.traduccion`: los textos en el idioma de la familia.
     traduccion = models.JSONField(default=dict, blank=True)
 
@@ -245,6 +273,20 @@ class Informe(models.Model):
     # Sin uso desde el 02/11/2026: la traducción va en `EvaluacionFisica.traduccion`.
     textos_fisico_traducidos = models.JSONField(default=dict, blank=True)
 
+    # Reunión con el jugador (02/12/2026): con el informe validado, el
+    # entrenador de tenis se reúne con el jugador para comentárselo. Pone el
+    # día y la hora y luego confirma que la ha hecho; hasta entonces solo
+    # dirección y el head coach que lo valida pueden enviarlo a la familia.
+    # Los invitados no pasan por reunión. Corregir el informe después no
+    # obliga a repetirla.
+    reunion_prevista = models.DateTimeField(null=True, blank=True)
+    reunion_hecha_en = models.DateTimeField(null=True, blank=True)
+    reunion_hecha_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                          blank=True, related_name="+")
+    reunion_nota = models.CharField(max_length=300, blank=True, default="", db_default="")
+    # Se envió a la familia antes de la reunión (lo decidió dirección o el head coach).
+    enviado_sin_reunion = models.BooleanField(default=False, db_default=False)
+
     drive_file_id = models.CharField(max_length=120, blank=True)
     drive_url = models.URLField(blank=True)
     drive_carpeta = models.CharField(max_length=20, blank=True)  # «pendientes» | «validados»
@@ -277,6 +319,19 @@ class Informe(models.Model):
         if self.circuito == "alto_rendimiento":
             return tenis
         return bool(tenis and self.fisica and self.fisica.estado == EvaluacionFisica.Estado.TERMINADA)
+
+    @property
+    def reunion_necesaria(self):
+        """Pasan por la reunión con el jugador los de tardes y Alto rendimiento
+        (02/12/2026); los invitados no. Lo que ya se envió antes de que
+        existiera la reunión tampoco la pide."""
+        if self.circuito == "invitado":
+            return False
+        return not (self.enviado_en and not self.enviado_sin_reunion and not self.reunion_hecha_en)
+
+    @property
+    def falta_reunion(self):
+        return self.reunion_necesaria and self.reunion_hecha_en is None
 
 
 class FotoJugador(models.Model):
@@ -322,6 +377,29 @@ class RecordatorioInforme(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["jugador", "etapa", "referencia"],
                                                name="recordatorio_informe_unico")]
+
+
+class RecordatorioReunion(models.Model):
+    """Recordatorio ya dado de la reunión con el jugador (02/12/2026), para no
+    repetirlo: a los 7 días de validar sin fecha puesta, a los 14 sin hacer
+    (también al head coach), el mismo día de la reunión y el día siguiente si
+    no se ha confirmado."""
+
+    class Etapa(models.TextChoices):
+        D7 = "D7", "7 días sin fecha"
+        D14 = "D14", "14 días sin reunión"
+        HOY = "HOY", "Hoy es la reunión"
+        CONFIRMAR = "CONFIRMAR", "¿Se hizo la reunión?"
+
+    informe = models.ForeignKey(Informe, on_delete=models.CASCADE, related_name="recordatorios_reunion")
+    etapa = models.CharField(max_length=10, choices=Etapa.choices)
+    # La fecha de la que cuenta: el día que se validó (7 y 14 días) o el de la reunión.
+    referencia = models.DateField()
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["informe", "etapa", "referencia"],
+                                               name="recordatorio_reunion_unico")]
 
 
 class AsignacionInforme(models.Model):

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import AsistenteEvaluacion from "../../../../components/AsistenteEvaluacion";
+import EvaluacionTexto, { InformeTexto } from "../../../../components/EvaluacionTexto";
 import FotoJugador from "../../../../components/FotoJugador";
 import InformeDeLaEvaluacion from "../../../../components/InformeDeLaEvaluacion";
 import {
@@ -100,7 +101,10 @@ export default function EvaluacionPage() {
         <Link href="/evaluaciones" className="btn ghost sm">Todas las evaluaciones</Link>
       </div>
 
-      {editando ? (
+      {editando && ev.formato === "TEXTO" ? (
+        <EvaluacionTexto evaluacion={ev} parte="tenis" ia={catalogo.ia} onCambio={setEv}
+          onTerminada={(e) => { setEv(e); setEditando(false); if (catalogo.drive && !e.informe) subirADrive(); }} />
+      ) : editando ? (
         <AsistenteEvaluacion evaluacion={ev} bloques={catalogo.bloques} ia={catalogo.ia}
           pasoInicio={ev.estado === "TERMINADA" ? 1 : undefined}
           onCambio={setEv} onTerminada={(e) => { setEv(e); setEditando(false); if (catalogo.drive && !e.informe) subirADrive(); }} />
@@ -113,7 +117,8 @@ export default function EvaluacionPage() {
             <div className={ev.de_tardes ? "" : "inf-resumen"}>
               <p className="eval-cabecera">
                 {fmtLarga(ev.fecha)} · evaluado por <b>{ev.nombre_evaluador}</b>
-                {ev.estado === "BORRADOR" && <span className="pill pend"> A medias · {ev.puntuados}/34</span>}
+                {ev.estado === "BORRADOR" && <span className="pill pend"> A medias{ev.formato === "TEXTO" ? "" : ` · ${ev.puntuados}/34`}</span>}
+                {ev.formato === "TEXTO" && <span className="pill"> Informe de texto</span>}
               </p>
               <InformeDeLaEvaluacion informe={ev.informe} parte="tenis" />
             </div>
@@ -146,7 +151,7 @@ export default function EvaluacionPage() {
           {drive === "subiendo" && <p className="eval-nota" role="status">Guardando en la carpeta del jugador en Drive…</p>}
           {drive?.aviso && <p className="err" role="alert">{drive.aviso}</p>}
           {error && <p className="err">{error}</p>}
-          <Informe ev={ev} bloques={catalogo.bloques} />
+          {ev.formato === "TEXTO" ? <InformeTexto apartados={ev.texto} /> : <Informe ev={ev} bloques={catalogo.bloques} />}
         </>
       )}
     </div>

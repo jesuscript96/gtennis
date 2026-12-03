@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import InformeDeLaEvaluacion from "../../../../../components/InformeDeLaEvaluacion";
 import AsistenteFisico from "../../../../../components/AsistenteFisico";
+import EvaluacionTexto, { InformeTexto } from "../../../../../components/EvaluacionTexto";
 import { borrarEvaluacionFisica, getCatalogoFisico, getEvaluacionFisica, getUser } from "../../../../../lib/api";
 import { tramoFisico } from "../../../../../lib/informes";
 import { fmtLarga } from "../../../../../lib/torneos";
@@ -77,7 +78,10 @@ export default function EvaluacionFisicaPage() {
         <Link href={volver} className="btn ghost sm">Todas las evaluaciones</Link>
       </div>
 
-      {editando ? (
+      {editando && ev.formato === "TEXTO" ? (
+        <EvaluacionTexto evaluacion={ev} parte="fisica" ia={catalogo.ia} onCambio={setEv}
+          onTerminada={(e) => { setEv(e); setEditando(false); }} />
+      ) : editando ? (
         <AsistenteFisico evaluacion={ev} catalogo={catalogo}
           pasoInicio={ev.estado === "TERMINADA" ? 0 : undefined}
           onCambio={setEv} onTerminada={(e) => { setEv(e); setEditando(false); }} />
@@ -85,7 +89,8 @@ export default function EvaluacionFisicaPage() {
         <>
           <p className="eval-cabecera">
             {fmtLarga(ev.fecha)} · evaluado por <b>{ev.nombre_evaluador}</b>
-            {ev.estado === "BORRADOR" && <span className="pill pend"> A medias · {ev.puntuados}/11</span>}
+            {ev.estado === "BORRADOR" && <span className="pill pend"> A medias{ev.formato === "TEXTO" ? "" : ` · ${ev.puntuados}/11`}</span>}
+            {ev.formato === "TEXTO" && <span className="pill"> Informe de texto</span>}
           </p>
           <InformeDeLaEvaluacion informe={ev.informe} parte="fisico" />
           <div className="eval-acciones">
@@ -103,7 +108,7 @@ export default function EvaluacionFisicaPage() {
             )}
           </div>
           {error && <p className="err">{error}</p>}
-          <Informe ev={ev} catalogo={catalogo} />
+          {ev.formato === "TEXTO" ? <InformeTexto apartados={ev.texto} /> : <Informe ev={ev} catalogo={catalogo} />}
         </>
       )}
     </div>

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db.models import Q
 from django.http import HttpResponse
+from django.utils.dateparse import parse_datetime
 from django.utils.http import content_disposition_header
 from django.utils import timezone
 from rest_framework import viewsets
@@ -18,7 +19,7 @@ from academy.scope import jugadores_alto_rendimiento, jugadores_que_evalua
 
 from . import anteriores, catalogo, drive, fichero, ia, informes, pdf, traduccion
 from .models import (
-    AsignacionFisica, AsignacionInforme, DatosInforme, Evaluacion, EvaluacionFisica, FotoJugador, Informe,
+    AsignacionFisica, AsignacionInforme, DatosInforme, Evaluacion, EvaluacionFisica, FotoJugador, Formato, Informe,
     MiembroTardes,
 )
 from .serializers import EvaluacionFisicaSerializer, EvaluacionSerializer, InformeSerializer, JugadorTardesSerializer
@@ -32,6 +33,52 @@ def _sin_duplicar(jugador, campo):
         que = "de tenis" if campo == "tenis" else "física"
         raise ValidationError({"detail": f"Ya hay una evaluación {que} de este jugador en el informe en "
                                          f"curso: sigue con esa.", "existente": existente.pk})
+
+
+# --- Informe de texto (03/12/2026) -----------------------------------------
+
+# Lo pasado a limpio puede tener títulos y alguna palabra más, pero si crece
+# mucho más que lo que escribió el evaluador, algo se ha añadido.
+CRECE_TEXTO = 1.2
+CRECE_TEXTO_MARGEN = 15
+
+
+def _formatear(ev, texto, parte, idioma):
+    """Guarda `texto` como lo que escribió el evaluador y lo pasa a limpio en
+    apartados. Devuelve el aviso, si lo hay: Claude no está (queda tal cual) o
+    el resultado es bastante más largo que el original."""
+    if ev.formato != Formato.TEXTO:
+        raise ValidationError({"detail": "Esta evaluación es de notas, no de texto."})
+    texto = str(texto or "").strip()
+    if not texto:
+        raise ValidationError({"texto_original": "Escribe primero tu valoración."})
+    if len(texto) > 20000:
+        raise ValidationError({"texto_original": "El texto es demasiado largo."})
+    aviso = None
+    try:
+        secciones = ia.formatear(texto, parte, idioma)
+        antes, despues = ia.palabras(texto), ia.palabras_secciones(secciones)
+        if despues > antes * CRECE_TEXTO + CRECE_TEXTO_MARGEN:
+            aviso = (f"El texto pasado a limpio ha salido bastante más largo que el tuyo ({despues} palabras "
+                     f"frente a {antes}): revisa que no diga nada que no hayas dicho.")
+    except ia.IANoDisponible as e:
+        motivo = str(e).replace(" Se guarda el texto tal cual.", "")
+        secciones, aviso = ia.sin_formato(texto), f"{motivo} Queda tal como lo escribiste: retócalo si hace falta."
+    ev.texto_original, ev.texto, ev.texto_base = texto, secciones, texto
+    ev.save(update_fields=["texto_original", "texto", "texto_base", "actualizada"])
+    return aviso
+
+
+def _listo_texto(ev):
+    """Antes de terminar un informe de texto: hay texto, está pasado a limpio y
+    lo pasado a limpio sale del texto de ahora."""
+    if not ev.texto_original.strip():
+        raise ValidationError({"texto_original": "Escribe tu valoración."})
+    if not any((a.get("texto") or "").strip() for a in ev.texto or []):
+        raise ValidationError({"texto": "Pásala a limpio y revísala antes de terminar."})
+    if ev.texto_base != ev.texto_original:
+        raise ValidationError({"texto": "Has cambiado tu texto después de pasarlo a limpio: vuelve a pasarlo "
+                                        "a limpio antes de terminar."})
 
 
 def _nombre_evaluador(user):
@@ -98,7 +145,7 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Ese jugador no está entre los tuyos.")
         _sin_duplicar(jugador, "tenis")
         ev = serializer.save(evaluador=user, nombre_evaluador=_nombre_evaluador(user),
-                             escala=catalogo.escala_de(jugador))
+                             escala=catalogo.escala_de(jugador), formato=catalogo.formato_de(jugador))
         informes.vincular(ev)
 
     @action(detail=False)
@@ -180,12 +227,27 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
         return Response({"comentario": ev.comentarios[bloque], "aviso": aviso})
 
     @action(detail=True, methods=["post"])
+    def formatear(self, request, pk=None):
+        """Informe de texto: `{texto}` → lo guarda y lo pasa a limpio en apartados."""
+        ev = self._editable(self.get_object())
+        aviso = _formatear(ev, request.data.get("texto"), "tenis", ev.idioma)
+        return Response({**self.get_serializer(ev).data, "aviso": aviso})
+
+    @action(detail=True, methods=["post"])
     def terminar(self, request, pk=None):
         """Comprueba que estén las 34 notas, pasa los comentarios al idioma del
         informe si hace falta y pasa a limpio las fortalezas y mejoras que ha
         escrito el entrenador (`fortalezas_original`, `mejoras_original`;
-        desde el 02/11/2026 ya no las propone Claude)."""
+        desde el 02/11/2026 ya no las propone Claude). Un informe de texto
+        solo necesita el texto pasado a limpio."""
         ev = self._editable(self.get_object())
+        if ev.formato == Formato.TEXTO:
+            _listo_texto(ev)
+            ev.estado = Evaluacion.Estado.TERMINADA
+            ev.terminada_en = ev.terminada_en or timezone.now()
+            ev.save()
+            informes.parte_terminada(ev)
+            return Response({**self.get_serializer(ev).data, "avisos": []})
         faltan = [b["titulo"] for b in catalogo.BLOQUES
                   if any(k not in ev.puntuaciones for k, _, _ in b["criterios"])]
         if faltan:
@@ -341,7 +403,7 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("A ese jugador no se le hace la parte física (solo Competición de tardes y Alto rendimiento).")
         _sin_duplicar(jugador, "fisica")
         ev = serializer.save(evaluador=self.request.user, nombre_evaluador=_nombre_evaluador(self.request.user),
-                             escala=catalogo.escala_de(jugador))
+                             escala=catalogo.escala_de(jugador), formato=catalogo.formato_de(jugador))
         informes.vincular(ev)
 
     def _editable(self, ev):
@@ -376,7 +438,7 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
 
     @action(detail=False)
     def catalogo(self, request):
-        return Response(catalogo.fisico_para_api())
+        return Response({**catalogo.fisico_para_api(), "ia": bool(settings.ANTHROPIC_API_KEY)})
 
     @action(detail=False)
     def jugadores(self, request):
@@ -453,12 +515,23 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         return self.reparto(request)
 
     @action(detail=True, methods=["post"])
+    def formatear(self, request, pk=None):
+        """Informe de texto: `{texto}` → lo guarda y lo pasa a limpio en apartados
+        (la física se escribe en español)."""
+        ev = self._editable(self.get_object())
+        aviso = _formatear(ev, request.data.get("texto"), "fisica", "ES")
+        return Response({**self.get_serializer(ev).data, "aviso": aviso})
+
+    @action(detail=True, methods=["post"])
     def terminar(self, request, pk=None):
         ev = self._editable(self.get_object())
-        faltan = [b["titulo"] for b in catalogo.BLOQUES_FISICO
-                  if any(k not in ev.puntuaciones for k, _, _ in b["criterios"])]
-        if faltan:
-            raise ValidationError({"puntuaciones": f"Faltan notas en: {', '.join(faltan)}."})
+        if ev.formato == Formato.TEXTO:
+            _listo_texto(ev)
+        else:
+            faltan = [b["titulo"] for b in catalogo.BLOQUES_FISICO
+                      if any(k not in ev.puntuaciones for k, _, _ in b["criterios"])]
+            if faltan:
+                raise ValidationError({"puntuaciones": f"Faltan notas en: {', '.join(faltan)}."})
         ev.estado = EvaluacionFisica.Estado.TERMINADA
         ev.terminada_en = ev.terminada_en or timezone.now()
         ev.save(update_fields=["estado", "terminada_en", "actualizada"])
@@ -478,8 +551,10 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
         # La foto la sube también el entrenador de Alto rendimiento, que no
-        # entra en Informes: esa acción mira el permiso jugador a jugador.
-        if self.action != "foto" and not ve_informes(request.user):
+        # entra en Informes: esa acción mira el permiso jugador a jugador. Lo
+        # mismo la reunión con el jugador (02/12/2026), que la fija y confirma
+        # el entrenador que hizo el tenis.
+        if self.action not in ("foto", "reunion") and not ve_informes(request.user):
             raise PermissionDenied("Los informes son de quien evalúa, quien valida y quien los envía.")
 
     def get_queryset(self):
@@ -777,6 +852,39 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         except informes.InformeError as e:
             raise ValidationError({"detail": str(e)})
         return Response({"enviado_a": email, "informe": inf.id})
+
+    @action(detail=True, methods=["post"])
+    def reunion(self, request, pk=None):
+        """La reunión del entrenador con el jugador (02/12/2026), con el informe
+        validado. `{cuando: "2026-12-12T18:00"}` pone el día y la hora (`null`
+        la quita); `{hecha: true, nota}` confirma que se ha hecho, y desde ese
+        momento se puede enviar; `{hecha: false}` lo deshace. Lo hacen el
+        entrenador que hizo el tenis y quien valida el informe."""
+        inf = self.get_object()
+        if not informes.puede_reunirse(request.user, inf):
+            raise PermissionDenied("La reunión la fija y la confirma el entrenador que hizo el tenis (o quien "
+                                   "valida el informe).")
+        datos = request.data
+        try:
+            if "hecha" in datos:
+                if datos.get("hecha") in (True, "true", 1, "1"):
+                    informes.confirmar_reunion(inf, request.user, str(datos.get("nota") or ""))
+                else:
+                    informes.deshacer_reunion(inf, request.user)
+            elif "cuando" in datos:
+                cuando = None
+                if datos.get("cuando"):
+                    cuando = parse_datetime(str(datos["cuando"]))
+                    if cuando is None:
+                        raise ValidationError({"detail": "Esa fecha y hora no es válida."})
+                    if timezone.is_naive(cuando):
+                        cuando = timezone.make_aware(cuando)
+                informes.fijar_reunion(inf, request.user, cuando)
+            else:
+                raise ValidationError({"detail": "Indica la fecha de la reunión o si ya está hecha."})
+        except informes.InformeError as e:
+            raise ValidationError({"detail": str(e)})
+        return Response(self.get_serializer(inf).data)
 
     @action(detail=True, methods=["post"])
     def cancelar_envio(self, request, pk=None):

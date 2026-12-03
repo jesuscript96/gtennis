@@ -8,6 +8,7 @@ import {
   guardarInformeEnDrive, reabrirInforme,
 } from "../../../../lib/api";
 import FotoJugador from "../../../../components/FotoJugador";
+import ReunionInforme from "../../../../components/ReunionInforme";
 import { ESTADO_INFORME, abrirParte, textoParte } from "../../../../lib/informes";
 import { fmtLarga } from "../../../../lib/torneos";
 
@@ -46,7 +47,7 @@ function Partes({ inf, user }) {
             <span className={`pill ${pill}`}>{texto}</span>
             {p ? (
               <p className="eval-nota">
-                {p.evaluador || "—"} · {p.puntuados}/{p.total} notas
+                {p.evaluador || "—"} · {p.formato === "TEXTO" ? "informe de texto" : `${p.puntuados}/${p.total} notas`}
                 {p.terminada_en && ` · terminada el ${fecha(p.terminada_en)}`}
               </p>
             ) : <p className="eval-nota">{ar && clave === "fisico"
@@ -78,6 +79,10 @@ function Validar({ inf, onCambio }) {
   const [error, setError] = useState("");
 
   const cambia = (i, k, v) => setDest((d) => d.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  // Con la reunión con el jugador por hacer (02/12/2026), aprobar no envía:
+  // primero se reúne el entrenador y después sale hacia la familia.
+  const conReunion = !!inf.reunion && !inf.reunion.hecha_en;
+  const yaEnvia = inf.puede_enviar && inf.correo_activo && !conReunion;
   const marca = (p) => setPartes((ps) => (ps.includes(p) ? ps.filter((x) => x !== p) : [...ps, p]));
 
   async function hacer(fn) {
@@ -122,7 +127,9 @@ function Validar({ inf, onCambio }) {
             Añadir destinatario
           </button>
           <p className="eval-nota">
-            {!inf.correo_activo
+            {conReunion
+              ? `Al aprobarlo, le llega un aviso a ${inf.reunion.entrenador || "quien hizo el tenis"} para que fije la reunión con el jugador y se lo comente; cuando confirme que la ha hecho, se envía a la familia por correo, con el PDF en su idioma.`
+              : !inf.correo_activo
               ? "El correo aún no está configurado en el servidor: al aprobar no se envía; se podrá enviar después."
               : inf.puede_enviar
                 ? "Le llega a la familia por correo, con el PDF en su idioma: mañana a las 8:30 o ahora mismo."
@@ -133,11 +140,11 @@ function Validar({ inf, onCambio }) {
           <Respuestas inf={inf} />
           <div className="eval-pie">
             <button type="button" className="btn ghost" onClick={() => setModo(null)}>Cancelar</button>
-            <button type="button" className={inf.puede_enviar && inf.correo_activo ? "btn ghost" : "btn"} disabled={enviando}
+            <button type="button" className={yaEnvia ? "btn ghost" : "btn"} disabled={enviando}
               onClick={() => hacer(() => aprobarInforme(inf.id, dest.filter((d) => d.email.trim())))}>
-              {enviando ? "Aprobando…" : inf.puede_enviar && inf.correo_activo ? "Solo aprobar" : "Aprobar"}
+              {enviando ? "Aprobando…" : yaEnvia ? "Solo aprobar" : "Aprobar"}
             </button>
-            {inf.puede_enviar && inf.correo_activo && (
+            {yaEnvia && (
               <>
                 <button type="button" className="btn ghost" disabled={enviando || !dest.some((d) => d.email.trim())}
                   onClick={() => hacer(() => aprobarInforme(inf.id, dest.filter((d) => d.email.trim()), "ahora"))}>
@@ -188,7 +195,13 @@ function Enviado({ inf, onCambio }) {
     setOcupado(false);
   }
   const para = inf.destinatarios.map((d) => d.email).join(", ");
-  const puede = inf.puede_enviar && inf.correo_activo && para;
+  // Reunión con el jugador (02/12/2026): sin ella, solo dirección y el head
+  // coach pueden enviarlo, y se les pide confirmación.
+  const espera = inf.falta_reunion && !inf.reunion?.puede_enviar_antes;
+  const antes = inf.falta_reunion && inf.reunion?.puede_enviar_antes;
+  const puede = inf.puede_enviar && inf.correo_activo && para && !espera;
+  const seguro = () => !antes || window.confirm(
+    `Aún no consta la reunión de ${inf.reunion.entrenador || "el entrenador"} con el jugador. ¿Enviarlo igualmente a la familia?`);
   return (
     <>
       <p className="eval-nota">
@@ -196,6 +209,10 @@ function Enviado({ inf, onCambio }) {
         {inf.enviado_en
           ? <> Enviado a la familia ({para}) el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
           : para ? <> Aún no se ha enviado a {para}.</> : <> Falta el correo de la familia.</>}
+        {inf.enviado_en && inf.enviado_sin_reunion && <> Salió antes de la reunión con el jugador.</>}
+        {!inf.enviado_en && inf.puede_enviar && espera && para && (
+          <> Se podrá enviar cuando {inf.reunion?.entrenador || "el entrenador"} confirme la reunión con el jugador.</>
+        )}
         {inf.envio_programado && (
           <> <b>Saldrá por correo el {fecha(inf.envio_programado)} a las 8:30</b>
             {inf.envio_programado_por_nombre ? ` (lo programó ${inf.envio_programado_por_nombre})` : ""}.</>
@@ -210,13 +227,16 @@ function Enviado({ inf, onCambio }) {
           </button>
         )}
         {puede && !inf.envio_programado && (
-          <button type="button" className="btn" disabled={ocupado} onClick={() => hacer(() => enviarInforme(inf.id, "manana"))}>
-            {inf.enviado_en ? "Volver a enviar mañana a las 8:30" : "Enviar mañana a las 8:30"}
+          <button type="button" className={antes ? "btn ghost" : "btn"} disabled={ocupado}
+            onClick={() => seguro() && hacer(() => enviarInforme(inf.id, "manana"))}>
+            {inf.enviado_en ? "Volver a enviar mañana a las 8:30"
+              : antes ? "Enviar sin esperar la reunión (mañana 8:30)" : "Enviar mañana a las 8:30"}
           </button>
         )}
         {puede && (
-          <button type="button" className="btn ghost" disabled={ocupado} onClick={() => hacer(() => enviarInforme(inf.id, "ahora"))}>
-            {inf.enviado_en ? "Volver a enviar ahora" : "Enviar ahora"}
+          <button type="button" className="btn ghost" disabled={ocupado}
+            onClick={() => seguro() && hacer(() => enviarInforme(inf.id, "ahora"))}>
+            {inf.enviado_en ? "Volver a enviar ahora" : antes ? "Enviar sin esperar la reunión (ahora)" : "Enviar ahora"}
           </button>
         )}
         {inf.puede_validar && (
@@ -315,6 +335,13 @@ export default function InformePage() {
           {error && <p className="err">{error}</p>}
         </div>
       </div>
+
+      {inf.estado === "VALIDADO" && inf.reunion && (
+        <section className="card inf-reunion">
+          <ReunionInforme key={`${inf.reunion.prevista}-${inf.reunion.hecha_en}`} informeId={inf.id}
+            reunion={inf.reunion} onCambio={(nuevo) => setInf(nuevo)} />
+        </section>
+      )}
 
       <Partes inf={inf} user={user} />
 

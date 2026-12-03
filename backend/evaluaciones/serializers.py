@@ -13,12 +13,63 @@ class _ConInforme:
         inf = getattr(ev, "informe", None)
         if inf is None:
             return None
+        from . import informes
+
+        req = self.context.get("request")
         return {"id": inf.id, "estado": inf.estado, "estado_display": inf.get_estado_display(),
                 "circuito": inf.circuito, "devuelto_partes": inf.devuelto_partes,
-                "nota_devolucion": inf.nota_devolucion if inf.estado == Informe.Estado.DEVUELTO else ""}
+                "nota_devolucion": inf.nota_devolucion if inf.estado == Informe.Estado.DEVUELTO else "",
+                # La reunión con el jugador (02/12/2026): el entrenador la lleva desde Evaluaciones.
+                "enviado_en": inf.enviado_en,
+                "reunion": informes.datos_reunion(inf, req.user if req else None)}
 
 
-class EvaluacionSerializer(_ConInforme, serializers.ModelSerializer):
+class _ConTexto:
+    """El informe de texto (03/12/2026): el comentario libre del evaluador
+    (`texto_original`) y lo que va al PDF (`texto`: apartados {titulo, texto}).
+    `texto_al_dia`: lo pasado a limpio sale del texto que hay ahora."""
+
+    MAX_APARTADOS = 20
+
+    def get_texto_al_dia(self, ev):
+        return bool(ev.texto) and ev.texto_base == ev.texto_original
+
+    def validate_texto_original(self, valor):
+        if len(valor) > 20000:
+            raise serializers.ValidationError("El texto es demasiado largo.")
+        return valor.strip()
+
+    def validate_texto(self, valor):
+        if not isinstance(valor, list) or len(valor) > self.MAX_APARTADOS:
+            raise serializers.ValidationError("Formato no válido.")
+        limpio = []
+        for a in valor:
+            if not isinstance(a, dict) or not isinstance(a.get("titulo", ""), str) \
+                    or not isinstance(a.get("texto", ""), str):
+                raise serializers.ValidationError("Formato no válido.")
+            titulo, texto = a.get("titulo", "").strip()[:120], a.get("texto", "").strip()
+            if titulo or texto:
+                limpio.append({"titulo": titulo, "texto": texto})
+        return limpio
+
+
+    def update(self, instance, data):
+        """Solo escribe lo que llega (y `texto_base` si se ha tocado): un guardado
+        que llega tarde no pisa lo que otra petición acaba de pasar a limpio."""
+        for campo, valor in data.items():
+            setattr(instance, campo, valor)
+        campos = {*data, "actualizada"}
+        if getattr(instance, "_texto_base_tocado", False):
+            campos.add("texto_base")
+        instance.save(update_fields=sorted(campos))
+        return instance
+
+
+CAMPOS_TEXTO = ["formato", "texto_original", "texto", "texto_base", "texto_al_dia"]
+SOLO_LECTURA_TEXTO = ["formato", "texto_base"]
+
+
+class EvaluacionSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
     jugador_nombre = serializers.CharField(source="jugador.nombre", read_only=True)
     puntuados = serializers.SerializerMethodField()
     puede_editar = serializers.SerializerMethodField()
@@ -26,6 +77,7 @@ class EvaluacionSerializer(_ConInforme, serializers.ModelSerializer):
     informe = serializers.SerializerMethodField()
     idioma_familia = serializers.SerializerMethodField()
     de_tardes = serializers.SerializerMethodField()
+    texto_al_dia = serializers.SerializerMethodField()
 
     class Meta:
         model = Evaluacion
@@ -33,9 +85,9 @@ class EvaluacionSerializer(_ConInforme, serializers.ModelSerializer):
                   "estado", "puntuaciones", "comentarios", "fortalezas", "mejoras", "fortalezas_original",
                   "mejoras_original", "idioma_familia", "puntuados",
                   "puede_editar", "puede_borrar", "drive_url", "informe", "de_tardes", "escala", "creada",
-                  "actualizada", "terminada_en"]
+                  "actualizada", "terminada_en", *CAMPOS_TEXTO]
         read_only_fields = ["evaluador", "nombre_evaluador", "estado", "drive_url", "escala", "creada",
-                            "actualizada", "terminada_en"]
+                            "actualizada", "terminada_en", *SOLO_LECTURA_TEXTO]
 
     def get_puntuados(self, ev):
         return sum(1 for k in catalogo.CRITERIOS if k in ev.puntuaciones)
@@ -100,6 +152,10 @@ class EvaluacionSerializer(_ConInforme, serializers.ModelSerializer):
     validate_mejoras_original = _tres_frases
 
     def update(self, instance, data):
+        # Informe de texto en otro idioma: lo pasado a limpio ya no vale.
+        if "idioma" in data and data["idioma"] != instance.idioma and instance.formato == "TEXTO":
+            instance.texto_base = ""
+            instance._texto_base_tocado = True
         # Cada paso del asistente manda solo su bloque: se mezcla con lo que ya había.
         if "puntuaciones" in data:
             data["puntuaciones"] = {**instance.puntuaciones, **data["puntuaciones"]}
@@ -109,19 +165,21 @@ class EvaluacionSerializer(_ConInforme, serializers.ModelSerializer):
         return super().update(instance, data)
 
 
-class EvaluacionFisicaSerializer(_ConInforme, serializers.ModelSerializer):
+class EvaluacionFisicaSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
     jugador_nombre = serializers.CharField(source="jugador.nombre", read_only=True)
     puntuados = serializers.SerializerMethodField()
     puede_editar = serializers.SerializerMethodField()
     puede_borrar = serializers.SerializerMethodField()
     informe = serializers.SerializerMethodField()
+    texto_al_dia = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluacionFisica
         fields = ["id", "jugador", "jugador_nombre", "evaluador", "nombre_evaluador", "fecha", "estado",
                   "puntuaciones", "escala", "textos", "puntuados", "puede_editar", "puede_borrar", "informe", "creada",
-                  "actualizada", "terminada_en"]
-        read_only_fields = ["evaluador", "nombre_evaluador", "estado", "escala", "creada", "actualizada", "terminada_en"]
+                  "actualizada", "terminada_en", *CAMPOS_TEXTO]
+        read_only_fields = ["evaluador", "nombre_evaluador", "estado", "escala", "creada", "actualizada", "terminada_en",
+                            *SOLO_LECTURA_TEXTO]
 
     def get_puntuados(self, ev):
         return sum(1 for k in catalogo.CRITERIOS_FISICO if k in ev.puntuaciones)
@@ -176,7 +234,7 @@ def _parte(ev, total):
     hechos = len([k for k in ev.puntuaciones if k in total])
     return {"id": ev.id, "estado": ev.estado, "estado_display": ev.get_estado_display(),
             "evaluador": ev.nombre_evaluador, "puntuados": hechos, "total": len(total),
-            "terminada_en": ev.terminada_en}
+            "terminada_en": ev.terminada_en, "formato": ev.formato}
 
 
 class InformeSerializer(serializers.ModelSerializer):
@@ -199,6 +257,8 @@ class InformeSerializer(serializers.ModelSerializer):
     responder_a = serializers.SerializerMethodField()
     sin_correo_head_coach = serializers.SerializerMethodField()
     envio_programado_por_nombre = serializers.SerializerMethodField()
+    reunion = serializers.SerializerMethodField()
+    falta_reunion = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Informe
@@ -208,7 +268,13 @@ class InformeSerializer(serializers.ModelSerializer):
                   "destinatarios_propuestos", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
                   "responder_a", "sin_correo_head_coach", "envio_programado", "envio_programado_por_nombre",
-                  "creado", "actualizado"]
+                  "reunion", "falta_reunion", "enviado_sin_reunion", "creado", "actualizado"]
+
+    def get_reunion(self, inf):
+        """La reunión con el jugador (02/12/2026); None en los que no la llevan."""
+        from . import informes
+        req = self.context.get("request")
+        return informes.datos_reunion(inf, req.user if req else None)
 
     def get_puede_enviar(self, inf):
         from .informes import puede_enviar

@@ -149,3 +149,98 @@ def revisar(hoy=None):
                                  titulo=f"{titulo}: {len(nombres)} jugador{'es' if len(nombres) != 1 else ''}",
                                  mensaje=f"{explica}: {lista}. Lo tienes en {donde}.")
     return nuevos
+
+
+# --- Reunión con el jugador (02/12/2026) ---------------------------------------
+# Con el informe validado, el entrenador que hizo el tenis se reúne con el
+# jugador. Se le recuerda: a los 7 días de validar si aún no ha puesto fecha;
+# el día de la reunión; el día siguiente si no la ha confirmado; y a los 14
+# días sin reunión, también al head coach (en tardes, a quien coordina).
+
+REUNION_SIN_FECHA = 7
+REUNION_VENCIDA = 14
+
+
+def _head_coaches_reunion(inf):
+    if inf.circuito == "tardes":
+        coaches = informes.coordinadores()
+    else:
+        coaches = informes.head_coaches_de(inf.jugador)
+    if not coaches and inf.validado_por is not None and inf.validado_por.is_active:
+        coaches = [inf.validado_por]
+    return coaches
+
+
+def revisar_reuniones(ahora=None):
+    """Da los recordatorios de reunión que tocan. Cada uno, una sola vez
+    (`RecordatorioReunion`), agrupado en un aviso por persona. Devuelve
+    cuántos recordatorios nuevos ha dado."""
+    from .models import RecordatorioReunion
+
+    Etapa = RecordatorioReunion.Etapa
+    ahora = timezone.localtime(ahora or timezone.now())
+    hoy = ahora.date()
+    por_usuario = defaultdict(lambda: defaultdict(list))  # usuario -> etapa -> [textos]
+    usuarios = {}
+    nuevos = 0
+    pendientes = (Informe.objects.filter(estado=Informe.Estado.VALIDADO, reunion_hecha_en__isnull=True,
+                                         validado_en__isnull=False)
+                  .select_related("jugador__escuela", "tenis__evaluador", "validado_por")
+                  .order_by("validado_en", "id"))
+    for inf in pendientes:
+        if not inf.falta_reunion:
+            continue  # invitados y lo enviado antes de que hubiera reunión
+        ent = informes.entrenador_reunion(inf)
+        if ent is not None and not ent.is_active:
+            ent = None
+        dias = (hoy - timezone.localtime(inf.validado_en).date()).days
+        toca = []  # (etapa, referencia, [(usuario, clave del texto, texto)])
+        nombre = inf.jugador.nombre
+        if inf.reunion_prevista:
+            prevista = timezone.localtime(inf.reunion_prevista)
+            if prevista.date() == hoy and ent is not None:
+                toca.append((Etapa.HOY, prevista.date(), [(ent, "hoy", f"{nombre} a las {prevista:%H:%M}")]))
+            elif prevista.date() < hoy and ent is not None:
+                toca.append((Etapa.CONFIRMAR, prevista.date(), [(ent, "confirmar", nombre)]))
+        elif REUNION_SIN_FECHA <= dias < REUNION_VENCIDA and ent is not None:
+            toca.append((Etapa.D7, timezone.localtime(inf.validado_en).date(), [(ent, "d7", nombre)]))
+        if dias >= REUNION_VENCIDA:
+            quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "sin entrenador"
+            avisar = [(ent, "d14", nombre)] if ent is not None else []
+            avisar += [(u, "d14_coach", f"{nombre} ({quien})") for u in _head_coaches_reunion(inf)
+                       if ent is None or u.pk != ent.pk]
+            toca.append((Etapa.D14, timezone.localtime(inf.validado_en).date(), avisar))
+        for etapa, referencia, avisar in toca:
+            try:
+                with transaction.atomic():
+                    RecordatorioReunion.objects.create(informe=inf, etapa=etapa, referencia=referencia)
+            except IntegrityError:
+                continue  # ya recordado
+            nuevos += 1
+            for u, clave, texto in avisar:
+                usuarios[u.pk] = u
+                por_usuario[u.pk][clave].append(texto)
+    textos = {
+        "hoy": ("Hoy tienes reunión con el jugador",
+                "Hoy te reúnes para comentar su informe con: {lista}. Cuando la hayas hecho, confírmalo en {donde}."),
+        "confirmar": ("¿Hiciste la reunión?",
+                      "Tenías reunión para comentar el informe con: {lista}. Si ya la has hecho, confírmalo en "
+                      "{donde}; si no, pon otra fecha. Hasta que la confirmes no se envía a la familia."),
+        "d7": ("Informe validado sin fecha de reunión",
+               "Hace una semana que se validó y aún no tiene fecha de reunión con el jugador: {lista}. "
+               "Ponla en {donde}."),
+        "d14": ("Reunión pendiente desde hace dos semanas",
+                "Aún no consta la reunión para comentar el informe con: {lista}. Hasta que la confirmes en "
+                "{donde} no se envía a la familia."),
+        "d14_coach": ("Reuniones con jugadores sin hacer",
+                      "Hace dos semanas que se validaron y aún no consta la reunión del entrenador con el jugador: "
+                      "{lista}. Los tienes en Rendimiento → Informes; si hace falta, puedes enviarlos sin esperar."),
+    }
+    for uid, claves in por_usuario.items():
+        for clave, lista in claves.items():
+            titulo, mensaje = textos[clave]
+            donde = "Rendimiento → Evaluaciones"
+            Aviso.objects.create(usuario=usuarios[uid], tipo=Aviso.Tipo.GENERAL,
+                                 titulo=titulo if len(lista) == 1 else f"{titulo} ({len(lista)})",
+                                 mensaje=mensaje.format(lista=", ".join(lista), donde=donde))
+    return nuevos

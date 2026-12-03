@@ -9,6 +9,7 @@ import {
 } from "../../../lib/api";
 import { fmtLarga } from "../../../lib/torneos";
 import RepartoFisico from "../../../components/RepartoFisico";
+import ReunionInforme, { estadoReunion } from "../../../components/ReunionInforme";
 
 // En qué punto está el informe de una evaluación terminada (10/11/2026).
 const ESTADO_INFORME = {
@@ -26,9 +27,45 @@ function Grupos({ grupos, opcion }) {
 }
 
 function EstadoEvaluacion({ e }) {
-  if (e.estado === "BORRADOR") return <span className="pill pend">A medias · {e.puntuados}/34</span>;
+  if (e.estado === "BORRADOR") return <span className="pill pend">A medias{e.formato === "TEXTO" ? "" : ` · ${e.puntuados}/34`}</span>;
   const [texto, pill] = ESTADO_INFORME[e.informe?.estado] || ["Terminada", "ok"];
-  return <span className={`pill ${pill}`}>{texto}</span>;
+  // Validada: cómo va la reunión con el jugador (02/12/2026).
+  const reunion = e.informe?.estado === "VALIDADO" && estadoReunion(e.informe.reunion);
+  return (
+    <>
+      <span className={`pill ${pill}`}>{texto}</span>
+      {reunion && <span className={`pill ${reunion[1]}`}>{reunion[0]}</span>}
+    </>
+  );
+}
+
+/** Las reuniones que le tocan a este entrenador (02/12/2026): sus informes
+ * validados en los que aún no ha confirmado la reunión con el jugador. */
+function ReunionesPendientes({ evaluaciones, onCambio }) {
+  const mias = evaluaciones.filter((e) => e.informe?.estado === "VALIDADO" && e.informe.reunion?.es_mia
+    && !e.informe.reunion.hecha_en);
+  if (mias.length === 0) return null;
+  return (
+    <section>
+      <h2 className="reuniones-titulo">Reuniones con jugadores · {mias.length}</h2>
+      <p className="eval-nota">
+        Su informe ya está validado: reúnete con el jugador para comentárselo. Pon el día y la hora y, cuando
+        la hayas hecho, confírmalo; entonces se envía a la familia.
+      </p>
+      <ul className="reuniones-mias">
+        {mias.map((e) => (
+          <li key={e.id} className="card">
+            <div className="reuniones-cab">
+              <Link href={`/evaluaciones/${e.id}`} className="eval-lista-nombre">{e.jugador_nombre}</Link>
+              <span className="eval-lista-meta">validado · evaluación del {fmtLarga(e.fecha)}</span>
+            </div>
+            <ReunionInforme informeId={e.informe.id} reunion={e.informe.reunion} titulo={false}
+              onCambio={(inf) => onCambio(e.id, inf.reunion)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Tenis({ pestanas }) {
@@ -61,6 +98,8 @@ function Tenis({ pestanas }) {
   const q = busca.trim().toLowerCase();
   const lista = (evaluaciones || []).filter((e) =>
     !q || e.jugador_nombre.toLowerCase().includes(q) || e.nombre_evaluador.toLowerCase().includes(q));
+  const cambiaReunion = (evId, reunion) => setEvaluaciones((l) => l.map((e) => (
+    e.id === evId ? { ...e, informe: { ...e.informe, reunion } } : e)));
   // Competición de tardes va aparte en el desplegable (27/10/2026).
   const tardes = jugadores.filter((j) => j.solo_informes);
   const invitados = jugadores.filter((j) => j.invitado);
@@ -82,6 +121,9 @@ function Tenis({ pestanas }) {
         color y <b>dirección</b>) y, si te lo devuelven, te llega un aviso con lo que hay que corregir.
         Si dirección te pide evaluar a un <b>invitado</b>, te sale en el grupo «Invitados»: su informe
         lleva también la física y lo valida el head coach de tu color.
+        Con el informe <b>validado</b>, te reúnes con el jugador para comentárselo: pones el día y la hora
+        aquí y, cuando la hayas hecho, lo confirmas; entonces se envía a la familia (los invitados no
+        pasan por reunión).
       </p>
 
       <div className="card eval-nueva">
@@ -99,6 +141,8 @@ function Tenis({ pestanas }) {
       </div>
 
       {error && <p className="err">{error}</p>}
+
+      {evaluaciones !== null && <ReunionesPendientes evaluaciones={evaluaciones} onCambio={cambiaReunion} />}
 
       {evaluaciones === null ? <p className="msg">Cargando…</p> : (
         <>
@@ -236,7 +280,7 @@ function FisicoHechas() {
                     <span className="eval-lista-nombre">{e.jugador_nombre}</span>
                     <span className="eval-lista-meta">{fmtLarga(e.fecha)} · {e.nombre_evaluador}</span>
                     {e.estado === "BORRADOR"
-                      ? <span className="pill pend">A medias · {e.puntuados}/11</span>
+                      ? <span className="pill pend">A medias{e.formato === "TEXTO" ? "" : ` · ${e.puntuados}/11`}</span>
                       : <span className="pill ok">Terminada</span>}
                   </Link>
                 </li>

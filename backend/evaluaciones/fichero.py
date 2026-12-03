@@ -24,6 +24,13 @@ def contenido(ev):
         f"coach_name={limpiar(ev.nombre_evaluador)}",
         f"eval_date={ev.fecha:%d-%m-%Y}",
     ]]
+    if ev.formato == "TEXTO":
+        # Informe de texto (03/12/2026): sin notas, los apartados tal cual.
+        grupos[0].append("report_format=text")
+        for i, a in enumerate(ev.texto or [], 1):
+            grupos.append([f"section_{i}_title={limpiar(a.get('titulo'))}",
+                           f"section_{i}_text={limpiar(a.get('texto'))}"])
+        return "\n\n".join("\n".join(g) for g in grupos) + "\n"
     for b in catalogo.BLOQUES:
         lineas = [f"{clave}={ev.puntuaciones.get(clave, '')}" for clave, _, _ in b["criterios"]]
         nota = (ev.comentarios.get(b["clave"]) or {}).get("pulido")

@@ -135,12 +135,17 @@ class AvisoParaEnviarTests(ConPreparador):
         Funcion.objects.create(usuario=self.envia, codigo="ENVIA_INFORMES")
 
     def tardes_aprobado(self, destinatarios=()):
-        """Uno de Competición de tardes aprobado por quien valida, que no envía."""
+        """Uno de Competición de tardes aprobado por quien valida, que no envía.
+        Desde el 02/12/2026 el aviso a quien envía sale cuando el entrenador
+        confirma la reunión con el jugador, no al aprobar."""
         tenis = Evaluacion.objects.create(jugador=self.nino, evaluador=self.u_blas, estado="TERMINADA")
         fisica = EvaluacionFisica.objects.create(jugador=self.nino, estado="TERMINADA")
         inf = Informe.objects.create(jugador=self.nino, tenis=tenis, fisica=fisica, estado="PENDIENTE")
         r = self.api(self.valida).post(f"/api/informes/{inf.id}/aprobar/",
                                        {"destinatarios": list(destinatarios)}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(Aviso.objects.filter(titulo__contains="listo para enviar").exists())
+        r = self.api(self.u_blas).post(f"/api/informes/{inf.id}/reunion/", {"hecha": True}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
 
     def test_si_aprueba_quien_no_envia_se_avisa_a_quien_envia(self):

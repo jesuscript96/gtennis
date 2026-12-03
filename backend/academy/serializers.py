@@ -92,7 +92,7 @@ class CoachSerializer(serializers.ModelSerializer):
         model = Coach
         fields = [
             "id", "nombre", "activo", "user", "usuario_username",
-            "entrenadores", "entrenadores_display", "color",
+            "entrenadores", "entrenadores_display", "color", "informe_texto",
         ]
 
     def get_entrenadores_display(self, obj):

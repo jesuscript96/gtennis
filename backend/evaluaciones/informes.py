@@ -342,8 +342,16 @@ def aprobar(inf, usuario, destinatarios):
     guardar_correos_en_ficha(inf.jugador, destinatarios)
     aviso_drive = guardar_en_drive(inf)
     siguiente = "" if inf.circuito == "invitado" else " El siguiente toca en unos 90 días."
-    _avisar(autores(inf), f"Informe de {inf.jugador.nombre} validado",
+    entrenador = entrenador_reunion(inf) if inf.falta_reunion else None
+    otros = [u for u in autores(inf) if entrenador is None or u.pk != entrenador.pk]
+    _avisar(otros, f"Informe de {inf.jugador.nombre} validado",
             f"Ya está validado y en la carpeta «Validados» de Drive.{siguiente}")
+    if entrenador is not None:
+        # Reunión con el jugador (02/12/2026): la tiene que hacer el entrenador de tenis.
+        _avisar([entrenador], f"Informe de {inf.jugador.nombre} validado: fija la reunión",
+                f"Ya está validado. Ahora te toca reunirte con {inf.jugador.nombre} para comentárselo: pon el día "
+                f"y la hora en Rendimiento → Evaluaciones y, cuando la hayas hecho, confirma que está hecha. "
+                f"Después se envía a la familia.{siguiente}")
     return aviso_drive
 
 
@@ -403,8 +411,9 @@ def avisar_para_enviar(inf, usuario):
     """Si lo aprueba quien no puede enviarlo (el coordinador de tardes), se
     avisa a quien envía de que hay uno listo (24/11/2026): antes se quedaba en
     «Validados» sin que nadie lo supiera. El head coach envía los suyos desde
-    el 25/11/2026, así que al aprobar no avisa a nadie."""
-    if puede_enviar(usuario, inf):
+    el 25/11/2026, así que al aprobar no avisa a nadie. Si aún falta la
+    reunión con el jugador (02/12/2026), el aviso sale al confirmarla."""
+    if puede_enviar(usuario, inf) or inf.falta_reunion:
         return
     quien = usuario.get_full_name() or usuario.username
     falta = ("" if inf.destinatarios else
@@ -476,7 +485,7 @@ def responder_a(inf):
     return out
 
 
-def _listo_para_enviar(inf):
+def _listo_para_enviar(inf, usuario=None):
     if inf.estado != Informe.Estado.VALIDADO:
         raise InformeError("Solo se envían informes aprobados.")
     para = [d["email"] for d in inf.destinatarios or [] if d.get("email")]
@@ -484,6 +493,12 @@ def _listo_para_enviar(inf):
         raise InformeError("Este informe no tiene a quién enviarse: añade el correo de la familia.")
     if not correo_configurado():
         raise InformeError("El envío por correo aún no está configurado en el servidor.")
+    # Primero, la reunión con el jugador (02/12/2026); dirección y el head coach
+    # que lo valida pueden enviarlo antes.
+    if inf.falta_reunion and not (usuario is not None and puede_saltar_reunion(usuario, inf)):
+        quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "el entrenador"
+        raise InformeError(f"Falta la reunión con el jugador: se podrá enviar cuando {quien} confirme que la ha "
+                           f"hecho. Dirección y el head coach pueden enviarlo antes.")
     return para
 
 
@@ -530,7 +545,8 @@ def enviar_prueba(inf, email):
 def enviar(inf, usuario):
     """Envía el informe aprobado a la familia por correo, con el PDF en su
     idioma (10/11/2026, decisión 13). Deja constancia de cuándo y quién."""
-    para = _listo_para_enviar(inf)
+    para = _listo_para_enviar(inf, usuario)
+    sin_reunion = inf.falta_reunion
     try:
         _mensaje(inf, para).send(fail_silently=False)
     except Exception as e:  # noqa: BLE001 — se guarda el motivo y se dice
@@ -542,8 +558,11 @@ def enviar(inf, usuario):
     inf.envio_error = ""
     inf.envio_programado = None
     inf.envio_programado_por = None
+    # Queda constancia de que salió antes de la reunión (02/12/2026); un
+    # reenvío después no lo borra.
+    inf.enviado_sin_reunion = inf.enviado_sin_reunion or sin_reunion
     inf.save(update_fields=["enviado_en", "enviado_por", "envio_error", "envio_programado",
-                            "envio_programado_por", "actualizado"])
+                            "envio_programado_por", "enviado_sin_reunion", "actualizado"])
     return inf
 
 
@@ -560,7 +579,7 @@ def proxima_salida(ahora=None):
 
 def programar(inf, usuario, cuando=None):
     """Deja el informe para que salga solo a las 8:30 de mañana (o a `cuando`)."""
-    _listo_para_enviar(inf)
+    _listo_para_enviar(inf, usuario)
     inf.envio_programado = cuando or proxima_salida()
     inf.envio_programado_por = usuario
     inf.envio_error = ""
@@ -614,6 +633,125 @@ def devolver(inf, usuario, partes, nota):
     destinatarios = autores(inf, partes)
     _avisar(destinatarios, f"Informe de {inf.jugador.nombre} devuelto: {que}",
             f"{usuario.get_full_name() or usuario.username}: {inf.nota_devolucion}")
+
+
+# --- Reunión con el jugador (02/12/2026) ---------------------------------------
+# Con el informe validado, el entrenador que hizo el tenis se reúne con el
+# jugador para comentárselo: pone el día y la hora y, cuando la ha hecho, lo
+# confirma. Hasta entonces el informe no sale hacia la familia, salvo que lo
+# envíe dirección o el head coach que lo valida. Los invitados no pasan por
+# reunión, y corregir el informe después no obliga a repetirla.
+
+def entrenador_reunion(inf):
+    """Quien se reúne con el jugador: el entrenador que hizo la parte de tenis."""
+    return inf.tenis.evaluador if inf.tenis_id and inf.tenis.evaluador_id else None
+
+
+def puede_reunirse(user, inf):
+    """Fija y confirma la reunión el entrenador de tenis del informe y, en su
+    nombre, quien lo valida (dirección y el head coach)."""
+    if not inf.reunion_necesaria:
+        return False
+    ent = entrenador_reunion(inf)
+    return (ent is not None and ent.pk == user.pk) or puede_validar(user, inf)
+
+
+def puede_saltar_reunion(user, inf):
+    """Envían sin esperar a la reunión dirección y el head coach que valida ese informe."""
+    return es_direccion(user) or (es_coach(user) and puede_validar(user, inf))
+
+
+def datos_reunion(inf, user=None):
+    """Lo que la web necesita de la reunión de un informe (None si no la lleva)."""
+    if not inf.reunion_necesaria:
+        return None
+    local = lambda dt: timezone.localtime(dt).isoformat() if dt else None  # noqa: E731
+    hecha_por = inf.reunion_hecha_por
+    ent = entrenador_reunion(inf)
+    # Los permisos solo cuentan con el informe validado (y así la lista de
+    # evaluaciones no los calcula para los que están a medias).
+    if inf.estado != Informe.Estado.VALIDADO:
+        user = None
+    return {
+        "prevista": local(inf.reunion_prevista),
+        "hecha_en": local(inf.reunion_hecha_en),
+        "hecha_por": (hecha_por.get_full_name() or hecha_por.username) if hecha_por else None,
+        "nota": inf.reunion_nota,
+        "entrenador": (inf.tenis.nombre_evaluador or None) if inf.tenis_id else None,
+        "es_mia": bool(user and ent and ent.pk == user.pk),
+        "puede": bool(user and puede_reunirse(user, inf)),
+        "puede_enviar_antes": bool(user and puede_saltar_reunion(user, inf)),
+    }
+
+
+def _reunion_abierta(inf):
+    if not inf.reunion_necesaria:
+        raise InformeError("Este informe no pasa por reunión con el jugador.")
+    if inf.estado != Informe.Estado.VALIDADO:
+        raise InformeError("La reunión es con el informe ya validado.")
+
+
+def fijar_reunion(inf, usuario, cuando):
+    """Pone (o, con None, quita) el día y la hora de la reunión."""
+    _reunion_abierta(inf)
+    if inf.reunion_hecha_en:
+        raise InformeError("La reunión ya está hecha.")
+    inf.reunion_prevista = cuando
+    inf.save(update_fields=["reunion_prevista", "actualizado"])
+    return inf
+
+
+def confirmar_reunion(inf, usuario, nota=""):
+    """El entrenador confirma que se ha reunido con el jugador: desde ahora se
+    puede enviar el informe, y se avisa a quien lo envía."""
+    _reunion_abierta(inf)
+    if inf.reunion_hecha_en:
+        raise InformeError("La reunión ya estaba confirmada.")
+    inf.reunion_hecha_en = timezone.now()
+    inf.reunion_hecha_por = usuario
+    inf.reunion_nota = (nota or "").strip()[:300]
+    inf.save(update_fields=["reunion_hecha_en", "reunion_hecha_por", "reunion_nota", "actualizado"])
+    _avisar_reunion_hecha(inf, usuario)
+    return inf
+
+
+def deshacer_reunion(inf, usuario):
+    """Por si se marcó sin querer: vuelve a «reunión pendiente» con la fecha
+    que tuviera. No se puede si el informe ya ha salido después de la reunión o
+    está programado para salir."""
+    if inf.reunion_hecha_en is None:
+        raise InformeError("La reunión no estaba confirmada.")
+    if inf.enviado_en and not inf.enviado_sin_reunion:
+        raise InformeError("El informe ya se ha enviado a la familia: la reunión se queda como hecha.")
+    if inf.envio_programado:
+        raise InformeError("El informe está programado para enviarse: primero cancela el envío.")
+    inf.reunion_hecha_en = None
+    inf.reunion_hecha_por = None
+    inf.reunion_nota = ""
+    inf.save(update_fields=["reunion_hecha_en", "reunion_hecha_por", "reunion_nota", "actualizado"])
+    return inf
+
+
+def _avisar_reunion_hecha(inf, usuario):
+    """Reunión hecha: aviso a quien envía el informe. Si lo aprobó alguien que
+    también lo envía (dirección o el head coach), a esa persona; si no (el
+    coordinador de tardes), a dirección, Administración y «Envía informes».
+    Nadie si ya se envió o si quien confirma puede enviarlo él mismo."""
+    if inf.enviado_en or puede_enviar(usuario, inf):
+        return
+    if inf.validado_por is not None and puede_enviar(inf.validado_por, inf):
+        destinatarios = [inf.validado_por]
+    else:
+        destinatarios = usuarios_envian()
+    quien = usuario.get_full_name() or usuario.username
+    if getattr(usuario, "entrenador", None) is not None:
+        quien = usuario.entrenador.nombre
+    falta = ("" if inf.destinatarios else
+             " Ojo: no tiene correo de la familia, así que aún no se puede enviar.")
+    _avisar([u for u in destinatarios if u.pk != usuario.pk],
+            f"Informe de {inf.jugador.nombre}: reunión hecha, listo para enviar",
+            f"{quien} ya se ha reunido con {inf.jugador.nombre}. Envíalo a la familia desde Rendimiento → "
+            f"Informes, en «Por enviar» (ahora o mañana a las 8:30).{falta}")
 
 
 # --- Ciclo de cada jugador ------------------------------------------------------
