@@ -53,8 +53,12 @@ import DivisionesRanking from "../../../components/DivisionesRanking";
  * grupo» no salen invitados ni quien ya se fue, y las altas que aún no han
  * empezado llevan la fecha en que llegan.
  *
- * 19/11/2026 (tarde): el head coach de un color ve solo su bloque (y «Sin
- * grupo»), también en «Por división». El recorte lo hace el backend.
+ * 19/11/2026 (tarde): el head coach de un color veía solo su bloque (y «Sin
+ * grupo»), también en «Por división».
+ *
+ * 03/12/2026: el head coach vuelve a ver todos los grupos y divisiones, con el
+ * suyo el primero; solo mueve alumnos en las columnas de su color
+ * (`editar_en`), los demás bloques salen en solo lectura.
  */
 const VISTAS = [["entrenador", "Por entrenador"], ["division", "Por división"]];
 
@@ -139,6 +143,11 @@ function PorEntrenador({ pestanas }) {
   // Mover alumnos (dirección y el head coach de un color) y mover columnas
   // de un bloque a otro (solo dirección).
   const editable = !!datos?.puede_editar;
+  // En qué columnas mueve alumnos: todas (dirección, `editar_en` null) o las
+  // de su color (head coach); el resto de grupos los ve sin tocarlos.
+  const editarEn = datos?.editar_en == null ? null : new Set(datos.editar_en);
+  const editaColumna = (entrenadorId) =>
+    editable && (editarEn === null || editarEn.has(entrenadorId));
   const columnasEditables = !!datos?.puede_mover_entrenadores;
   const ordenables = new Set(datos?.puede_ordenar || []);
   const puedeOrdenar = (coachId) => coachId != null && ordenables.has(coachId);
@@ -341,7 +350,7 @@ function PorEntrenador({ pestanas }) {
 
   function empezarArrastre(e, payload) {
     if (ocupado) return;
-    if (payload.tipo === "jugador" && !editable) return;
+    if (payload.tipo === "jugador" && !payload.edita) return;
     if (payload.tipo === "entrenador" && !payload.ordena && !payload.muda) return;
     // El dedo tiene que poder desplazar la lista: en táctil se mueve tocando.
     if (e.pointerType === "touch" || e.button !== 0) return;
@@ -373,23 +382,26 @@ function PorEntrenador({ pestanas }) {
 
   // --- piezas --------------------------------------------------------------
   const alumno = (j, entrenador) => {
+    // Los de «Sin grupo» los coloca quien edita; los de una columna, quien
+    // puede editar esa columna.
+    const edita = entrenador ? editaColumna(entrenador.id) : editable;
     const payload = {
       tipo: "jugador", id: j.id, nombre: j.nombre,
-      desde: entrenador ? entrenador.id : null,
+      desde: entrenador ? entrenador.id : null, edita,
     };
     return (
       <li key={`${entrenador ? entrenador.id : "sin"}-${j.id}`}
         className={moviendoJugador && cogido.id === j.id ? "cogido" : ""}
         onPointerDown={(e) => { e.stopPropagation(); empezarArrastre(e, payload); }}>
-        <button type="button" className="nombre-alumno" disabled={!editable}
-          title={editable ? "Arrástralo, o tócalo y elige destino" : undefined}
+        <button type="button" className="nombre-alumno" disabled={!edita}
+          title={edita ? "Arrástralo, o tócalo y elige destino" : undefined}
           onClick={() => setCogido(payload)}>
           <span className="div-badge">{j.division ? `D${j.division}` : "—"}</span>
           <span className="txt">{j.nombre}</span>
           {!entrenador && j.edad != null && <span className="edad">{j.edad} años</span>}
           {!entrenador && cuandoLlega(j) && <span className="llega">{cuandoLlega(j)}</span>}
         </button>
-        {editable && entrenador && (
+        {edita && entrenador && (
           <button type="button" className="quitar" disabled={ocupado}
             title={`${entrenador.nombre} deja de llevarle`}
             onClick={() => accion(
@@ -413,15 +425,18 @@ function PorEntrenador({ pestanas }) {
     };
     const arrastrable = payload.ordena || payload.muda;
     const aqui = insercion && insercion.coach === coachId;
+    // Una columna de otro grupo no recibe alumnos del head coach.
+    const recibe = editaColumna(e.id);
     return (
       <article key={e.id}
         onPointerDown={(ev) => empezarArrastre(ev, payload)}
-        data-zona="jugador" data-clave={clave} data-entrenador={e.id} data-nombre={e.nombre}
+        data-zona={recibe ? "jugador" : undefined}
+        data-clave={clave} data-entrenador={e.id} data-nombre={e.nombre}
         className={[
           "columna",
           moviendoEntrenador && cogido.id === e.id ? "cogido" : "",
           encima === clave ? "encima" : "",
-          moviendoJugador ? "esperando" : "",
+          moviendoJugador && recibe ? "esperando" : "",
           aqui && insercion.antes === e.id ? "insertar-antes" : "",
           aqui && insercion.antes == null && ultima ? "insertar-despues" : "",
         ].filter(Boolean).join(" ")}>
@@ -441,7 +456,7 @@ function PorEntrenador({ pestanas }) {
           </div>
         </header>
 
-        {moviendoJugador && conBotones && editable && (
+        {moviendoJugador && conBotones && recibe && (
           <div className="traer-acciones">
             <button className="btn sm traer" disabled={ocupado}
               onClick={() => soltarEn({ entrenador: e.id, nombre: e.nombre }, cogido)}>
@@ -486,6 +501,8 @@ function PorEntrenador({ pestanas }) {
           El alumno pasa a ese grupo: le gestiona el de la columna. Con quién entrena
           y en qué porcentaje no cambia: se retoca en su ficha. Con <b>Compartir gestión</b>
           lo llevan los dos. En el móvil, toca a quien mueves y luego <b>Traer aquí</b>.
+          {editarEn !== null && <> Ves todos los grupos, pero solo mueves alumnos
+          en el <b>tuyo</b>; los demás son de solo lectura.</>}
         </p>
       )}
       <p className="help">
@@ -555,6 +572,9 @@ function PorEntrenador({ pestanas }) {
         const entrenadores = b.grupos.reduce(
           (n, g) => n + (g.entrenador.ids?.length || 1), 0);
         const color = b.coach?.color;
+        // Para el head coach, los grupos de los demás: se ven, no se tocan.
+        const ajeno = editable && editarEn !== null
+          && !b.grupos.some((g) => editaColumna(g.entrenador.id));
         return (
           <section key={clave}
             data-zona="entrenador" data-clave={clave}
@@ -572,6 +592,7 @@ function PorEntrenador({ pestanas }) {
             <header className="bloque-head">
               <h2>{b.coach ? b.coach.nombre : "Sin bloque"}</h2>
               {color && <span className="pill-color">Grupo {b.coach.color_nombre.toLowerCase()}</span>}
+              {ajeno && <span className="pill no">Solo lectura</span>}
               <span className="cuenta">
                 {entrenadores} entrenador{entrenadores === 1 ? "" : "es"}
                 {" · "}{alumnos} alumno{alumnos === 1 ? "" : "s"}

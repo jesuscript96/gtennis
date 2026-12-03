@@ -1216,15 +1216,43 @@ class GruposParaTodosTests(TestCase):
         bloques = self._bloques(self.u_blas)
         self.assertEqual(bloques, {"Dani": ["Blas", "Dani", "Javi"], "Santi": ["Nacho"]})
 
-    def test_el_head_coach_ve_solo_su_grupo(self):
-        """19/11/2026: Dani Gimeno veía también a los alumnos de Santi."""
-        self.assertEqual(self._bloques(self.u_dani), {"Dani": ["Blas", "Dani", "Javi"]})
+    def test_el_head_coach_ve_todos_los_grupos_con_el_suyo_primero(self):
+        """03/12/2026: del 19/11 veía solo su grupo; ahora los ve todos (Santi
+        es el primero en el orden del club, pero a Dani le sale el suyo antes)
+        y solo ordena el suyo."""
+        Coach.objects.filter(pk=self.naranja.pk).update(color="amarillo")
+        Coach.objects.filter(pk=self.amarillo.pk).update(color="naranja")
+        self.assertEqual(self._bloques(self.u_dani),
+                         {"Dani": ["Blas", "Dani", "Javi"], "Santi": ["Nacho"]})
         self.api.force_authenticate(self.u_dani)
         r = self.api.get("/api/grupos/").json()
+        mios = [b["coach"]["nombre"] for b in r["bloques"]
+                if b["coach"]["id"] in {self.amarillo.id, self.naranja.id}]
+        self.assertEqual(mios, ["Dani", "Santi"])
+        self.assertEqual(r["bloques"][0]["coach"]["id"], self.amarillo.id)
         nombres = {f["nombre"] for b in r["bloques"] for g in b["grupos"]
                    for f in g["jugadores"]}
-        self.assertEqual(nombres, {"De Blas"})
+        self.assertTrue({"De Blas", "De Nacho"} <= nombres)
         self.assertEqual(r["puede_ordenar"], [self.amarillo.id])
+
+    def test_el_head_coach_edita_solo_las_columnas_de_su_color(self):
+        self.api.force_authenticate(self.u_dani)
+        r = self.api.get("/api/grupos/").json()
+        self.assertTrue(r["puede_editar"])
+        self.assertEqual(set(r["editar_en"]), {self.dani_e.id, self.blas.id, self.javi.id})
+        # Y el backend no le deja tocar a los de otro color aunque los vea.
+        de_nacho = Jugador.objects.get(nombre="De Nacho")
+        r = self.api.post("/api/grupos/mover/", {
+            "jugador": de_nacho.id, "entrenador": self.blas.id}, format="json")
+        self.assertEqual(r.status_code, 403)
+        r = self.api.post("/api/grupos/quitar/", {
+            "jugador": de_nacho.id, "entrenador": self.nacho.id}, format="json")
+        self.assertEqual(r.status_code, 403)
+        # El entrenador no edita en ninguna; dirección, en todas (None).
+        self.api.force_authenticate(self.u_blas)
+        r = self.api.get("/api/grupos/").json()
+        self.assertFalse(r["puede_editar"])
+        self.assertEqual(r["editar_en"], [])
 
     def test_el_head_coach_ve_sin_grupo_para_colocar_altas(self):
         Jugador.objects.create(nombre="Alta nueva")
@@ -1235,7 +1263,8 @@ class GruposParaTodosTests(TestCase):
         # Los de otro color no le caen en «Sin grupo».
         self.assertNotIn("De Nacho", sin)
 
-    def test_por_division_el_head_coach_ve_solo_su_grupo_y_sin_grupo(self):
+    def test_por_division_el_head_coach_ve_las_divisiones_completas(self):
+        """03/12/2026: del 19/11 veía solo su grupo y «Sin grupo»."""
         Jugador.objects.create(nombre="Alta nueva")
 
         def nombres(user):
@@ -1245,8 +1274,11 @@ class GruposParaTodosTests(TestCase):
             return {j["nombre"] for d in r.json()["divisiones"] for j in d["jugadores"]}
 
         mios = {"De Blas", "De Nacho", "Alta nueva"}
-        self.assertEqual(nombres(self.u_dani) & mios, {"De Blas", "Alta nueva"})
+        self.assertEqual(nombres(self.u_dani) & mios, mios)
         self.assertEqual(nombres(self.u_blas) & mios, mios)
+        # Mover de división sigue siendo cosa de dirección.
+        self.api.force_authenticate(self.u_dani)
+        self.assertFalse(self.api.get("/api/divisiones/permisos/").json()["puede_mover"])
 
     def test_los_invitados_no_salen_ni_por_entrenador_ni_por_division(self):
         # 23/11/2026: Yulan salía en Divisiones el día que venía.

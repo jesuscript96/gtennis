@@ -1815,14 +1815,17 @@ class GrupoViewSet(viewsets.ViewSet):
     de ningún grupo) y quien ya se ha ido; los entrenadores sin grupo de color
     van en una línea aparte para dirección, desde donde se les da grupo.
 
-    19/11/2026 (tarde): el head coach de un color ve solo su grupo (y «Sin
-    grupo», para colocar las altas), en las dos pestañas: Dani Gimeno veía a
-    los alumnos de Pablo y de Santi.
+    19/11/2026 (tarde): el head coach de un color veía solo su grupo (y «Sin
+    grupo», para colocar las altas), en las dos pestañas.
+
+    03/12/2026: vuelve a verlo todo, en las dos pestañas, con su grupo el
+    primero; editar, solo lo suyo (`editar_en`, la misma regla que
+    `academy.grupos.puede_mover`). Las Faltas del día siguen por su color.
     """
 
-    # El organigrama lo ven entero dirección y los entrenadores (14/10/2026);
-    # el head coach de un color, solo el suyo (19/11/2026). Reorganizarlo es
-    # cosa de dirección y del head coach de cada color; el entrenador solo mira.
+    # El organigrama lo ven entero dirección, los head coaches (03/12/2026) y
+    # los entrenadores. Reorganizarlo es cosa de dirección y del head coach de
+    # cada color, dentro del suyo; el entrenador solo mira.
     permission_classes = [DireccionOrCoachWrite]
 
     def _ficha(self, j, con=None):
@@ -1870,11 +1873,11 @@ class GrupoViewSet(viewsets.ViewSet):
         grupos.assert_puede_mover(self.request.user, jugador, entrenador)
 
     def _su_color(self):
-        """El grupo de color que ve el usuario si es su head coach y no es
-        dirección; si no, None (lo ve todo).
+        """El grupo de color del usuario si es su head coach y no es
+        dirección; si no, None.
 
-        19/11/2026: el head coach de un color (Dani Gimeno, Pablo, Santi) ve
-        solo su grupo, no los alumnos de los demás. El resto sigue igual."""
+        Del 19/11 al 03/12/2026 recortaba Grupos a ese color; ahora solo sirve
+        para sacarlo el primero."""
         if self.request.user.is_superadmin:
             return None
         coach = _coach_activo(self.request.user)
@@ -2025,12 +2028,13 @@ class GrupoViewSet(viewsets.ViewSet):
     def list(self, request):
         org = self._organigrama(request)
         bloques = org["bloques"]
-        # El head coach, solo su bloque. «Sin grupo» sí le sale entero: son
-        # las altas que no lleva nadie y él las coloca en su grupo.
+        # 03/12/2026: el head coach ve todos los bloques (antes, solo el suyo),
+        # con el suyo el primero, que es con el que trabaja.
         suyo = self._su_color()
         if suyo is not None:
-            bloques = [b for b in bloques if b["coach"]["id"] == suyo.id]
+            bloques = sorted(bloques, key=lambda b: b["coach"]["id"] != suyo.id)
         direccion = org["direccion"]
+        color_propio = None if direccion else self._color_propio()
         return Response({
             "bloques": bloques,
             "sin_grupo": org["sin_grupo"],
@@ -2038,7 +2042,10 @@ class GrupoViewSet(viewsets.ViewSet):
             "entrenadores": [{"id": e.id, "nombre": e.nombre} for e in org["entrenadores"]],
             # Alumnos: dirección y el head coach de un color. Columnas
             # (entrenadores de un bloque a otro): solo dirección.
-            "puede_editar": direccion or self._color_propio() is not None,
+            "puede_editar": direccion or color_propio is not None,
+            # Las columnas en las que mueve alumnos: None = todas (dirección);
+            # el head coach, las de su color; los otros grupos solo los mira.
+            "editar_en": None if direccion else sorted(color_propio or []),
             "puede_mover_entrenadores": direccion,
             # Bloques cuyas columnas puede ordenar (todos, para dirección).
             "puede_ordenar": [b["coach"]["id"] for b in bloques
@@ -2051,7 +2058,11 @@ class GrupoViewSet(viewsets.ViewSet):
         entrenadores. Todas las divisiones, también las vacías, y al final
         quien no tiene división. Fuera quien ya no entrena (baja pasada,
         «No entrena») y los invitados, también el día que vienen: se llevan
-        en Invitados, como en «Por entrenador» (23/11/2026, salía Yulan)."""
+        en Invitados, como en «Por entrenador» (23/11/2026, salía Yulan).
+
+        Las divisiones salen completas para todos: el head coach ya no ve solo
+        las de su grupo (03/12/2026). Mover de división sigue siendo cosa de
+        dirección (`DivisionViewSet.mover`)."""
         from datetime import date
 
         hoy = date.today()
@@ -2061,15 +2072,6 @@ class GrupoViewSet(viewsets.ViewSet):
             .select_related("division", "escuela", "entrenador_responsable")
             .order_by("nombre")
         )
-        # El head coach ve aquí a los mismos que en «Por entrenador»: los de
-        # su grupo y los que aún no tienen grupo (19/11/2026).
-        suyo = self._su_color()
-        if suyo is not None:
-            org = self._organigrama(request)
-            ve = {f["id"] for f in org["sin_grupo"]} | {
-                f["id"] for b in org["bloques"] if b["coach"]["id"] == suyo.id
-                for g in b["grupos"] for f in g["jugadores"]}
-            jugadores = jugadores.filter(pk__in=ve)
         por_division = defaultdict(list)
         for j in jugadores:
             resp = j.entrenador_responsable
