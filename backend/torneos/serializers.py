@@ -5,7 +5,9 @@ from rest_framework import serializers
 from academy.models import Entrenador
 
 from . import categorias as cats
+from .colores import color_de
 from .models import Participante, Torneo
+from .nivel import nivel_del_nombre, superficie_del_nombre
 
 
 class ParticipanteSerializer(serializers.ModelSerializer):
@@ -155,7 +157,7 @@ class TorneoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Torneo
         fields = [
-            "id", "nombre", "circuito", "nivel", "lugar", "fecha_inicio", "fecha_fin",
+            "id", "nombre", "circuito", "nivel", "superficie", "lugar", "fecha_inicio", "fecha_fin",
             "cierre_inscripcion", "fecha_borrado", "qualy_inicio", "qualy_fin", "solo_fines_semana", "categorias",
             "estado", "estado_display", "acompanantes",
             "acompanantes_detalle", "acompanante_nota", "notas", "fuente", "alias",
@@ -202,6 +204,14 @@ class TorneoSerializer(serializers.ModelSerializer):
         if borrado and fin and borrado > fin:
             raise serializers.ValidationError(
                 {"fecha_borrado": "La fecha límite de borrado no puede ser posterior al torneo."})
+        # Nivel y superficie del nombre si no se dicen (04/12/2026): el nivel
+        # siempre que esté vacío; la superficie, solo al darlo de alta (vacía
+        # puede ser a propósito).
+        nombre = campo("nombre") or ""
+        if not campo("nivel") and nivel_del_nombre(nombre):
+            data["nivel"] = nivel_del_nombre(nombre)
+        if self.instance is None and not data.get("superficie") and superficie_del_nombre(nombre):
+            data["superficie"] = superficie_del_nombre(nombre)
         return data
 
 
@@ -214,7 +224,8 @@ class TorneoListaSerializer(TorneoSerializer):
 
     def get_jugadores(self, obj):
         from .circuito import espera_a
+        mapa = self.context.get("colores") or {}
         return [{"id": p.id, "nombre": p.nombre, "jugador": p.jugador_id, "certeza": p.certeza,
-                 "espera": espera_a(p.certeza),
+                 "espera": espera_a(p.certeza), "color": color_de(p.jugador, mapa),
                  "apuntado_por_nombre": nombre_de(p.apuntado_por), "de_baja": de_baja(p.jugador)}
                 for p in obj.participantes.all()]

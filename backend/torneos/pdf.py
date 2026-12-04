@@ -143,6 +143,7 @@ def datos(jugador_ficha, filas, idioma="ES", subtitulo=None, normas="", foto="")
         acompana = ", ".join(f.get("acompanantes") or []) or f.get("acompanante_nota") or ""
         actual["torneos"].append({
             "nombre": f["nombre"], "lugar": f.get("lugar") or "", "circuito": f.get("circuito") or "",
+            "nivel": f.get("nivel") or "", "superficie": f.get("superficie") or "",
             "categorias": f.get("categorias") or [], "previa": previa,
             "fines": t["fines"] if f.get("solo_fines_semana") else "",
             "acompana": acompana, "fecha": _bloque_fecha(f, idioma),

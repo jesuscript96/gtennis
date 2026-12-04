@@ -393,3 +393,43 @@ class FiltroCircuitosTests(Base):
         self.assertEqual(nombres("/api/torneos/?circuito=ITF+Junior&circuito=Challenger"),
                          ["ITF J30 Silla", "ITF J30 Valencia"])
         self.assertEqual(len(c.get("/api/torneos/").data), 3)
+
+
+class NivelSuperficieYColorTests(Base):
+    """04/12/2026: nivel (M15/M25…) y superficie en el listado; los torneos del
+    grupo de color de quien mira, destacados."""
+
+    def test_del_nombre(self):
+        from .nivel import nivel_del_nombre, superficie_del_nombre
+
+        self.assertEqual(nivel_del_nombre("Manacor M15 $15 Outdoor - Hard"), "M15")
+        self.assertEqual(nivel_del_nombre("ITF J200 Hammamet (tierra), Túnez."), "J200")
+        self.assertEqual(nivel_del_nombre("Ankara Challenger 50"), "")
+        self.assertEqual(superficie_del_nombre("Manacor M15 $15 Outdoor - Hard"), "HARD")
+        self.assertEqual(superficie_del_nombre("J60 Belgrado (tierra indoor)"), "CLAY")
+        self.assertEqual(superficie_del_nombre("Mutua Madrid"), "")
+
+    def test_al_dar_de_alta_y_al_editar(self):
+        c = self.api(self.u_pablo)
+        r = c.post("/api/torneos/", {"nombre": "Manacor M25 Outdoor - Clay", "fecha_inicio": "2027-02-01",
+                                     "fecha_fin": "2027-02-07"}, format="json")
+        self.assertEqual((r.status_code, r.data["nivel"], r.data["superficie"]), (201, "M25", "CLAY"), r.data)
+        r = c.patch(f"/api/torneos/{r.data['id']}/", {"superficie": "HARD"}, format="json")
+        self.assertEqual(r.data["superficie"], "HARD")
+        # Deshacer devuelve la superficie de antes.
+        c.post("/api/torneos-cambios/deshacer/", {}, format="json")
+        self.assertEqual(Torneo.objects.get(pk=r.data["id"]).superficie, "CLAY")
+
+    def test_color_de_cada_jugador_y_el_mio(self):
+        Participante.objects.create(torneo=self.t, jugador=self.ana, nombre="Ana Pérez")
+        Participante.objects.create(torneo=self.t, jugador=self.leo, nombre="Leo")
+        Participante.objects.create(torneo=self.t, nombre="Sin ficha")
+        lista = self.api(self.u_blas).get("/api/torneos/").data
+        t = next(x for x in lista if x["id"] == self.t.id)
+        self.assertEqual({j["nombre"]: j["color"] for j in t["jugadores"]},
+                         {"Ana Pérez": "turquesa", "Leo": "naranja", "Sin ficha": None})
+        r = self.api(self.u_blas).get("/api/torneos/resumen/").data
+        self.assertEqual(r["mi_color"], "turquesa")  # Blas es del grupo de Pablo
+        self.assertEqual([g["color"] for g in r["grupos"]], ["turquesa", "naranja"])
+        self.assertEqual(self.api(self.u_santi).get("/api/torneos/resumen/").data["mi_color"], "naranja")
+        self.assertIsNone(self.api(self.u_dir).get("/api/torneos/resumen/").data["mi_color"])

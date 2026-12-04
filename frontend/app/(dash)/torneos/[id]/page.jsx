@@ -11,7 +11,7 @@ import {
 import { apuntaATorneos, mandaEnTorneos, nivelTorneos } from "../../../../lib/perms";
 import DeshacerTorneos from "../../../../components/DeshacerTorneos";
 import {
-  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_CLASS, puedeValidarCerteza, diasHasta, fmtLarga, fmtRango, hoyISO, nombreCategoria, sumaDias,
+  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_CLASS, nombreSuperficie, puedeValidarCerteza, diasHasta, fmtLarga, fmtRango, hoyISO, nombreCategoria, sumaDias,
 } from "../../../../lib/torneos";
 
 export default function TorneoDetallePage() {
@@ -113,8 +113,9 @@ export default function TorneoDetallePage() {
           <h1>{t.nombre}</h1>
           <div className="torneo-sub grande">
             {t.circuito && <span className="pill circ">{t.circuito}</span>}
+            {t.nivel && <span className="pill nivel">{t.nivel}</span>}
+            {t.superficie && <span className={`pill sup sup-${t.superficie}`}>{nombreSuperficie(t.superficie)}</span>}
             {(t.categorias || []).map((c) => <span key={c} className="pill cat">{nombreCategoria(c)}</span>)}
-            {t.nivel && <span className="muted">{t.nivel}</span>}
             {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
           </div>
         </div>

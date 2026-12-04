@@ -83,6 +83,7 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
 .chip { display: inline-block; font: 500 7.5pt "Inter"; padding: 1.5pt 6pt; border-radius: 99pt; margin: 0 3pt 3pt 0;
   background: var(--fondo); border: 0.6pt solid var(--linea); color: var(--gris); }
 .chip.circ { background: var(--arcilla-clara); border-color: var(--arcilla-clara); color: var(--arcilla-osc); }
+.chip.sup { background: #eef1f7; border-color: #dde3ee; color: #3b5a8a; }
 .acomp { margin-top: 3pt; font-size: 8.5pt; color: var(--gris); }
 .acomp b { color: var(--tinta); font-weight: 600; }
 .torneo .lado { width: 47mm; }
@@ -156,6 +157,8 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
       {% if x.lugar %}<div class="donde">{{ x.lugar }}</div>{% endif %}
       <div class="chips">
         {% if x.circuito %}<span class="chip circ">{{ x.circuito }}</span>{% endif %}
+        {% if x.nivel %}<span class="chip">{{ x.nivel }}</span>{% endif %}
+        {% if x.superficie %}<span class="chip sup">{{ x.superficie }}</span>{% endif %}
         {% for c in x.categorias %}<span class="chip">{{ c }}</span>{% endfor %}
         {% if x.previa %}<span class="chip">{{ x.previa }}</span>{% endif %}
         {% if x.fines %}<span class="chip">{{ x.fines }}</span>{% endif %}

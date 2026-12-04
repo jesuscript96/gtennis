@@ -26,6 +26,7 @@ def fila(p, hoy=None):
     cierre = t.cierre_inscripcion
     return {
         "participante": p.id, "id": t.id, "nombre": t.nombre, "circuito": t.circuito, "lugar": t.lugar,
+        "nivel": t.nivel, "superficie": t.get_superficie_display() if t.superficie else "",
         "fecha_inicio": t.fecha_inicio, "fecha_fin": t.fecha_fin,
         "qualy_inicio": t.qualy_inicio, "qualy_fin": t.qualy_fin,
         "solo_fines_semana": t.solo_fines_semana,

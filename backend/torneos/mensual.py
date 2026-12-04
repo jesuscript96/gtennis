@@ -192,7 +192,8 @@ def mensaje(correo):
     for f in c["torneos"]:
         cierre = pdf._cierre(f, t, idioma, hoy)
         filas.append({
-            "nombre": f["nombre"], "lugar": f.get("lugar") or "", "circuito": f.get("circuito") or "",
+            "nombre": f["nombre"], "lugar": f.get("lugar") or "",
+            "circuito": " · ".join(x for x in (f.get("circuito"), f.get("nivel"), f.get("superficie")) if x),
             "fechas": pdf.rango(f["fecha_inicio"], f["fecha_fin"], idioma),
             "previa": (f'{t["previa"]}: {pdf.rango(f["qualy_inicio"], f.get("qualy_fin") or f["qualy_inicio"], idioma)}'
                        if f.get("qualy_inicio") else ""),

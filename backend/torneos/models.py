@@ -23,9 +23,17 @@ class Torneo(models.Model):
     # Circuito tal como se nombra en el club (ITF Junior, MARCA, TTK Warriors…).
     # Texto libre: los circuitos cambian cada temporada.
     circuito = models.CharField(max_length=60, blank=True)
-    # Nivel dentro del circuito: J30, M25… Texto libre; casi no se usaba y
-    # desde el 03/11/2026 el formulario pide las categorías.
+    # Nivel dentro del circuito: M15, M25, J30… Texto libre. Desde el
+    # 04/12/2026 se saca del nombre si está vacío y sale en el listado.
     nivel = models.CharField(max_length=40, blank=True)
+    # Hard, Clay o Grass (04/12/2026). Si el nombre lo dice, se rellena solo
+    # al darlo de alta (nivel.py).
+    class Superficie(models.TextChoices):
+        HARD = "HARD", "Hard"
+        CLAY = "CLAY", "Clay"
+        GRASS = "GRASS", "Grass"
+
+    superficie = models.CharField(max_length=5, choices=Superficie.choices, blank=True)
     # Categorías de edad («SUB12», «SUB14»… ver categorias.py). Vacío = sin
     # límite de edad.
     categorias = models.JSONField(default=list, blank=True)

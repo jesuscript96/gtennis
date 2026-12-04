@@ -135,6 +135,8 @@ export default function TorneosDeJugadorPage() {
                 <div className="tj-chips">
                   {t.cancelado && <span className="pill no">Cancelado</span>}
                   {t.circuito && <span className="pill circ">{t.circuito}</span>}
+                  {t.nivel && <span className="pill nivel">{t.nivel}</span>}
+                  {t.superficie && <span className={`pill sup sup-${t.superficie.toUpperCase()}`}>{t.superficie}</span>}
                   {t.categorias.map((c) => <span key={c} className="pill cat">{c}</span>)}
                   {t.qualy_inicio && <span className="pill gris">Previa {fmtRango(t.qualy_inicio, t.qualy_fin || t.qualy_inicio)}</span>}
                   {t.solo_fines_semana && <span className="pill finde">Solo fines de semana</span>}

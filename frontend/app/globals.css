@@ -2202,3 +2202,32 @@ table.data.funciones select { min-width: 150px; }
   .selmul-lista { max-height: 50vh; }
   .selmul-op { padding: 11px 10px; }
 }
+
+/* ---- Torneos: grupo de color destacado, nivel y superficie (04/12/2026) ---- */
+.destacar-grupo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 16px; font-size: 13px; }
+.chip-grupo {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font: inherit; font-size: 13px;
+  padding: 5px 12px 5px 9px; border-radius: 999px; background: var(--surface);
+  border: 1px solid var(--border-strong); color: var(--text); transition: background .12s ease, border-color .12s ease;
+}
+.chip-grupo .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--grupo); }
+.chip-grupo:hover { background: var(--grupo-tinte); }
+.chip-grupo.on { background: var(--grupo-tinte); border-color: var(--grupo); font-weight: 600; box-shadow: 0 0 0 2px var(--grupo-tinte); }
+/* La fila entera en el color del grupo (manda sobre el tinte de la semana y el «en juego»). */
+tbody.semana tr.fila-grupo td, .tabla-torneos tr.fila-grupo td { background: var(--grupo-tinte); }
+tbody.semana tr.fila-grupo:not(.fila-semana) td:first-child { box-shadow: inset 5px 0 0 var(--grupo); }
+.jug-chip.de-grupo { border-color: var(--grupo); box-shadow: inset 0 -2px 0 var(--grupo); }
+.pill.nivel { background: #f1efe9; color: var(--text); font-weight: 600; letter-spacing: .02em; }
+.pill.sup, .sup-select { font-size: 11px; }
+.pill.sup-HARD, .sup-select.sup-HARD { background: #e6eefb; color: #2f5fa8; }
+.pill.sup-CLAY, .sup-select.sup-CLAY { background: #f8e4d8; color: #a4472a; }
+.pill.sup-GRASS, .sup-select.sup-GRASS { background: #e2f1e4; color: #2f7a3b; }
+.sup-select {
+  width: auto; padding: 2px 6px; border-radius: 999px; border: 1px dashed var(--border-strong);
+  background: transparent; color: var(--muted); cursor: pointer; line-height: 1.4;
+}
+.sup-select.sup-HARD, .sup-select.sup-CLAY, .sup-select.sup-GRASS { border-style: solid; border-color: transparent; font-weight: 500; }
+@media (max-width: 760px) {
+  .tabla-torneos tr.fila-grupo { background: var(--grupo-tinte); border-left: 5px solid var(--grupo); }
+  .destacar-grupo { margin-top: 0; }
+}

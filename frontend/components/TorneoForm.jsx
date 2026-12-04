@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { getTorneosEntrenadores } from "../lib/api";
-import { CATEGORIAS } from "../lib/torneos";
+import { CATEGORIAS, SUPERFICIES } from "../lib/torneos";
 
 const VACIO = {
-  nombre: "", circuito: "", nivel: "", categorias: [], lugar: "", fecha_inicio: "", fecha_fin: "",
+  nombre: "", circuito: "", nivel: "", superficie: "", categorias: [], lugar: "", fecha_inicio: "", fecha_fin: "",
   cierre_inscripcion: "", fecha_borrado: "", qualy_inicio: "", qualy_fin: "", solo_fines_semana: false, estado: "VALIDADO", acompanantes: [], acompanante_nota: "", notas: "",
 };
 
@@ -57,6 +57,15 @@ export default function TorneoForm({ inicial, circuitos = [], onGuardar, onCance
         <label className="field"><span>Circuito</span>
           <input list="circuitos" value={f.circuito} onChange={set("circuito")} placeholder="ITF Junior, MARCA, TTK Warriors…" />
           <datalist id="circuitos">{circuitos.map((c) => <option key={c} value={c} />)}</datalist>
+        </label>
+        <label className="field"><span>Nivel</span>
+          <input value={f.nivel || ""} onChange={set("nivel")} placeholder="M15, M25, J30… (si el nombre lo dice, se pone solo)" />
+        </label>
+        <label className="field"><span>Superficie</span>
+          <select value={f.superficie || ""} onChange={set("superficie")}>
+            <option value="">— sin decir —</option>
+            {SUPERFICIES.map((s) => <option key={s.codigo} value={s.codigo}>{s.nombre} ({s.ayuda})</option>)}
+          </select>
         </label>
         <label className="field"><span>Lugar</span>
           <input value={f.lugar} onChange={set("lugar")} placeholder="Ciudad o club" />
