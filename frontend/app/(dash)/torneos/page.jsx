@@ -11,7 +11,7 @@ import DeshacerTorneos from "../../../components/DeshacerTorneos";
 import SeleccionMultiple from "../../../components/SeleccionMultiple";
 import {
   CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_CLASS, MESES, SUPERFICIES, diasHasta, fmtCorta, fmtRango, fmtSemana, hoyISO,
-  inicioEfectivo, lunesDe, nombreCategoria, nombreColor, nombreSuperficie, semanasDe, semanasOcupadas, solapa,
+  inicioEfectivo, lunesDe, nombreCategoria, nombreSuperficie, semanasDe, semanasOcupadas, solapa,
 } from "../../../lib/torneos";
 
 // El año en curso y el siguiente: en otoño ya se apuntan torneos de enero
@@ -65,7 +65,7 @@ function AcompanaCell({ t, lunes, entrenadores, enSemana, onGuardar, puedeEditar
 
 // Jugadores del torneo: todos a la vista. Se arrastran a otro torneo, o se
 // toca uno y luego se toca el torneo de destino (móvil).
-function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, destacar }) {
+function JugadoresCell({ t, sel, setSel, onMover, puedeEditar }) {
   const [over, setOver] = useState(false);
   const esDestino = sel && sel.torneo !== t.id;
   return (
@@ -81,7 +81,7 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, destacar }) {
       onClick={() => { if (esDestino) { onMover(sel.id, sel.torneo, t.id); setSel(null); } }}>
       {t.jugadores.map((j) => (
         <span key={j.id} draggable={puedeEditar}
-          className={`jug-chip${destacar && j.color === destacar ? " de-grupo" : ""}${j.certeza === "VALIDADO_COACH" ? " falta-dir" : j.certeza !== "CONFIRMADO" ? " dudoso" : ""}${j.de_baja ? " baja" : ""}${sel?.id === j.id ? " sel" : ""}${puedeEditar ? " movible" : ""}`}
+          className={`jug-chip${j.certeza === "VALIDADO_COACH" ? " falta-dir" : j.certeza !== "CONFIRMADO" ? " dudoso" : ""}${j.de_baja ? " baja" : ""}${sel?.id === j.id ? " sel" : ""}${puedeEditar ? " movible" : ""}`}
           onDragStart={(e) => {
             e.dataTransfer.setData("participante", String(j.id));
             e.dataTransfer.setData("torneo", String(t.id));
@@ -182,9 +182,6 @@ export default function TorneosPage() {
   const [entrenadores, setEntrenadores] = useState([]);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  // Grupo de color destacado (04/12/2026): sus torneos salen en su color y los
-  // primeros de cada semana. Por defecto, el de quien mira; dirección, ninguno.
-  const [destacar, setDestacar] = useState(null);
   // Varios circuitos a la vez (26/11/2026); vacío = todos.
   const [circuitos, setCircuitos] = useState([]);
   const [mes, setMes] = useState("prox");
@@ -216,10 +213,7 @@ export default function TorneosPage() {
   const cargar = useCallback(() => getTorneos({ q, circuito: circuitos, ...rango, con_jugadores: soloConJug ? 1 : "" })
     .then(setItems).catch((e) => setError(e.message)), [q, circuitos, rango, soloConJug]);
 
-  const cargarResumen = useCallback(() => getTorneosResumen().then((r) => {
-    setResumen(r);
-    setDestacar((d) => (d === null ? r.mi_color || "" : d));
-  }).catch(() => {}), []);
+  const cargarResumen = useCallback(() => getTorneosResumen().then(setResumen).catch(() => {}), []);
   useEffect(() => { cargarResumen(); }, [cargarResumen]);
   const cargarPendientes = useCallback(() => {
     if (apunta) getPorConfirmar().then(setPendientes).catch(() => {});
@@ -250,13 +244,11 @@ export default function TorneosPage() {
         (t.jugadores.length || t.creado_por ? g.con : g.sin).push(fila);
       });
     }
-    // Los del grupo destacado, los primeros de la semana (el resto, en su orden).
-    if (destacar) {
-      const suyo = (f) => (f.t.jugadores.some((j) => j.color === destacar) ? 0 : 1);
-      for (const g of porLunes.values()) g.con.sort((a, b) => suyo(a) - suyo(b));
-    }
+    // En cada semana, primero los que dio de alta Dani, luego Pablo y luego
+    // Santi; el resto después, en su orden (04/12/2026).
+    for (const g of porLunes.values()) g.con.sort((a, b) => (a.t.orden_creador ?? 3) - (b.t.orden_creador ?? 3));
     return [...porLunes.values()].sort((a, b) => (a.lunes < b.lunes ? -1 : 1));
-  }, [items, rango, destacar]);
+  }, [items, rango]);
 
   // ¿Este entrenador ya acompaña a otro torneo que también ocupa esta semana?
   const enSemana = useCallback((entId, t, lunes) => {
@@ -301,8 +293,8 @@ export default function TorneosPage() {
     const enPrevia = enCurso && hoy < t.fecha_inicio;
     const dCierre = diasHasta(t.cierre_inscripcion);
     const dBorrado = diasHasta(t.fecha_borrado);
-    const delGrupo = destacar && t.jugadores.some((j) => j.color === destacar);
-    const clases = [pasado ? "pasado" : enCurso ? "en-curso" : "", delGrupo ? `fila-grupo color-${destacar}` : ""];
+    // Los que da de alta Dani Gimeno, en amarillo (04/12/2026).
+    const clases = [pasado ? "pasado" : enCurso ? "en-curso" : "", t.amarillo ? "fila-grupo color-amarillo" : ""];
     return (
       <tr key={`${lunes}-${t.id}`} className={clases.filter(Boolean).join(" ")}>
         <td className="td-fechas" data-label="Fechas">
@@ -356,7 +348,7 @@ export default function TorneosPage() {
             onGuardar={guardarCampo} puedeEditar={puedeEditar} />
         </td>
         <td className="td-jug" data-label="Jugadores">
-          <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar} destacar={destacar} />
+          <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar} />
         </td>
         <td className="td-estado">
           {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
@@ -383,6 +375,8 @@ export default function TorneosPage() {
           <b> arrastrar de un torneo a otro</b> (en el móvil: tocar el jugador y luego el torneo de destino).
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach (los ha apuntado un
           entrenador o son dudas del Excel) y los <span className="jug-chip falta-dir">azules</span>, a dirección.
+          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
+          primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
       ) : apunta ? (
         <p className="help">
@@ -390,6 +384,8 @@ export default function TorneosPage() {
           acompaña y qué jugadores van. Para <b>apuntar a uno de tus jugadores</b>, abre el torneo y elígelo: lo valida tu
           head coach y después dirección. Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head
           coach y los <span className="jug-chip falta-dir">azules</span>, a dirección.
+          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
+          primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
       ) : (
         <p className="help">
@@ -397,6 +393,8 @@ export default function TorneosPage() {
           acompaña y qué jugadores van. Es solo consulta: los cambios los hacen los head coaches y dirección.
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach y los
           <span className="jug-chip falta-dir">azules</span>, a dirección.
+          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
+          primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
       )}
 
@@ -453,19 +451,6 @@ export default function TorneosPage() {
           Solo con jugadores
         </label>
       </div>
-      {resumen?.grupos?.length > 0 && (
-        <div className="destacar-grupo">
-          <span className="muted">Destacar los torneos del grupo</span>
-          {resumen.grupos.map((g) => (
-            <button key={g.color} type="button" title={`Grupo de ${g.head_coach}`}
-              className={`chip-grupo color-${g.color}${destacar === g.color ? " on" : ""}`}
-              onClick={() => setDestacar(destacar === g.color ? "" : g.color)}>
-              <span className="punto" />{nombreColor(g.color)}
-            </button>
-          ))}
-          {destacar && <button type="button" className="link-mas" onClick={() => setDestacar("")}>ninguno</button>}
-        </div>
-      )}
 
       {sel && (
         <div className="mover-bar">

@@ -52,8 +52,6 @@ export const SUPERFICIES = [
   { codigo: "GRASS", nombre: "Grass", ayuda: "hierba" },
 ];
 export const nombreSuperficie = (c) => SUPERFICIES.find((x) => x.codigo === c)?.nombre || c;
-// Grupos de gestión por color (Grupos): «amarillo» → «Amarillo».
-export const nombreColor = (c) => (c ? c[0].toUpperCase() + c.slice(1) : "");
 // Circuito (25/11/2026): el entrenador apunta → su head coach valida → dirección confirma.
 export const CERTEZA_LABEL = {
   CONFIRMADO: "Confirmado", VALIDADO_COACH: "Falta dirección", PENDIENTE: "Falta head coach", DEDUCIDO: "Deducido",

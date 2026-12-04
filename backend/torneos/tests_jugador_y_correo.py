@@ -420,16 +420,23 @@ class NivelSuperficieYColorTests(Base):
         c.post("/api/torneos-cambios/deshacer/", {}, format="json")
         self.assertEqual(Torneo.objects.get(pk=r.data["id"]).superficie, "CLAY")
 
-    def test_color_de_cada_jugador_y_el_mio(self):
-        Participante.objects.create(torneo=self.t, jugador=self.ana, nombre="Ana Pérez")
-        Participante.objects.create(torneo=self.t, jugador=self.leo, nombre="Leo")
-        Participante.objects.create(torneo=self.t, nombre="Sin ficha")
-        lista = self.api(self.u_blas).get("/api/torneos/").data
-        t = next(x for x in lista if x["id"] == self.t.id)
-        self.assertEqual({j["nombre"]: j["color"] for j in t["jugadores"]},
-                         {"Ana Pérez": "turquesa", "Leo": "naranja", "Sin ficha": None})
-        r = self.api(self.u_blas).get("/api/torneos/resumen/").data
-        self.assertEqual(r["mi_color"], "turquesa")  # Blas es del grupo de Pablo
-        self.assertEqual([g["color"] for g in r["grupos"]], ["turquesa", "naranja"])
-        self.assertEqual(self.api(self.u_santi).get("/api/torneos/resumen/").data["mi_color"], "naranja")
-        self.assertIsNone(self.api(self.u_dir).get("/api/torneos/resumen/").data["mi_color"])
+    def test_amarillo_los_de_dani_y_orden_dani_pablo_santi(self):
+        """04/12/2026: amarillo = los que da de alta Dani Gimeno; en cada semana,
+        primero los de Dani, luego Pablo, luego Santi y luego el resto."""
+        u_dani = User.objects.create_user(username="daniel.gimeno", password="x", role=User.Role.COACH)
+        Coach.objects.create(nombre="Dani", user=u_dani, color="amarillo")
+        self.u_pablo.username = "pablo.gil"
+        self.u_pablo.save()
+        self.u_santi.username = "santi.panzarassa"
+        self.u_santi.save()
+        alta = lambda u, n: self.api(u).post(  # noqa: E731
+            "/api/torneos/", {"nombre": n, "fecha_inicio": "2027-03-01", "fecha_fin": "2027-03-07"}, format="json")
+        for u, n in ((self.u_santi, "De Santi"), (self.u_dir, "De dirección"), (u_dani, "De Dani"), (self.u_pablo, "De Pablo")):
+            self.assertEqual(alta(u, n).status_code, 201)
+        lista = self.api(self.u_blas).get("/api/torneos/?desde=2027-03-01&hasta=2027-03-07").data
+        datos = {t["nombre"]: (t["orden_creador"], t["amarillo"]) for t in lista}
+        self.assertEqual(datos, {"De Dani": (0, True), "De Pablo": (1, False), "De Santi": (2, False),
+                                 "De dirección": (3, False)})
+        # Un jugador amarillo no pinta de amarillo un torneo que no es de Dani.
+        self.assertNotIn("color", lista[0]["jugadores"][0] if lista[0]["jugadores"] else {})
+        self.assertNotIn("mi_color", self.api(self.u_blas).get("/api/torneos/resumen/").data)

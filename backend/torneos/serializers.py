@@ -5,9 +5,9 @@ from rest_framework import serializers
 from academy.models import Entrenador
 
 from . import categorias as cats
-from .colores import color_de
 from .models import Participante, Torneo
 from .nivel import nivel_del_nombre, superficie_del_nombre
+from .orden import en_amarillo, orden_creador
 
 
 class ParticipanteSerializer(serializers.ModelSerializer):
@@ -218,14 +218,23 @@ class TorneoSerializer(serializers.ModelSerializer):
 class TorneoListaSerializer(TorneoSerializer):
     """Lista: sin la lista completa de participantes, solo los nombres."""
     jugadores = serializers.SerializerMethodField()
+    # Orden dentro de la semana y amarillo según quién lo dio de alta (04/12/2026).
+    orden_creador = serializers.SerializerMethodField()
+    amarillo = serializers.SerializerMethodField()
 
     class Meta(TorneoSerializer.Meta):
-        fields = [f for f in TorneoSerializer.Meta.fields if f not in ("participantes", "puede_borrar")] + ["jugadores"]
+        fields = [f for f in TorneoSerializer.Meta.fields if f not in ("participantes", "puede_borrar")] + [
+            "jugadores", "orden_creador", "amarillo"]
+
+    def get_orden_creador(self, obj):
+        return orden_creador(obj)
+
+    def get_amarillo(self, obj):
+        return en_amarillo(obj)
 
     def get_jugadores(self, obj):
         from .circuito import espera_a
-        mapa = self.context.get("colores") or {}
         return [{"id": p.id, "nombre": p.nombre, "jugador": p.jugador_id, "certeza": p.certeza,
-                 "espera": espera_a(p.certeza), "color": color_de(p.jugador, mapa),
+                 "espera": espera_a(p.certeza),
                  "apuntado_por_nombre": nombre_de(p.apuntado_por), "de_baja": de_baja(p.jugador)}
                 for p in obj.participantes.all()]

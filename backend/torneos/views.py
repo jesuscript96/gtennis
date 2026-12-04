@@ -17,7 +17,7 @@ from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenad
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
 
 from . import categorias as cats
-from . import circuito, colores, historial, mensual, pdf, por_jugador
+from . import circuito, historial, mensual, pdf, por_jugador
 from .models import CambioTorneo, CorreoTorneos, NormasTorneos, Participante, Torneo
 from .serializers import (
     ParticipanteSerializer, TorneoListaSerializer, TorneoSerializer, de_baja, entrenador_de, nombre_de,
@@ -184,12 +184,8 @@ class TorneoViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         return TorneoListaSerializer if self.action == "list" else TorneoSerializer
 
-    def get_serializer_context(self):
-        # El grupo de color de cada jugador, para destacar los del suyo (04/12/2026).
-        return {**super().get_serializer_context(), "colores": colores.mapa_colores()}
-
     def get_queryset(self):
-        qs = (Torneo.objects
+        qs = (Torneo.objects.select_related("creado_por")
               .prefetch_related("participantes__apuntado_por__entrenador", "acompanantes",
                                 "participantes__validado_coach_por__entrenador",
                                 "participantes__confirmado_por__entrenador",
@@ -263,8 +259,6 @@ class TorneoViewSet(viewsets.ModelViewSet):
             .annotate(n=Count("participantes")).order_by("cierre_inscripcion")[:8]
         )
         return Response({
-            "mi_color": colores.color_de_usuario(request.user),
-            "grupos": colores.grupos(),
             "total": base.count(),
             "con_jugadores": base.annotate(n=Count("participantes")).filter(n__gt=0).count(),
             "en_curso": base.filter(Q(fecha_inicio__lte=hoy) | Q(qualy_inicio__lte=hoy), fecha_fin__gte=hoy).count(),
