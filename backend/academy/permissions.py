@@ -7,7 +7,8 @@ Cuatro perfiles más Administración (`users.User.Role`):
                        torneos y evaluaciones de su grupo.
   * Entrenador       → sus jugadores y su día.
   * Preparador físico→ la parte física de los informes.
-  * Administración   → altas y datos de jugadores y envío de informes.
+  * Administración   → altas y datos de jugadores, envío de informes,
+                       invitados y ver el cuadrante (sin tocarlo).
 
 Lo demás son funciones que dirección marca a cada persona desde Club
 (`users.Funcion`), en lugar de nombres escritos en el código:
@@ -81,8 +82,9 @@ def toca_cuadrante(user):
 def aprueba_invitados(user):
     """Mete invitados ya aprobados y aprueba sus días. Solo dirección propone
     invitados (decisión 8); quien tiene la función cuenta como dirección para
-    los invitados."""
-    return tiene_funcion(user, APRUEBA_INVITADOS)
+    los invitados. Administración también (04/12/2026, Mireia: mete los
+    invitados de un día), y lo suyo queda aprobado al momento."""
+    return es_administracion(user) or tiene_funcion(user, APRUEBA_INVITADOS)
 
 
 def mueve_divisiones(user):

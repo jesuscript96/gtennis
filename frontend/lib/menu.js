@@ -19,14 +19,17 @@ export const esAdministracion = (u) => perfil(u) === "administracion";
 export const esPreparador = (u) => perfil(u) === "preparador";
 const club = (u) => esDireccion(u) || esHeadCoach(u);
 const deportivo = (u) => club(u) || esEntrenador(u);
+// Administración ve el cuadrante y quién está ahora en pista, sin tocarlos
+// (04/12/2026, Mireia): los botones de cambiar los da «Toca el cuadrante».
+const veCuadrante = (u) => club(u) || esAdministracion(u);
 const todos = () => true;
 
 export const MENU = [
-  { key: "hoy", label: "Hoy", ve: deportivo, tabs: [
-    { href: "/", label: "Todo el club", ve: club },
+  { key: "hoy", label: "Hoy", ve: (u) => deportivo(u) || esAdministracion(u), tabs: [
+    { href: "/", label: "Todo el club", ve: veCuadrante },
     { href: "/mi-agenda", label: "Mi día", ve: esEntrenador },
   ] },
-  { key: "cuadrante", label: "Cuadrante", ve: club, tabs: [
+  { key: "cuadrante", label: "Cuadrante", ve: veCuadrante, tabs: [
     { href: "/cuadrante", label: "Cuadrante" },
     { href: "/semanas", label: "Todas las semanas" },
   ] },

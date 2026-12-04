@@ -863,7 +863,7 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
           onDragStart={(e) => setDrag(e, { k: "cj", asignacion: a.id })}
           onDragOver={overOn} onDragLeave={overOff}
           onDrop={onDropPlayer(a.id, ctx, items.length, densidad)}
-          title={a.falta ? tituloFalta(a.falta) : a.forzada ? `${a.motivo_forzado}. Arrastra para moverlo.` : "Arrastra para intercambiar / al banquillo"}>
+          title={a.falta ? tituloFalta(a.falta) : a.forzada ? `${a.motivo_forzado}.${editable ? " Arrastra para moverlo." : ""}` : editable ? "Arrastra para intercambiar / al banquillo" : undefined}>
           <Avatar nombre={a.jugador_nombre} fotoUrl={a.jugador_foto} kind="player" />
           <i className="dot" style={{ background: ESTADO_COLOR[a.estado] }} />
           <span className="nombre-jug">{a.jugador_nombre}</span>
@@ -878,16 +878,16 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
           onDragStart={(e) => setDrag(e, { k: "cc", asignacion: items[0].id, entrenadorId: items[0].entrenador,
                                            pista: ctx.pista, turno: ctx.turno, dia: ctx.dia })}
           onDragOver={overOn} onDragLeave={overOff} onDrop={onDropCoach(items[0].id, ctx)}
-          title="Arrastra para intercambiar entrenador">
+          title={editable ? "Arrastra para intercambiar entrenador" : undefined}>
           <Avatar nombre={items[0].entrenador_nombre} fotoUrl={items[0].entrenador_foto} kind="coach" />
           {items[0].entrenador_nombre}
         </div>
       ) : null}
-      {empty ? <span className="cell-empty-hint">—</span> : (
-        <span className="cell-grip dnd" draggable={editable}
+      {empty ? <span className="cell-empty-hint">—</span> : editable ? (
+        <span className="cell-grip dnd" draggable
           onDragStart={(e) => setDrag(e, { k: "pista", pista: ctx.pista, turno: ctx.turno, dia: ctx.dia })}
           title="Arrastra la pista entera: se muda a una vacía o se intercambia con otra">⠿</span>
-      )}
+      ) : null}
     </td>
   );
 }

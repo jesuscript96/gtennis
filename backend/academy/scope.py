@@ -20,7 +20,9 @@ def _coach(user):
 def entrenadores_visibles(user):
     """Queryset de Entrenador que `user` puede ver."""
     qs = Entrenador.objects.all()
-    if user.is_superadmin:
+    # Administración, para elegir qué entrenador trae a un invitado
+    # (04/12/2026). Solo lectura: cambiar es de dirección y head coaches.
+    if user.is_superadmin or getattr(user, "is_administracion", False):
         return qs
     coach = _coach(user)
     if coach is not None:

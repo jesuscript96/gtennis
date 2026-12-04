@@ -1182,6 +1182,33 @@ def _dias_texto(fechas):
     return ", ".join(f"{f:%d/%m}" for f in sorted(fechas))
 
 
+def _ambito_visita(v):
+    """La franja de una visita en el idioma de las faltas: DIA, MANANA, TARDE
+    o el código (M1…). None si no viene en ningún bloque."""
+    if v.manana is not None and v.tarde is not None:
+        return "DIA"
+    if v.manana is not None:
+        return v.manana or "MANANA"
+    if v.tarde is not None:
+        return v.tarde or "TARDE"
+    return None
+
+
+def _avisar_si_ya_cerrado(inv, visitas, usuario):
+    """Un día ya cerrado (pasado el corte de las 19:00) no se vuelve a generar:
+    el invitado no entra solo. Se avisa, como con lo demás que llega tarde,
+    para que alguien le haga hueco (04/12/2026: Administración mete invitados
+    y no toca el cuadrante)."""
+    from scheduling.avisos_corte import avisar
+
+    if inv.jugador_creado_id is None:
+        return
+    for v in visitas:
+        ambito = _ambito_visita(v)
+        if ambito:
+            avisar(inv.jugador_creado, v.fecha, v.fecha, ambito, "invitado", usuario)
+
+
 def _aprobar_visitas(visitas, usuario):
     """Aprueba estas visitas (y la ficha del invitado, si aún no lo estaba)."""
     por_invitado = defaultdict(list)
@@ -1198,6 +1225,7 @@ def _aprobar_visitas(visitas, usuario):
             v.aprobado_por = usuario
             v.save(update_fields=["estado", "aprobado_por"])
         _fechas_de_alta(inv)
+        _avisar_si_ya_cerrado(inv, suyas, usuario)
         quien = suyas[0].solicitante or inv.entrenador_solicitante
         destinatario = getattr(quien, "user", None)
         if destinatario == usuario:

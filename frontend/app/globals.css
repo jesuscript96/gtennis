@@ -285,6 +285,8 @@ table.grid th { text-align: left; color: var(--muted); font-weight: 500; font-si
 /* --- drag & drop (intercambio) --- */
 .dnd { cursor: grab; }
 .dnd:active { cursor: grabbing; }
+/* Quien solo mira el cuadrante (sin «Toca el cuadrante») no arrastra. */
+.dnd[draggable="false"] { cursor: default; }
 .drop-ok { outline: 2px dashed var(--accent); outline-offset: 1px; background: rgba(201,100,66,0.06); }
 .dnd-hint { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
 .cell-empty-hint { color: var(--muted); font-size: 12px; }

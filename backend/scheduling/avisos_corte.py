@@ -84,8 +84,10 @@ def _quien(usuario):
 def avisar(jugador, desde, hasta, ambito, accion, usuario=None, nota=""):
     """Avisa si el cambio cae en un día ya cerrado. Devuelve los avisos creados.
 
-    `accion`: "falta" (no viene), "quita_falta" (al final sí viene) o
-    "viene" (viene además).
+    `accion`: "falta" (no viene), "quita_falta" (al final sí viene),
+    "viene" (viene además) o "invitado" (un invitado aprobado para un día ya
+    cerrado, 04/12/2026: lo mete quien no toca el cuadrante, como
+    Administración, y alguien tiene que colocarlo).
     """
     ahora = timezone.now()
     local = timezone.localtime(ahora)
@@ -107,6 +109,11 @@ def avisar(jugador, desde, hasta, ambito, accion, usuario=None, nota=""):
             mensaje = (f"Declarada por {_quien(usuario)} a las {local:%H:%M}. "
                        f"Estaba en {detalle}. El cuadrante no se ha cambiado: "
                        f"sale tachado y hay que moverlo a mano.")
+        elif accion == "invitado":
+            titulo = f"Invitado tras el corte: {jugador.nombre} · {dia_txt}{franja}"
+            mensaje = (f"Lo ha metido {_quien(usuario)} a las {local:%H:%M}. "
+                       f"El cuadrante de ese día ya estaba hecho y no entra "
+                       f"solo: hay que hacerle hueco a mano.")
         else:
             que = "Ya no falta" if accion == "quita_falta" else "Viene además"
             titulo = f"{que} tras el corte: {jugador.nombre} · {dia_txt}{franja}"

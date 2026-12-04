@@ -87,7 +87,8 @@ export default function InvitadosPage() {
   const [error, setError] = useState(null);
   const [pestana, setPestana] = useState("calendario");
   const [user, setUser] = useState(getUser);
-  // Dirección, y también Dani e Iván: lo que meten queda aprobado (21/10/2026).
+  // Dirección, Administración y quien tenga «Aprueba invitados»: lo que meten
+  // queda aprobado (21/10/2026; Administración desde el 04/12/2026).
   const esAdmin = !!(user?.aprueba_invitados ?? user?.is_superadmin);
 
   async function load() {
@@ -132,8 +133,10 @@ export default function InvitadosPage() {
         Cada invitado tiene una ficha —la deportiva y lo que mira el motor— que se
         rellena una vez. Los días que viene se añaden en el calendario, y para
         volver a invitar a uno conocido basta con añadirle días. Dirección
-        aprueba la ficha y cada día; lo que mete dirección (y Dani o Iván) queda
-        aprobado al momento.
+        aprueba la ficha y cada día; lo que meten dirección, Administración y quien
+        tenga «Aprueba invitados» queda aprobado al momento. Si es para un día
+        cuyo cuadrante ya está hecho (mañana, pasadas las 19:00), no entra solo:
+        dirección recibe un aviso para colocarlo.
       </p>
       {esAdmin && pendientes > 0 && (
         <p className="help" style={{ borderLeftColor: "var(--accent)" }}>
