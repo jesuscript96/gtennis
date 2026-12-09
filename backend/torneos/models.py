@@ -26,14 +26,17 @@ class Torneo(models.Model):
     # Nivel dentro del circuito: M15, M25, J30… Texto libre. Desde el
     # 04/12/2026 se saca del nombre si está vacío y sale en el listado.
     nivel = models.CharField(max_length=40, blank=True)
-    # Hard, Clay o Grass (04/12/2026). Si el nombre lo dice, se rellena solo
-    # al darlo de alta (nivel.py).
+    # Hard, Clay o Grass (04/12/2026); Indoor Hard e Indoor Clay desde el
+    # 09/12/2026. Si el nombre lo dice, se rellena solo al darlo de alta
+    # (nivel.py).
     class Superficie(models.TextChoices):
         HARD = "HARD", "Hard"
         CLAY = "CLAY", "Clay"
         GRASS = "GRASS", "Grass"
+        INDOOR_HARD = "INDOOR_HARD", "Indoor Hard"
+        INDOOR_CLAY = "INDOOR_CLAY", "Indoor Clay"
 
-    superficie = models.CharField(max_length=5, choices=Superficie.choices, blank=True)
+    superficie = models.CharField(max_length=12, choices=Superficie.choices, blank=True)
     # Categorías de edad («SUB12», «SUB14»… ver categorias.py). Vacío = sin
     # límite de edad.
     categorias = models.JSONField(default=list, blank=True)

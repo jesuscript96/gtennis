@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  delParticipante, getPorConfirmar, getTorneos, getTorneosEntrenadores, getTorneosResumen, guardarTorneo, updParticipante,
+  delParticipante, getPorConfirmar, getTorneos, getTorneosEntrenadores, getTorneosResumen, getUser, guardarTorneo, updParticipante,
   validarParticipantes,
 } from "../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos } from "../../../lib/perms";
@@ -65,7 +65,9 @@ function AcompanaCell({ t, lunes, entrenadores, enSemana, onGuardar, puedeEditar
 
 // Jugadores del torneo: todos a la vista. Se arrastran a otro torneo, o se
 // toca uno y luego se toca el torneo de destino (móvil).
-function JugadoresCell({ t, sel, setSel, onMover, puedeEditar }) {
+// Desde el 09/12/2026 se valida aquí, en la semana del torneo: los que le
+// tocan a quien mira llevan un ✓.
+function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, pendPorId, onValidar }) {
   const [over, setOver] = useState(false);
   const esDestino = sel && sel.torneo !== t.id;
   return (
@@ -79,9 +81,11 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar }) {
         if (pid && desde !== t.id) onMover(pid, desde, t.id);
       }}
       onClick={() => { if (esDestino) { onMover(sel.id, sel.torneo, t.id); setSel(null); } }}>
-      {t.jugadores.map((j) => (
+      {t.jugadores.map((j) => {
+        const validable = puedeEditar && pendPorId?.get(j.id)?.puede_validar;
+        return (
         <span key={j.id} draggable={puedeEditar}
-          className={`jug-chip${j.certeza === "VALIDADO_COACH" ? " falta-dir" : j.certeza !== "CONFIRMADO" ? " dudoso" : ""}${j.de_baja ? " baja" : ""}${sel?.id === j.id ? " sel" : ""}${puedeEditar ? " movible" : ""}`}
+          className={`jug-chip${j.certeza === "VALIDADO_COACH" ? " falta-dir" : j.certeza !== "CONFIRMADO" ? " dudoso" : ""}${j.de_baja ? " baja" : ""}${sel?.id === j.id ? " sel" : ""}${puedeEditar ? " movible" : ""}${validable ? " te-toca" : ""}`}
           onDragStart={(e) => {
             e.dataTransfer.setData("participante", String(j.id));
             e.dataTransfer.setData("torneo", String(t.id));
@@ -96,8 +100,13 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar }) {
             j.certeza !== "CONFIRMADO" && CERTEZA_AYUDA[j.certeza],
             puedeEditar && "Arrastra a otro torneo, o toca y luego toca el torneo de destino"].filter(Boolean).join(". ")}>
           {j.nombre}
+          {validable && (
+            <button type="button" className="jug-validar" title={`Validar a ${j.nombre}`} aria-label={`Validar a ${j.nombre}`}
+              onClick={(e) => { e.stopPropagation(); onValidar([j.id]); }}>✓</button>
+          )}
         </span>
-      ))}
+        );
+      })}
       {!t.jugadores.length && <span className="muted">{esDestino ? "soltar aquí" : "—"}</span>}
     </div>
   );
@@ -105,14 +114,13 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar }) {
 
 // Lo que falta por validar (25/11/2026): primero lo que espera al head coach
 // (lo apuntado por los entrenadores), luego lo que el head coach ya validó y
-// espera a dirección. Cada uno valida lo suyo, de uno en uno o todo a la vez;
-// para reasignar, se arrastra el jugador a otro torneo en el calendario.
-function PorValidar({ filas, puedeEditar, onAccion }) {
-  const [verDireccion, setVerDireccion] = useState(false);
+// espera a dirección. Desde el 09/12/2026 se valida en la semana de cada
+// torneo, en el calendario («Validar los N de esta semana» o el ✓ de cada
+// jugador): arriba solo queda cuántos te tocan y en qué semanas, para no tener
+// un listado gigantesco antes de los torneos. El entrenador sigue viendo la
+// lista de lo que apuntó él (es corta y desde ahí lo puede quitar).
+function PorValidar({ filas, puedeEditar, onAccion, hoy, onIrA }) {
   if (!filas?.length) return null;
-  const mias = filas.filter((p) => p.puede_validar);
-  const deHC = filas.filter((p) => p.espera === "head_coach" && !p.puede_validar);
-  const deDir = filas.filter((p) => p.espera === "direccion" && !p.puede_validar);
   const fila = (p) => (
     <li key={p.id}>
       <b>{p.jugador ? <Link href={`/torneos/jugadores/${p.jugador}`}>{p.nombre}</Link> : p.nombre}</b>
@@ -143,34 +151,38 @@ function PorValidar({ filas, puedeEditar, onAccion }) {
       </div>
     );
   }
+  const mias = filas.filter((p) => p.puede_validar);
+  const deHC = filas.filter((p) => p.espera === "head_coach" && !p.puede_validar);
+  const deDir = filas.filter((p) => p.espera === "direccion" && !p.puede_validar);
+  // Cada uno en la primera semana del torneo que sale en el calendario (la
+  // de hoy si ya ha empezado).
+  const primerLunes = lunesDe(hoy);
+  const porSemana = new Map();
+  for (const p of mias) {
+    const l = lunesDe(p.torneo_detalle.fecha_inicio);
+    const lunes = l < primerLunes ? primerLunes : l;
+    porSemana.set(lunes, (porSemana.get(lunes) || 0) + 1);
+  }
+  const semanas = [...porSemana.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
   return (
     <div className="card cierres-card por-confirmar">
-      <div className="por-validar-cab">
-        <div className="cierres-head">Por validar · {mias.length ? `te toca${mias.length > 1 ? "n" : ""} ${mias.length}` : "nada tuyo"}</div>
-        {mias.length > 1 && (
-          <button type="button" className="btn sm" onClick={() => onAccion(() => validarParticipantes(mias.map((p) => p.id)))}>
-            Validar los {mias.length}
-          </button>
-        )}
-      </div>
+      <div className="cierres-head">Por validar · {mias.length ? `te toca${mias.length > 1 ? "n" : ""} ${mias.length}` : "nada tuyo"}</div>
+      {semanas.length > 0 && (
+        <div className="pv-semanas">
+          {semanas.map(([lunes, n]) => (
+            <button key={lunes} type="button" className="pv-semana" onClick={() => onIrA(lunes)}
+              title="Ir a esa semana del calendario">
+              Semana {fmtSemana(lunes)} <b>{n}</b>
+            </button>
+          ))}
+        </div>
+      )}
       <p className="muted por-validar-ayuda">
-        El entrenador apunta, su head coach valida (o lo arrastra a otro torneo) y dirección da el visto bueno final.
+        Se valida en la semana de cada torneo: «Validar» en la cabecera de la semana, o el ✓ de cada jugador. Para
+        reasignar, arrastra el jugador a otro torneo.
+        {deHC.length > 0 && ` Esperan a su head coach: ${deHC.length}.`}
+        {deDir.length > 0 && ` Ya validados, esperan a dirección: ${deDir.length}.`}
       </p>
-      {mias.length > 0 && <ul className="cierres-lista">{mias.map(fila)}</ul>}
-      {deHC.length > 0 && (
-        <>
-          <div className="cierres-head por-validar-sub">Esperan a su head coach ({deHC.length})</div>
-          <ul className="cierres-lista">{deHC.map(fila)}</ul>
-        </>
-      )}
-      {deDir.length > 0 && (
-        <>
-          <button type="button" className="link-mas por-validar-sub" onClick={() => setVerDireccion((v) => !v)}>
-            {verDireccion ? "Ocultar" : "Ver"} los que ya has validado y esperan a dirección ({deDir.length})
-          </button>
-          {verDireccion && <ul className="cierres-lista">{deDir.map(fila)}</ul>}
-        </>
-      )}
     </div>
   );
 }
@@ -200,6 +212,7 @@ export default function TorneosPage() {
   });
   const puedeEditar = mandaEnTorneos();
   const apunta = apuntaATorneos();
+  const miId = getUser()?.id;
   const [pendientes, setPendientes] = useState([]);
 
   const rango = useMemo(() => {
@@ -219,6 +232,9 @@ export default function TorneosPage() {
     if (apunta) getPorConfirmar().then(setPendientes).catch(() => {});
   }, [apunta]);
   useEffect(() => { cargarPendientes(); }, [cargarPendientes]);
+  // Lo que falta por validar, por participación: el calendario pone el ✓ y el
+  // botón de cada semana con esto (09/12/2026).
+  const pendPorId = useMemo(() => new Map((pendientes || []).map((p) => [p.id, p])), [pendientes]);
   useEffect(() => { setItems(null); cargar(); }, [cargar]);
   useEffect(() => {
     getTorneosEntrenadores(rango.desde, rango.hasta).then(setEntrenadores).catch(() => {});
@@ -227,6 +243,8 @@ export default function TorneosPage() {
   // Semanas: cada torneo sale en todas las de sus fechas (un circuito de fines
   // de semana de un mes sale en las cuatro); la previa no cuenta. Solo las
   // semanas del tramo elegido.
+  const recienCreado = useCallback((t) => Boolean(miId && t.creado_por === miId && t.created_at
+    && Date.now() - Date.parse(t.created_at) < 24 * 3600 * 1000), [miId]);
   const semanas = useMemo(() => {
     const primerLunes = lunesDe(rango.desde);
     const porLunes = new Map();
@@ -238,17 +256,20 @@ export default function TorneosPage() {
         if (!g) { g = { lunes, items: [], con: [], sin: [] }; porLunes.set(lunes, g); }
         const fila = { t, lunes, n: i + 1, total: ss.length };
         g.items.push(fila);
-        // Primero los torneos a los que va alguien; el resto, plegado debajo.
-        // Los dados de alta a mano salen siempre a la vista (10/11/2026): si
-        // no, quien lo acaba de crear cree que no se ha guardado.
-        (t.jugadores.length || t.creado_por ? g.con : g.sin).push(fila);
+        // Primero los torneos a los que va alguien; el resto, plegado debajo,
+        // lo haya dado de alta quien sea (09/12/2026: los creados en la app
+        // salían siempre a la vista y llenaban el calendario de filas vacías).
+        // Solo el que acabas de crear tú sale a la vista durante un día, para
+        // que no parezca que no se ha guardado.
+        (t.jugadores.length || recienCreado(t) ? g.con : g.sin).push(fila);
       });
     }
     // En cada semana, primero los que dio de alta Dani, luego Pablo y luego
     // Santi; el resto después, en su orden (04/12/2026).
-    for (const g of porLunes.values()) g.con.sort((a, b) => (a.t.orden_creador ?? 3) - (b.t.orden_creador ?? 3));
+    const porCreador = (a, b) => (a.t.orden_creador ?? 3) - (b.t.orden_creador ?? 3);
+    for (const g of porLunes.values()) { g.con.sort(porCreador); g.sin.sort(porCreador); }
     return [...porLunes.values()].sort((a, b) => (a.lunes < b.lunes ? -1 : 1));
-  }, [items, rango]);
+  }, [items, rango, recienCreado]);
 
   // ¿Este entrenador ya acompaña a otro torneo que también ocupa esta semana?
   const enSemana = useCallback((entId, t, lunes) => {
@@ -278,6 +299,22 @@ export default function TorneosPage() {
     try { await updParticipante(pid, { torneo: hasta }); setTick((n) => n + 1); cargarPendientes(); }
     catch (e) { setError(e.message); cargar(); }
   }
+
+  // Desde «Por validar» a su semana del calendario. Si los filtros la
+  // esconden, se vuelve a «Desde hoy» sin filtros y se baja al cargar.
+  const [irA, setIrA] = useState(null);
+  const irASemana = useCallback((lunes) => {
+    const el = document.getElementById(`sem-${lunes}`);
+    if (el) { el.scrollIntoView({ block: "start" }); return; }
+    // Sin la lista vieja, para bajar cuando llegue la nueva y no antes.
+    setItems(null); setMes("prox"); setQ(""); setCircuitos([]); setSoloConJug(false); setIrA(lunes);
+  }, []);
+  useEffect(() => {
+    if (!irA || !items) return;
+    const el = document.getElementById(`sem-${irA}`);
+    if (el) el.scrollIntoView({ block: "start" });
+    setIrA(null);
+  }, [irA, items]);
 
   // Validar o quitar desde «Por validar».
   async function accionPendiente(fn) {
@@ -348,7 +385,8 @@ export default function TorneosPage() {
             onGuardar={guardarCampo} puedeEditar={puedeEditar} />
         </td>
         <td className="td-jug" data-label="Jugadores">
-          <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar} />
+          <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar}
+            pendPorId={pendPorId} onValidar={(ids) => accionPendiente(() => validarParticipantes(ids))} />
         </td>
         <td className="td-estado">
           {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
@@ -398,7 +436,7 @@ export default function TorneosPage() {
         </p>
       )}
 
-      <PorValidar filas={pendientes} puedeEditar={puedeEditar} onAccion={accionPendiente} />
+      <PorValidar filas={pendientes} puedeEditar={puedeEditar} onAccion={accionPendiente} hoy={hoy} onIrA={irASemana} />
 
       {resumen && (
         <div className="metrics">
@@ -470,13 +508,29 @@ export default function TorneosPage() {
             </thead>
             {semanas.map((s, i) => {
               const color = `sem-${i % COLORES_SEMANA}`;
+              const conJug = s.items.filter((f) => f.t.jugadores.length).length;
+              const sinJug = s.items.length - conJug;
+              // Lo que le toca validar a quien mira en los torneos que empiezan
+              // esta semana (o la primera que se ve, si ya habían empezado), como
+              // en el recuento de arriba; los que vienen de la semana anterior
+              // llevan su ✓ en cada jugador (09/12/2026).
+              const aValidar = puedeEditar ? [...new Set(s.items
+                .filter((f) => f.n === 1 || f.lunes === lunesDe(rango.desde))
+                .flatMap((f) => f.t.jugadores.filter((j) => pendPorId.get(j.id)?.puede_validar).map((j) => j.id)))] : [];
               return (
                 <tbody key={s.lunes} className={`semana ${color}`}>
-                  <tr className="fila-semana">
+                  <tr className="fila-semana" id={`sem-${s.lunes}`}>
                     <td colSpan={6}>
                       <span className="sem-marca" />
                       <b>Semana {fmtSemana(s.lunes)}</b>
-                      <span className="muted"> · {s.con.length} con jugadores{s.sin.length ? ` · ${s.sin.length} sin jugadores` : ""}</span>
+                      <span className="muted"> · {conJug} con jugadores{sinJug ? ` · ${sinJug} sin jugadores` : ""}</span>
+                      {aValidar.length > 0 && (
+                        <button type="button" className="btn sm sem-validar"
+                          onClick={() => accionPendiente(() => validarParticipantes(aValidar))}
+                          title="Validar a los jugadores de esta semana que te tocan (los del ✓)">
+                          ✓ Validar {aValidar.length === 1 ? "1 jugador" : `los ${aValidar.length}`} de esta semana
+                        </button>
+                      )}
                       {puedeEditar && (
                         <Link className="link-mas" href={`/torneos/nuevo?desde=${s.lunes}`}>+ añadir un torneo esta semana</Link>
                       )}
@@ -489,8 +543,10 @@ export default function TorneosPage() {
                         <button type="button" className="btn-otros" aria-expanded={verSin(s.lunes)}
                           onClick={() => alternar(s.lunes)}>
                           <span className="flecha">{verSin(s.lunes) ? "▾" : "▸"}</span>
-                          {verSin(s.lunes) ? "Ocultar" : "Ver"} {s.con.length ? "los otros " : "los "}
-                          {s.sin.length} torneo{s.sin.length !== 1 ? "s" : ""} de la semana sin jugadores
+                          {verSin(s.lunes) ? "Ocultar" : "Ver"}{" "}
+                          {s.sin.length === 1
+                            ? (s.con.length ? "el otro torneo" : "el torneo")
+                            : `${s.con.length ? "los otros" : "los"} ${s.sin.length} torneos`} de la semana sin jugadores
                         </button>
                       </td>
                     </tr>

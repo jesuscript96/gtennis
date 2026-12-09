@@ -2049,6 +2049,30 @@ table.data.funciones select { min-width: 150px; }
 .por-validar-ayuda { font-size: 12px; margin: 4px 0 10px; }
 .por-validar-sub { display: block; margin-top: 12px; }
 .cierres-lista .pill { font-size: 10.5px; padding: 2px 8px; }
+/* Validar en la semana del torneo (09/12/2026): arriba, cuántos y en qué
+   semanas; en el calendario, botón por semana y ✓ en cada jugador. */
+.pv-semanas { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.pv-semana {
+  font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid #ecc9a4; background: #fdf4ea; color: #a35a1f;
+}
+.pv-semana b { margin-left: 4px; }
+.pv-semana:hover { border-color: #a35a1f; }
+.fila-semana .sem-validar { margin-left: 12px; }
+/* Al saltar a una semana desde «Por validar», que no la tape la cabecera fija. */
+.tabla-torneos tr.fila-semana { scroll-margin-top: 76px; }
+.jug-chip.te-toca { box-shadow: 0 0 0 1px #d9894a; }
+.jug-validar {
+  margin-left: 5px; padding: 0 5px; border: none; border-radius: 4px; cursor: pointer;
+  background: #d9894a; color: #fff; font-size: 11px; line-height: 16px; font-weight: 700;
+}
+.jug-chip.falta-dir .jug-validar { background: #3b5a8a; }
+.jug-chip.te-toca.falta-dir { box-shadow: 0 0 0 1px #3b5a8a; }
+.jug-validar:hover { filter: brightness(1.1); }
+@media (max-width: 760px) {
+  .tabla-torneos .fila-semana .sem-validar { display: block; margin: 6px 0 0; }
+  .jug-validar { padding: 2px 8px; line-height: 18px; }
+}
 
 .tj-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .tj-meta { margin: 4px 0 0; font-size: 14px; }
@@ -2212,11 +2236,15 @@ tbody.semana tr.fila-grupo:not(.fila-semana) td:first-child { box-shadow: inset 
 .pill.sup-HARD, .sup-select.sup-HARD { background: #e6eefb; color: #2f5fa8; }
 .pill.sup-CLAY, .sup-select.sup-CLAY { background: #f8e4d8; color: #a4472a; }
 .pill.sup-GRASS, .sup-select.sup-GRASS { background: #e2f1e4; color: #2f7a3b; }
+/* Indoor (09/12/2026): el mismo color que su superficie, más oscuro. */
+.pill.sup-INDOOR_HARD, .sup-select.sup-INDOOR_HARD { background: #d9e0f5; color: #283f8f; }
+.pill.sup-INDOOR_CLAY, .sup-select.sup-INDOOR_CLAY { background: #efd6c8; color: #7c321b; }
 .sup-select {
   width: auto; padding: 2px 6px; border-radius: 999px; border: 1px dashed var(--border-strong);
   background: transparent; color: var(--muted); cursor: pointer; line-height: 1.4;
 }
-.sup-select.sup-HARD, .sup-select.sup-CLAY, .sup-select.sup-GRASS { border-style: solid; border-color: transparent; font-weight: 500; }
+.sup-select.sup-HARD, .sup-select.sup-CLAY, .sup-select.sup-GRASS,
+.sup-select.sup-INDOOR_HARD, .sup-select.sup-INDOOR_CLAY { border-style: solid; border-color: transparent; font-weight: 500; }
 @media (max-width: 760px) {
   .tabla-torneos tr.fila-grupo { background: var(--grupo-tinte); border-left: 5px solid var(--grupo); }
 }

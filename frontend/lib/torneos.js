@@ -45,11 +45,14 @@ export const CATEGORIAS = [
   { codigo: "ABSOLUTA", nombre: "Absoluta", sub: "Senior" },
 ];
 export const nombreCategoria = (c) => CATEGORIAS.find((x) => x.codigo === c)?.nombre || c;
-// Superficie (04/12/2026): como la llama el club.
+// Superficie (04/12/2026): como la llama el club. Indoor Hard e Indoor Clay
+// desde el 09/12/2026.
 export const SUPERFICIES = [
   { codigo: "HARD", nombre: "Hard", ayuda: "pista dura" },
   { codigo: "CLAY", nombre: "Clay", ayuda: "tierra batida" },
   { codigo: "GRASS", nombre: "Grass", ayuda: "hierba" },
+  { codigo: "INDOOR_HARD", nombre: "Indoor Hard", ayuda: "pista dura cubierta" },
+  { codigo: "INDOOR_CLAY", nombre: "Indoor Clay", ayuda: "tierra batida cubierta" },
 ];
 export const nombreSuperficie = (c) => SUPERFICIES.find((x) => x.codigo === c)?.nombre || c;
 // Circuito (25/11/2026): el entrenador apunta → su head coach valida → dirección confirma.

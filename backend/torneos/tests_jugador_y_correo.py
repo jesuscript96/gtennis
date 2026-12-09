@@ -406,8 +406,29 @@ class NivelSuperficieYColorTests(Base):
         self.assertEqual(nivel_del_nombre("ITF J200 Hammamet (tierra), Túnez."), "J200")
         self.assertEqual(nivel_del_nombre("Ankara Challenger 50"), "")
         self.assertEqual(superficie_del_nombre("Manacor M15 $15 Outdoor - Hard"), "HARD")
-        self.assertEqual(superficie_del_nombre("J60 Belgrado (tierra indoor)"), "CLAY")
+        self.assertEqual(superficie_del_nombre("ITF J200 Hammamet (tierra), Túnez."), "CLAY")
         self.assertEqual(superficie_del_nombre("Mutua Madrid"), "")
+        # 09/12/2026: Indoor Hard e Indoor Clay; «Outdoor» no es indoor e
+        # indoor sin superficie no se adivina.
+        self.assertEqual(superficie_del_nombre("J60 Belgrado (tierra indoor)"), "INDOOR_CLAY")
+        self.assertEqual(superficie_del_nombre("Hazebrouck M25 $30 Indoor - Hard"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Koblenz(indoor hard)100"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Torneo pista cubierta (dura)"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Wimbledon Indoor Grass"), "GRASS")
+        self.assertEqual(superficie_del_nombre("Lille Indoor 125"), "")
+        self.assertEqual(superficie_del_nombre("Roanne Fra 100 indoor H"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Hamburg Hospitality Open"), "")
+        # Abreviatura del final, como en el calendario ATP.
+        self.assertEqual(superficie_del_nombre("Campinas CH 75 Cl"), "CLAY")
+        self.assertEqual(superficie_del_nombre("Barleta 75 C"), "CLAY")
+        self.assertEqual(superficie_del_nombre("Adelaide ATP 250 H"), "HARD")
+        self.assertEqual(superficie_del_nombre("Hertogenbosch 250 G"), "GRASS")
+        self.assertEqual(superficie_del_nombre("Basilea Sui 500 Hi"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Cesenatico Ita Eur 50 Ih"), "INDOOR_HARD")
+        self.assertEqual(superficie_del_nombre("Torneo Territorial I"), "")
+        self.assertEqual(superficie_del_nombre("Chengdu Jm"), "")
+        # Si lo dice con palabras, manda eso.
+        self.assertEqual(superficie_del_nombre("Open tierra batida C"), "CLAY")
 
     def test_al_dar_de_alta_y_al_editar(self):
         c = self.api(self.u_pablo)
@@ -419,6 +440,18 @@ class NivelSuperficieYColorTests(Base):
         # Deshacer devuelve la superficie de antes.
         c.post("/api/torneos-cambios/deshacer/", {}, format="json")
         self.assertEqual(Torneo.objects.get(pk=r.data["id"]).superficie, "CLAY")
+
+    def test_indoor_al_dar_de_alta_y_a_mano(self):
+        """09/12/2026: Indoor Hard e Indoor Clay se rellenan del nombre y se
+        pueden elegir a mano."""
+        c = self.api(self.u_pablo)
+        r = c.post("/api/torneos/", {"nombre": "Lille M25 $30 Indoor - Hard", "fecha_inicio": "2027-02-01",
+                                     "fecha_fin": "2027-02-07"}, format="json")
+        self.assertEqual((r.status_code, r.data["superficie"]), (201, "INDOOR_HARD"), r.data)
+        r = c.patch(f"/api/torneos/{r.data['id']}/", {"superficie": "INDOOR_CLAY"}, format="json")
+        self.assertEqual((r.status_code, r.data["superficie"]), (200, "INDOOR_CLAY"), r.data)
+        t = Torneo.objects.get(pk=r.data["id"])
+        self.assertEqual(t.get_superficie_display(), "Indoor Clay")
 
     def test_amarillo_los_de_dani_y_orden_dani_pablo_santi(self):
         """04/12/2026: amarillo = los que da de alta Dani Gimeno; en cada semana,
