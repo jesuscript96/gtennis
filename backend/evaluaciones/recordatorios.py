@@ -131,8 +131,8 @@ def revisar(hoy=None):
         "primera": ("Toca el primer informe", "Jugadores de Competición de tardes que aún no tienen informe"),
         "pronto": ("Toca pronto el siguiente informe", "Han pasado 75 días desde su último informe"),
         "vencido": ("Informe vencido", "Han pasado 90 días desde su último informe"),
-        "sin_asignar": ("Toca informe y no tienen entrenador",
-                        "Les toca el informe y aún no tienen entrenador asignado"),
+        "sin_asignar": ("Informe por hacer y sin entrenador",
+                        "Tienen el informe por hacer y aún no tienen entrenador asignado"),
     }
     for uid, etapas in por_usuario.items():
         for etapa, nombres in etapas.items():
@@ -144,7 +144,10 @@ def revisar(hoy=None):
             if getattr(usuarios[uid], "is_preparador", False):
                 donde = "Evaluaciones físicas › Jugadores"
             else:
-                donde = "Rendimiento → Informes" if ve_informes(usuarios[uid]) else "Rendimiento → Evaluaciones"
+                # Desde el 10/12/2026 la lista se llama «Por hacer» en Informes
+                # (pestaña Jugadores), en tardes y en Alto rendimiento.
+                donde = ("Rendimiento → Informes › Jugadores › Por hacer" if ve_informes(usuarios[uid])
+                         else "Rendimiento → Evaluaciones")
             Aviso.objects.create(usuario=usuarios[uid], tipo=Aviso.Tipo.GENERAL,
                                  titulo=f"{titulo}: {len(nombres)} jugador{'es' if len(nombres) != 1 else ''}",
                                  mensaje=f"{explica}: {lista}. Lo tienes en {donde}.")

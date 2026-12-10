@@ -298,7 +298,7 @@ class RecordatoriosTests(TestCase):
         self.assertEqual(recordatorios.revisar(self.hoy + timedelta(days=8)), 0)
         # Sin entrenador asignado, al coordinador para que lo reparta.
         a = Aviso.objects.get(usuario=self.alberto)
-        self.assertIn("no tienen entrenador", a.titulo)
+        self.assertIn("Informe por hacer y sin entrenador", a.titulo)
         self.assertIn("Nuevo", a.mensaje)
         self.assertFalse(Aviso.objects.filter(usuario=self.salva).exists())
         self.assertTrue(Aviso.objects.filter(usuario=self.josep).exists())

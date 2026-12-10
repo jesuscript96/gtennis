@@ -359,6 +359,17 @@ def jugadores_evaluables_fisico():
             .select_related("escuela").order_by("nombre"))
 
 
+def _jugadores_ar_de(user, hoy):
+    """Los de Alto rendimiento que salen en Informes › Jugadores (10/12/2026):
+    los activos y sin baja, como en los recordatorios; a dirección y a quien
+    envía, todos; al head coach, los de su color."""
+    base = jugadores_alto_rendimiento() if (es_direccion(user) or envia_informes(user)) else jugadores_que_evalua(user)
+    return (Jugador.objects.filter(pk__in=base.values("pk"))
+            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .select_related("escuela", "entrenador_responsable").prefetch_related("cogestores")
+            .order_by("nombre"))
+
+
 def jugadores_con_fisico():
     """A quién se le puede hacer la parte física (17/11/2026): los de
     Competición de tardes (en su informe conjunto, obligatoria) y, ahora
@@ -595,29 +606,35 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False)
     def panel(self, request):
-        """Cada jugador de Competición de tardes con su ciclo y su informe en curso."""
+        """Cada jugador de Competición de tardes con su ciclo y su informe en
+        curso y, desde el 10/12/2026, los de Alto rendimiento (`jugadores_ar`):
+        así se ve a quién le falta el informe («Por hacer»). Los de Alto
+        rendimiento, a dirección y a quien envía, todos; al head coach, los de
+        su color."""
         hoy = timezone.localdate()
+        u = request.user
+        ve_ct = ve_tardes(u)
+        ve_ar = es_direccion(u) or envia_informes(u) or es_coach(u)
+        tardes = list(jugadores_evaluables_fisico()) if ve_ct else []
+        ar = list(_jugadores_ar_de(u, hoy)) if ve_ar else []
         abiertos = {}
         for inf in (Informe.objects.exclude(estado=Informe.Estado.VALIDADO)
-                    .filter(jugador__escuela__solo_informes=True).select_related("tenis", "fisica")
+                    .filter(jugador__in=[j.id for j in tardes + ar]).select_related("tenis", "fisica")
                     .order_by("creado")):
             abiertos[inf.jugador_id] = inf
         fotos = set(FotoJugador.objects.values_list("jugador_id", flat=True))
         asignados = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.select_related("evaluador__entrenador")}
         fisicos = {a.jugador_id: a.evaluador for a in AsignacionFisica.objects.select_related("evaluador__entrenador")}
-        out = []
-        # El head coach solo entra aquí a validar los de Alto rendimiento de su color.
-        ve_ct = ve_tardes(request.user)
-        for j in (jugadores_evaluables_fisico() if ve_ct else []):
+        persona = lambda x: {"id": x.id, "nombre": _nombre_evaluador(x)}  # noqa: E731
+
+        def fila(j):
             inf = abiertos.get(j.id)
             c = informes.ciclo(j, hoy)
             ult = informes.ultimo_validado(j)
-            out.append({
+            return {
                 "id": j.id, "nombre": j.nombre, "edad": j.edad, "foto": j.id in fotos,
-                "evaluador": None if j.id not in asignados else {
-                    "id": asignados[j.id].id, "nombre": _nombre_evaluador(asignados[j.id])},
-                "preparador": None if j.id not in fisicos else {
-                    "id": fisicos[j.id].id, "nombre": _nombre_evaluador(fisicos[j.id])},
+                "evaluador": persona(asignados[j.id]) if j.id in asignados else None,
+                "preparador": persona(fisicos[j.id]) if j.id in fisicos else None,
                 "ciclo": {"estado": c["estado"], "proxima": str(c["proxima"]) if c["proxima"] else None},
                 "informe": None if inf is None else {
                     "id": inf.id, "estado": inf.estado,
@@ -626,13 +643,29 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                     "devuelto_partes": inf.devuelto_partes,
                 },
                 "ultimo": None if ult is None else {"id": ult.id, "fecha": str(timezone.localtime(ult.validado_en).date())},
+            }
+
+        out = [fila(j) for j in tardes]
+        # En Alto rendimiento no se reparte el tenis: lo hace quien le gestiona
+        # (su columna de Grupos) o el head coach de su color.
+        mios = set(jugadores_que_evalua(u).values_list("pk", flat=True)) if ar else set()
+        out_ar = []
+        for j in ar:
+            gestores = [e for e in [j.entrenador_responsable, *j.cogestores.all()] if e is not None]
+            out_ar.append({
+                **fila(j),
+                "evaluador": None if not gestores else {
+                    "id": next((e.user_id for e in gestores if e.user_id), None),
+                    "ids": [e.user_id for e in gestores if e.user_id],
+                    "nombre": " y ".join(dict.fromkeys(e.nombre for e in gestores)),
+                },
+                "puede_tenis": j.id in mios,
             })
-        return Response({"jugadores": out, "ve_tardes": ve_ct,
+        return Response({"jugadores": out, "ve_tardes": ve_ct, "jugadores_ar": out_ar,
                          # Alto rendimiento y Competición de tardes por separado
                          # (10/12/2026): quién ve la parte de Alto rendimiento y
                          # dónde acaba cada informe validado.
-                         "ve_alto_rendimiento": (es_direccion(request.user) or envia_informes(request.user)
-                                                 or es_coach(request.user)),
+                         "ve_alto_rendimiento": ve_ar,
                          "drive": drive.carpetas(),
                          "puede_validar": valida_informes(request.user) or valida_alto_rendimiento(request.user),
                          # El head coach envía los de Alto rendimiento de su color (25/11/2026).
@@ -647,7 +680,8 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                          # Invitados (01/12/2026): dirección elige quién los evalúa.
                          "ve_invitados": es_direccion(request.user),
                          "preparadores": [{"id": u.id, "nombre": _nombre_evaluador(u)}
-                                          for u in informes.evaluadores_fisico("tardes")]})
+                                          for u in informes.evaluadores_fisico("tardes")],
+                         "preparadores_ar": [persona(x) for x in informes.evaluadores_fisico("alto_rendimiento")]})
 
     @action(detail=False, methods=["post"])
     def asignar(self, request):

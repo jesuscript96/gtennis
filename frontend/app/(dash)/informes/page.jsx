@@ -10,25 +10,29 @@ import { estadoReunion } from "../../../components/ReunionInforme";
 import { fmtLarga } from "../../../lib/torneos";
 
 /** Filtros del panel: «Asignados a mí» para quien evalúa (tenis o física) y «Sin entrenador» /
- * «Sin preparador» para quien reparte cada parte. («Mis jugadores» quedó solo para la columna de
- * Grupos, 10/11/2026.) */
-function filtros(panel) {
+ * «Sin preparador» para quien reparte cada parte. («Mis jugadores» es la columna de Grupos,
+ * 10/11/2026: en Alto rendimiento, los que gestiona.) «Por hacer» (antes «Les toca», 10/12/2026):
+ * sin informe en marcha y ya le toca, el primero o el siguiente. */
+function filtros(panel, ar, jugadores) {
+  const mios = ar ? jugadores.some((j) => pasa(j, "mios", panel.yo)) : panel.evalua_tenis || panel.evalua_fisico;
   return [
-    ...(panel.evalua_tenis || panel.evalua_fisico ? [["mios", "Asignados a mí"]] : []),
+    ...(mios ? [["mios", ar ? "Mis jugadores" : "Asignados a mí"]] : []),
     ["todos", "Todos"],
-    ...(panel.puede_asignar ? [["sin", "Sin entrenador"]] : []),
+    ...(!ar && panel.puede_asignar ? [["sin", "Sin entrenador"]] : []),
     ...(panel.puede_asignar_fisico ? [["sinfis", "Sin preparador"]] : []),
-    ["toca", "Les toca"],
+    ["porhacer", "Por hacer"],
     ["marcha", "En marcha"],
     ["devueltos", "Devueltos"],
   ];
 }
 
+const porHacer = (j) => !j.informe && ["primera", "pronto", "vencido"].includes(j.ciclo.estado);
+
 function pasa(j, filtro, yo) {
-  if (filtro === "mios") return j.evaluador?.id === yo || j.preparador?.id === yo;
+  if (filtro === "mios") return j.evaluador?.id === yo || !!j.evaluador?.ids?.includes(yo) || j.preparador?.id === yo;
   if (filtro === "sin") return !j.evaluador;
   if (filtro === "sinfis") return !j.preparador;
-  if (filtro === "toca") return !j.informe && ["primera", "pronto", "vencido"].includes(j.ciclo.estado);
+  if (filtro === "porhacer") return porHacer(j);
   if (filtro === "marcha") return !!j.informe;
   if (filtro === "devueltos") return j.informe?.estado === "DEVUELTO";
   return true;
@@ -80,14 +84,20 @@ function Evaluador({ etiqueta, actual, opciones, puede, onCambiar }) {
   );
 }
 
-function Jugadores({ panel, onPanel }) {
-  const opciones = filtros(panel);
-  const cuenta = Object.fromEntries(opciones.map(([k]) => [k, panel.jugadores.filter((j) => pasa(j, k, panel.yo)).length]));
+/** Los jugadores de un circuito con su informe: los de Competición de tardes y, desde el
+ * 10/12/2026, los de Alto rendimiento (dirección, todos; el head coach, los de su color). */
+function Jugadores({ panel, onPanel, circuito }) {
+  const ar = circuito === "alto_rendimiento";
+  const jugadores = (ar ? panel.jugadores_ar : panel.jugadores) || [];
+  const opciones = filtros(panel, ar, jugadores);
+  const cuenta = Object.fromEntries(opciones.map(([k]) => [k, jugadores.filter((j) => pasa(j, k, panel.yo)).length]));
   const [busca, setBusca] = useState("");
-  // Se abre en «Asignados a mí» si tiene; quien reparte, en los que faltan por repartir.
-  const [filtro, setFiltro] = useState(() => (cuenta.mios ? "mios" : cuenta.sin ? "sin" : cuenta.sinfis ? "sinfis" : "todos"));
+  // Tardes: se abre en «Asignados a mí» si tiene; quien reparte, en los que faltan por repartir.
+  // Alto rendimiento: en los que tienen el informe por hacer.
+  const [filtro, setFiltro] = useState(() => (ar ? (cuenta.porhacer ? "porhacer" : "todos")
+    : cuenta.mios ? "mios" : cuenta.sin ? "sin" : cuenta.sinfis ? "sinfis" : "todos"));
   const q = busca.trim().toLowerCase();
-  const lista = panel.jugadores.filter((j) => pasa(j, filtro, panel.yo) && (!q || j.nombre.toLowerCase().includes(q)));
+  const lista = jugadores.filter((j) => pasa(j, filtro, panel.yo) && (!q || j.nombre.toLowerCase().includes(q)));
 
   return (
     <>
@@ -117,15 +127,16 @@ function Jugadores({ panel, onPanel }) {
                 </div>
                 <div className="inf-fila-partes">
                   <Evaluador etiqueta="Entrenador" actual={j.evaluador} opciones={panel.evaluadores}
-                    puede={panel.puede_asignar} onCambiar={async (id) => onPanel(await asignarInforme([j.id], id))} />
-                  <Evaluador etiqueta="Preparador" actual={j.preparador} opciones={panel.preparadores || []}
+                    puede={!ar && panel.puede_asignar} onCambiar={async (id) => onPanel(await asignarInforme([j.id], id))} />
+                  <Evaluador etiqueta="Preparador" actual={j.preparador}
+                    opciones={(ar ? panel.preparadores_ar : panel.preparadores) || []}
                     puede={panel.puede_asignar_fisico} onCambiar={async (id) => {
                       await asignarFisico([j.id], id);
                       onPanel(await getPanelInformes());
                     }} />
                 </div>
                 <div className="inf-fila-partes">
-                  <Parte j={j} parte="tenis" titulo="Tenis" puede={panel.evalua_tenis} />
+                  <Parte j={j} parte="tenis" titulo="Tenis" puede={ar ? j.puede_tenis : panel.evalua_tenis} />
                   <Parte j={j} parte="fisico" titulo="Físico" puede={panel.evalua_fisico} />
                 </div>
                 <div className="inf-fila-pie">
@@ -165,7 +176,7 @@ const AYUDA = {
       El tenis lo hace el entrenador de su grupo y, si el preparador la hace, la física va en el mismo PDF.
       Los validan <b>dirección</b> y el <b>head coach</b> de su color. Una vez validado, el entrenador se
       reúne con el jugador y lo confirma; entonces se envía a la familia desde «Por enviar» (dirección y el
-      head coach pueden enviarlo antes).
+      head coach pueden enviarlo antes). En «Jugadores › Por hacer», a quién le falta el informe.
     </>
   ),
   tardes: (
@@ -173,7 +184,8 @@ const AYUDA = {
       El informe trimestral: quien coordina asigna el entrenador del tenis y quien coordina la física, el
       preparador (en «Jugadores»). La física es opcional, pero si se empieza hay que terminarla antes de
       aprobarlo. Lo valida quien tiene la función «Valida informes»; después, la reunión con el jugador y el
-      envío a la familia. El siguiente toca a los 90 días de validarlo.
+      envío a la familia. El siguiente toca a los 90 días de validarlo. En «Jugadores › Por hacer», a quién
+      le falta el informe.
     </>
   ),
   invitado: (
@@ -291,7 +303,8 @@ function vistasDe(c, panel) {
     ...(panel.puede_validar ? [["validar", "Por validar"]] : []),
     ...(panel.puede_enviar ? [["enviar", "Por enviar"]] : []),
     ["validados", "Validados"],
-    ...(c === "tardes" && panel.ve_tardes ? [["jugadores", "Jugadores"]] : []),
+    ...((c === "tardes" && panel.ve_tardes) || (c === "alto_rendimiento" && panel.ve_alto_rendimiento)
+      ? [["jugadores", "Jugadores"]] : []),
     ...(c === "invitado" && panel.ve_invitados ? [["asignar", "Quién los evalúa"]] : []),
   ];
 }
@@ -340,9 +353,10 @@ function Informes() {
   const pendC = delCircuito(pendientes, circuito);
   const enviarC = delCircuito(porEnviar, circuito);
   const validadosC = delCircuito(validados, circuito);
+  const conJugadores = vistas.some(([v]) => v === "jugadores");
   const vista = vistas.some(([v]) => v === pedido.vista) ? pedido.vista
     : panel.puede_validar && pendC.length ? "validar"
-      : circuito === "tardes" && panel.ve_tardes ? "jugadores"
+      : conJugadores ? "jugadores"
         : vistas[0][0];
 
   // Lo elegido queda en la dirección: al volver de un informe se sigue donde se estaba.
@@ -351,7 +365,9 @@ function Informes() {
     const u = new URLSearchParams({ circuito: c, ...(v ? { vista: v } : {}) });
     router.replace(`/informes?${u}`, { scroll: false });
   }
-  const cuenta = { validar: pendC.length, enviar: enviarC.length, validados: validadosC.length };
+  const jugadoresC = (circuito === "alto_rendimiento" ? panel.jugadores_ar : circuito === "tardes" ? panel.jugadores : []) || [];
+  const cuenta = { validar: pendC.length, enviar: enviarC.length, validados: validadosC.length,
+    porhacer: jugadoresC.filter(porHacer).length };
   const conBuscador = ["validar", "enviar", "validados"].includes(vista);
 
   return (
@@ -381,6 +397,7 @@ function Informes() {
               {v === "validar" && cuenta.validar > 0 && <span className="nav-badge">{cuenta.validar}</span>}
               {v === "enviar" && cuenta.enviar > 0 && <span className="nav-badge">{cuenta.enviar}</span>}
               {v === "validados" && <span className="inf-cuenta"> · {cuenta.validados}</span>}
+              {v === "jugadores" && cuenta.porhacer > 0 && <span className="inf-cuenta"> · {cuenta.porhacer} por hacer</span>}
             </button>
           ))}
         </div>
@@ -396,7 +413,7 @@ function Informes() {
               carpeta={panel.drive?.rutas?.[circuito]} drive={panel.drive} />
           )
             : vista === "asignar" ? <InvitadosInformes jugadorInicial={params.get("jugador")} />
-              : <Jugadores panel={panel} onPanel={setPanel} />}
+              : <Jugadores key={circuito} panel={panel} onPanel={setPanel} circuito={circuito} />}
     </div>
   );
 }
