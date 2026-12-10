@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.http import content_disposition_header
 from rest_framework import viewsets
@@ -17,7 +18,7 @@ from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenad
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
 
 from . import categorias as cats
-from . import circuito, grupos, historial, mensual, pdf, por_jugador
+from . import circuito, grupos, historial, mensual, por_jugador
 from .models import CambioTorneo, CorreoTorneos, NormasTorneos, Participante, Torneo
 from .serializers import (
     ParticipanteSerializer, TorneoListaSerializer, TorneoSerializer, de_baja, entrenador_de, nombre_de,
@@ -440,14 +441,15 @@ class TorneoViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path=r"jugador/(?P<jugador_id>\d+)/pdf")
     def pdf_jugador(self, request, jugador_id=None):
         """Lo mismo en un PDF para dárselo a la familia (sin las notas internas
-        ni los torneos cancelados). `?idioma=EN` lo saca en inglés."""
+        ni los torneos cancelados): el tramo del correo a las familias (este mes
+        y el siguiente; con el mes empezado, lo que queda y los dos siguientes)
+        y las normas de torneos. `?idioma=EN` lo saca en inglés."""
         j = get_object_or_404(Jugador, pk=jugador_id)
-        desde = parse_date(request.query_params.get("desde") or "") or date.today()
+        desde = parse_date(request.query_params.get("desde") or "") or timezone.localdate()
         idioma = "EN" if request.query_params.get("idioma") == "EN" else "ES"
-        contenido = pdf.generar(por_jugador.ficha(j), por_jugador.torneos_de(j, desde=desde),
-                                idioma=idioma, foto=pdf.foto_de(j))
+        nombre, contenido = mensual.pdf_del_jugador(j, idioma, hoy=desde)
         respuesta = HttpResponse(contenido, content_type="application/pdf")
-        respuesta["Content-Disposition"] = content_disposition_header(True, pdf.nombre_fichero(j.nombre))
+        respuesta["Content-Disposition"] = content_disposition_header(True, nombre)
         return respuesta
 
     @action(detail=False, methods=["get"])

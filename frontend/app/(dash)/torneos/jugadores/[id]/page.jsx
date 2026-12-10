@@ -99,7 +99,8 @@ export default function TorneosDeJugadorPage() {
           </p>
         </div>
         <div className="tj-botones">
-          <button className="btn" onClick={() => pdf("ES")} disabled={!!bajando}>
+          <button className="btn" onClick={() => pdf("ES")} disabled={!!bajando}
+            title="Lo mismo que su correo a la familia: este mes y el siguiente (con el mes empezado, lo que queda y los dos siguientes) y las normas de torneos">
             {bajando === "ES" ? "Generando…" : "Descargar PDF"}
           </button>
           <button className="btn ghost" onClick={() => pdf("EN")} disabled={!!bajando} title="El mismo PDF, en inglés">

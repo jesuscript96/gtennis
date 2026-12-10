@@ -135,7 +135,7 @@ class PaginaJugadorTests(Base):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Content-Type"], "application/pdf")
         self.assertIn("attachment", r["Content-Disposition"])
-        self.assertIn("Torneos%20Ana%20P%C3%A9rez.pdf", r["Content-Disposition"])
+        self.assertIn("Torneos%20Ana%20P%C3%A9rez%20", r["Content-Disposition"])
         self.assertEqual(gen.call_args.kwargs["idioma"], "EN")
 
     def test_el_pdf_de_verdad(self):
@@ -473,3 +473,89 @@ class NivelSuperficieYColorTests(Base):
         # Un jugador amarillo no pinta de amarillo un torneo que no es de Dani.
         self.assertNotIn("color", lista[0]["jugadores"][0] if lista[0]["jugadores"] else {})
         self.assertNotIn("mi_color", self.api(self.u_blas).get("/api/torneos/resumen/").data)
+
+
+@override_settings(EMAIL_HOST="smtp.prueba", CORREO_GMAIL="", DEFAULT_FROM_EMAIL="gestion@gtennis.com")
+class TramoDelCorreoTests(Base):
+    """10/12/2026 (Sergio): el día 1, ese mes y el siguiente; con el mes ya
+    empezado (desde el día 2), lo que queda de él y los dos siguientes. El PDF
+    de la página del jugador cubre lo mismo y lleva las normas."""
+
+    MES = date(2030, 3, 1)
+
+    def setUp(self):
+        super().setUp()
+        self.marta = Jugador.objects.create(nombre="Marta", entrenador_responsable=self.blas, email="marta@x.es")
+        self.mayo = Torneo.objects.create(nombre="ITF J60 Mayo", fecha_inicio=date(2030, 5, 10),
+                                          fecha_fin=date(2030, 5, 12))
+        Participante.objects.create(torneo=self.mayo, jugador=self.marta, nombre="Marta")
+        NormasTorneos.objects.create(texto="Normas del club:\n- Mínimo 3 jugadores", texto_en="Rules:\n- At least 3 players")
+        for p in (mock.patch("torneos.pdf.foto_de", return_value=""),
+                  mock.patch("torneos.pdf.generar", return_value=PDF_FALSO)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def hoy(self, d):
+        return mock.patch.object(mensual.timezone, "localdate", return_value=d)
+
+    def test_fin_del_tramo(self):
+        casos = [
+            (date(2026, 12, 1), date(2026, 12, 1), date(2027, 1, 31)),   # el día 1: dic + ene
+            (date(2026, 12, 1), date(2026, 12, 2), date(2027, 2, 28)),   # ya empezado: + feb
+            (date(2026, 12, 1), date(2026, 12, 31), date(2027, 2, 28)),
+            (date(2027, 1, 1), date(2026, 12, 20), date(2027, 2, 28)),   # preparado antes de tiempo
+        ]
+        for mes, hoy, fin in casos:
+            self.assertEqual(mensual.fin_del_tramo(mes, hoy), fin, (mes, hoy))
+
+    def test_nombres_de_los_meses(self):
+        from torneos import pdf
+
+        tres = [date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)]
+        self.assertEqual(pdf.lista_meses(tres), "diciembre, enero y febrero")
+        self.assertEqual(pdf.lista_meses(tres[:2], "EN"), "December and January")
+        self.assertEqual(pdf.lista_meses(tres[:1]), "diciembre")
+        # Un correo validado antes del cambio no guardaba el tramo: eran dos meses.
+        self.assertEqual(mensual._meses({"mes": "2026-12-01"}, "ES"), "diciembre y enero")
+
+    def test_el_dia_1_no_entra_el_tercer_mes_y_el_2_si(self):
+        with self.hoy(self.MES):
+            self.assertNotIn(self.marta, mensual.jugadores_con_torneos(self.MES))
+        with self.hoy(date(2030, 3, 2)):
+            self.assertIn(self.marta, mensual.jugadores_con_torneos(self.MES))
+            self.assertEqual(mensual.generar(self.MES), 1)
+            c = CorreoTorneos.objects.get(jugador=self.marta)
+            asunto, texto, html = mensual.mensaje(c)
+            self.assertEqual(asunto, "Torneos de marzo, abril y mayo · Marta · G Tenis")
+            self.assertIn("torneos de marzo, abril y mayo", texto)
+            self.assertIn("ITF J60 Mayo", html)
+            self.assertIn("Mínimo 3 jugadores", html)
+            nombre, _ = mensual.pdf_de(c)
+            self.assertEqual(nombre, "Torneos Marta marzo, abril y mayo.pdf")
+            # Al validar se guarda el tramo con el contenido.
+            self.api(self.u_pablo).post("/api/torneos-correos/validar/", {"ids": [c.id]}, format="json")
+            c.refresh_from_db()
+            self.assertEqual((c.estado, c.contenido["desde"], c.contenido["hasta"]),
+                             ("VALIDADO", "2030-03-02", "2030-05-31"))
+        # Validado, ya no cambia aunque pasen los días.
+        with self.hoy(date(2030, 4, 1)):
+            self.assertEqual(mensual.mensaje(c)[0], "Torneos de marzo, abril y mayo · Marta · G Tenis")
+
+    def test_el_pdf_de_la_pagina_lleva_el_tramo_y_las_normas(self):
+        from torneos import pdf
+
+        lejos = Torneo.objects.create(nombre="Lejos", fecha_inicio=date.today() + timedelta(days=120),
+                                      fecha_fin=date.today() + timedelta(days=122))
+        Participante.objects.create(torneo=self.t, jugador=self.ana, nombre="Ana Pérez")
+        Participante.objects.create(torneo=lejos, jugador=self.ana, nombre="Ana Pérez")
+        r = self.api(self.u_blas).get(f"/api/torneos/jugador/{self.ana.id}/pdf/")
+        self.assertEqual(r.status_code, 200)
+        args, kwargs = pdf.generar.call_args
+        self.assertEqual([f["nombre"] for f in args[1]], ["ITF J30 Silla"])
+        self.assertIn("Mínimo 3 jugadores", kwargs["normas"])
+        self.assertTrue(kwargs["subtitulo"].startswith("Torneos de "))
+        r = self.api(self.u_blas).get(f"/api/torneos/jugador/{self.ana.id}/pdf/?idioma=EN")
+        self.assertIn("At least 3 players", pdf.generar.call_args.kwargs["normas"])
+        # La página sigue enseñando toda la temporada.
+        r = self.api(self.u_blas).get(f"/api/torneos/jugador/{self.ana.id}/")
+        self.assertEqual([t["nombre"] for t in r.data["torneos"]], ["ITF J30 Silla", "Lejos"])

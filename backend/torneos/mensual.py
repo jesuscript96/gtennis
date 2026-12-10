@@ -1,7 +1,8 @@
 """El correo del día 1 a las familias con sus torneos (25/11/2026).
 
 Cada mes, el día 1, se prepara un correo por jugador que tenga torneos ese mes
-o el siguiente: los torneos (confirmados y por confirmar, cada uno marcado),
+o el siguiente (si sale con el mes ya empezado, lo que queda de él y los dos
+siguientes): los torneos (confirmados y por confirmar, cada uno marcado),
 con la fecha de cierre de inscripción destacada si aún no ha pasado, y al
 final las normas de torneos de G Tenis. Sale cuando lo valida su head coach o
 dirección; hasta entonces se enseña con los datos del momento, y al validarlo
@@ -45,15 +46,31 @@ def mes_siguiente(d):
     return (d.replace(day=28) + timedelta(days=4)).replace(day=1)
 
 
-def fin_del_tramo(mes):
-    """Último día del mes siguiente a `mes`: el correo cubre los dos."""
-    return mes_siguiente(mes_siguiente(mes)) - timedelta(days=1)
+def fin_del_tramo(mes, hoy=None):
+    """Hasta dónde llega el correo de `mes`. El día 1, ese mes y el siguiente;
+    con el mes ya empezado (desde el día 2), lo que queda de él y los dos
+    siguientes (Sergio, 10/12/2026: que la familia vea siempre dos meses por
+    delante). Se cuenta desde el día en que se prepara o se valida."""
+    desde = _desde(mes, hoy)
+    fin = primero_de_mes(desde)
+    for _ in range(2 if desde.day == 1 else 3):
+        fin = mes_siguiente(fin)
+    return fin - timedelta(days=1)
 
 
-def _desde(mes):
+def _desde(mes, hoy=None):
     """El día 1 es el propio mes; si se prepara o valida más tarde, desde hoy:
     a la familia no se le cuentan torneos que ya han terminado."""
-    return max(mes, timezone.localdate())
+    return max(mes, hoy or timezone.localdate())
+
+
+def meses_del_tramo(desde, hasta):
+    """El primer día de cada mes que toca el tramo."""
+    out, m = [], primero_de_mes(desde)
+    while m <= hasta:
+        out.append(m)
+        m = mes_siguiente(m)
+    return out
 
 
 def _torneos(jugador, mes):
@@ -149,18 +166,19 @@ def contenido(correo):
     idioma = idioma_de(correo.jugador)
     return {
         "idioma": idioma, "jugador": ficha(correo.jugador), "mes": correo.mes.isoformat(),
+        "desde": _desde(correo.mes).isoformat(), "hasta": fin_del_tramo(correo.mes).isoformat(),
         "torneos": _torneos(correo.jugador, correo.mes), "normas": normas(idioma),
     }
 
 
 ASUNTO = {
-    "ES": "Torneos de {m1} y {m2} · {nombre} · G Tenis",
-    "EN": "{nombre}'s tournaments in {m1} and {m2} · G Tenis",
+    "ES": "Torneos de {meses} · {nombre} · G Tenis",
+    "EN": "{nombre}'s tournaments in {meses} · G Tenis",
 }
 TEXTOS = {
     "ES": {
         "hola": "Hola:",
-        "intro": "Estos son los torneos de {m1} y {m2} a los que está apuntado {nombre}.",
+        "intro": "Estos son los torneos de {meses} a los que está apuntado {nombre}.",
         "intro_pend": "Los marcados «Por confirmar» aún los está revisando el club; os avisaremos si cambia algo.",
         "inscripcion": "Fijaos en la fecha de inscripción de cada torneo: las que siguen abiertas van destacadas.",
         "adjunto": "Os adjuntamos también el calendario en PDF.",
@@ -170,7 +188,7 @@ TEXTOS = {
     },
     "EN": {
         "hola": "Hello,",
-        "intro": "These are the tournaments in {m1} and {m2} that {nombre} is entered in.",
+        "intro": "These are the tournaments in {meses} that {nombre} is entered in.",
         "intro_pend": "Those marked “To be confirmed” are still being reviewed by the club; we will let you know if anything changes.",
         "inscripcion": "Please check the entry deadlines: the ones still open are highlighted.",
         "adjunto": "The calendar is also attached as a PDF.",
@@ -181,22 +199,25 @@ TEXTOS = {
 }
 
 
-def _meses(mes, idioma):
-    m = pdf.MESES[idioma]
-    return m[mes.month - 1], m[mes_siguiente(mes).month - 1]
+def _meses(c, idioma):
+    """«diciembre, enero y febrero»: los meses que cubre el correo. Los
+    validados antes del 10/12/2026 no guardaban el tramo: eran dos meses."""
+    mes = _fecha(c["mes"])
+    desde = _fecha(c["desde"]) if c.get("desde") else mes
+    hasta = _fecha(c["hasta"]) if c.get("hasta") else mes_siguiente(mes_siguiente(mes)) - timedelta(days=1)
+    return pdf.lista_meses(meses_del_tramo(desde, hasta), idioma)
 
 
 def mensaje(correo):
     """(asunto, texto, html) del correo, sin enviarlo. El PDF va aparte (`pdf_de`)."""
     c = contenido(correo)
     idioma = c.get("idioma") or "ES"
-    mes = _fecha(c["mes"])
-    m1, m2 = _meses(mes, idioma)
+    meses = _meses(c, idioma)
     nombre = c["jugador"]["nombre"]
     tx = TEXTOS[idioma]
     t = pdf.textos(idioma)
     r = resumen(c["torneos"])
-    asunto = ASUNTO[idioma].format(m1=m1, m2=m2, nombre=nombre)
+    asunto = ASUNTO[idioma].format(meses=meses, nombre=nombre)
     hoy = date.today()
     filas = []
     for f in c["torneos"]:
@@ -214,7 +235,7 @@ def mensaje(correo):
         })
     datos = {
         "tx": tx, "t": t, "asunto": asunto, "torneos": filas,
-        "intro": tx["intro"].format(m1=m1, m2=m2, nombre=nombre),
+        "intro": tx["intro"].format(meses=meses, nombre=nombre),
         "hay_pendientes": r["por_confirmar"] > 0, "hay_abiertas": r["inscripciones_abiertas"] > 0,
         "normas": pdf.normas_en_parrafos(c.get("normas") or ""), "firma": tx["firma"].split("\n"),
     }
@@ -254,17 +275,31 @@ def _texto_plano(d, tx, t):
 
 
 def pdf_de(correo):
-    """El calendario de esos dos meses en PDF, para adjuntar."""
+    """El calendario de esos meses en PDF, para adjuntar."""
     c = contenido(correo)
     idioma = c.get("idioma") or "ES"
-    mes = _fecha(c["mes"])
-    m1, m2 = _meses(mes, idioma)
+    return calendario_pdf(c["jugador"], c["torneos"], _meses(c, idioma), idioma,
+                          c.get("normas") or "", pdf.foto_de(correo.jugador))
+
+
+def calendario_pdf(jugador_ficha, torneos, meses, idioma, normas_, foto):
+    """(nombre del fichero, PDF): el del correo y el que se descarga desde la
+    página del jugador son el mismo."""
     t = pdf.textos(idioma)
-    jugador = c["jugador"]
-    contenido_pdf = pdf.generar(jugador, c["torneos"], idioma=idioma,
-                                subtitulo=t["meses_correo"].format(m1=m1, m2=m2),
-                                normas=c.get("normas") or "", foto=pdf.foto_de(correo.jugador))
-    return pdf.nombre_fichero(jugador["nombre"], f"{m1} {m2}" if idioma == "EN" else f"{m1} y {m2}"), contenido_pdf
+    contenido_pdf = pdf.generar(jugador_ficha, torneos, idioma=idioma,
+                                subtitulo=t["meses_correo"].format(meses=meses), normas=normas_, foto=foto)
+    return pdf.nombre_fichero(jugador_ficha["nombre"], meses), contenido_pdf
+
+
+def pdf_del_jugador(jugador, idioma="ES", hoy=None):
+    """El PDF que se descarga desde su página: lo mismo que llevaría hoy su
+    correo (el mismo tramo y las normas), aunque no tenga correo preparado."""
+    hoy = hoy or timezone.localdate()
+    mes = primero_de_mes(hoy)
+    hasta = fin_del_tramo(mes, hoy)
+    meses = pdf.lista_meses(meses_del_tramo(hoy, hasta), idioma)
+    return calendario_pdf(ficha(jugador), torneos_de(jugador, desde=hoy, hasta=hasta), meses, idioma,
+                          normas(idioma), pdf.foto_de(jugador))
 
 
 def resumen_de(correo):
@@ -293,7 +328,8 @@ def generar(mes=None, usuario=None):
     if nuevos:
         m1 = pdf.MESES["ES"][mes.month - 1]
         titulo = f"Correos de torneos de {m1}: {len(nuevos)} por validar"
-        texto = ("Cada familia recibe sus torneos de este mes y del siguiente con las normas de torneos. "
+        texto = ("Cada familia recibe sus torneos de este mes y del siguiente (si se valida con el mes ya "
+                 "empezado, de lo que queda y los dos siguientes) con las normas de torneos. "
                  "Salen en cuanto los valida su head coach o dirección: en Torneos › Correos a familias.")
         Aviso.objects.create(para_direccion=True, tipo=Aviso.Tipo.GENERAL, titulo=titulo, mensaje=texto)
         from academy.models import Coach
@@ -351,7 +387,7 @@ def validar(correo, usuario, destinatarios=None):
         raise CorreoError(f"{correo.jugador.nombre} no tiene correo de la familia: añádelo antes de validar.")
     c = contenido(correo)
     if not c["torneos"]:
-        raise CorreoError(f"{correo.jugador.nombre} ya no tiene torneos estos dos meses: márcalo como «No se envía».")
+        raise CorreoError(f"{correo.jugador.nombre} ya no tiene torneos en estas fechas: márcalo como «No se envía».")
     correo.contenido = c
     correo.idioma = c["idioma"]
     correo.destinatarios = destinatarios

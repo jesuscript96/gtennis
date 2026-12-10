@@ -1,7 +1,8 @@
 "use client";
 
 // Correos del día 1 a las familias (25/11/2026). Cada mes, el día 1, se
-// prepara uno por jugador con torneos ese mes o el siguiente. Sale en cuanto
+// prepara uno por jugador con torneos ese mes o el siguiente (si sale con el mes
+// ya empezado, lo que queda de él y los dos siguientes; 10/12/2026). Sale en cuanto
 // lo valida su head coach o dirección; hasta entonces se ve con los datos del
 // momento. Las normas de torneos, al final de cada correo, las escribe dirección.
 
@@ -203,8 +204,8 @@ export default function CorreosTorneosPage() {
     <div>
       <div className="page-head"><h1>Correos a las familias</h1></div>
       <p className="help">
-        El <b>día 1 de cada mes</b> se prepara un correo para la familia de cada jugador con torneos ese mes o el siguiente:
-        sus torneos (los confirmados y los que faltan por confirmar, marcados), la fecha de inscripción de cada uno
+        El <b>día 1 de cada mes</b> se prepara un correo para la familia de cada jugador con torneos ese mes o el siguiente
+        (si se valida con el mes ya empezado, lleva lo que queda de él y los dos siguientes): sus torneos (los confirmados y los que faltan por confirmar, marcados), la fecha de inscripción de cada uno
         —destacada si aún no ha pasado— y las normas de torneos, con el calendario en PDF adjunto. Sale en cuanto lo valida
         su head coach o dirección. Hasta entonces se ve con los datos del momento; al validarlo, sale tal cual.
       </p>

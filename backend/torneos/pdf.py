@@ -41,7 +41,7 @@ TEXTOS = {
         "acompana": "Acompaña", "vacio": "No tiene torneos por delante en estas fechas.",
         "normas": "Normas de torneos de G Tenis", "generado": "Generado el",
         "leyenda": "«Por confirmar»: el club aún está revisando esa inscripción.",
-        "desde": "Torneos desde el {fecha}", "meses_correo": "Torneos de {m1} y {m2}",
+        "desde": "Torneos desde el {fecha}", "meses_correo": "Torneos de {meses}",
     },
     "EN": {
         "lang": "en", "titulo": "Tournament calendar", "club": "G Tenis Academy",
@@ -55,13 +55,20 @@ TEXTOS = {
         "acompana": "Coach travelling", "vacio": "No upcoming tournaments for these dates.",
         "normas": "G Tenis tournament rules", "generado": "Generated on",
         "leyenda": "“To be confirmed”: the club is still reviewing that entry.",
-        "desde": "Tournaments from {fecha}", "meses_correo": "Tournaments in {m1} and {m2}",
+        "desde": "Tournaments from {fecha}", "meses_correo": "Tournaments in {meses}",
     },
 }
 
 
 def textos(idioma):
     return TEXTOS.get(idioma, TEXTOS["ES"])
+
+
+def lista_meses(meses, idioma="ES"):
+    """[date(2026,12,1), date(2027,1,1), date(2027,2,1)] → «diciembre, enero y febrero»."""
+    nombres = [MESES.get(idioma, MESES["ES"])[m.month - 1] for m in meses]
+    y = " and " if idioma == "EN" else " y "
+    return y.join([", ".join(nombres[:-1]), nombres[-1]]) if len(nombres) > 1 else "".join(nombres)
 
 
 def fecha_larga(d, idioma="ES"):
