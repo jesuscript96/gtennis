@@ -7,6 +7,44 @@ export const MES3 = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "se
 const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const hoyISO = () => isoLocal(new Date());
 
+// «diciembre, enero y febrero».
+export function listaMeses(nombres) {
+  return nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : nombres.join("");
+}
+// El tramo del correo a las familias (10/12/2026), como en el backend
+// (torneos/mensual.py, fin_del_tramo): el día 1, ese mes y el siguiente; con el
+// mes empezado, lo que queda de él y los dos siguientes.
+export function tramoCorreo(hoy = hoyISO()) {
+  const [y, m, d] = hoy.split("-").map(Number);
+  const n = d === 1 ? 2 : 3;
+  const meses = Array.from({ length: n }, (_, i) => MESES[(m - 1 + i) % 12]);
+  return { desde: hoy, hasta: isoLocal(new Date(y, m - 1 + n, 0)), meses: listaMeses(meses) };
+}
+// Las fechas que cubre un periodo de calendario en PDF ({tipo, desde, hasta}):
+// «correo», «temporada» (desde hoy, sin final) o «fechas».
+export function rangoPeriodo(periodo) {
+  const hoy = hoyISO();
+  if (periodo.tipo === "temporada") return { desde: hoy, hasta: null };
+  if (periodo.tipo === "fechas") return { desde: periodo.desde || hoy, hasta: periodo.hasta || null };
+  const t = tramoCorreo(hoy);
+  return { desde: t.desde, hasta: t.hasta };
+}
+// Si un torneo sale en el PDF de ese periodo (la previa cuenta; los cancelados no).
+export function enPeriodo(t, rango) {
+  if (t.cancelado || t.fecha_fin < rango.desde) return false;
+  const empieza = [t.qualy_inicio, t.fecha_inicio].filter(Boolean).sort()[0];
+  return !rango.hasta || empieza <= rango.hasta;
+}
+// Los parámetros del periodo para la API.
+export function paramsPeriodo(periodo) {
+  const q = new URLSearchParams({ periodo: periodo.tipo || "correo" });
+  if (periodo.tipo === "fechas") {
+    if (periodo.desde) q.set("desde", periodo.desde);
+    if (periodo.hasta) q.set("hasta", periodo.hasta);
+  }
+  return q;
+}
+
 export function fmtCorta(iso) {
   if (!iso) return "";
   const [, m, d] = iso.split("-");

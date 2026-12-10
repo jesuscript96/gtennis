@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { descargarPdfTorneosJugador, getTorneosDeJugador } from "../../../../../lib/api";
+import PeriodoPdf, { PERIODO_INICIAL } from "../../../../../components/PeriodoPdf";
 import {
   CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, MES3, MESES, diasHasta, fmtCorta, fmtRango,
 } from "../../../../../lib/torneos";
@@ -56,6 +57,8 @@ export default function TorneosDeJugadorPage() {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
   const [bajando, setBajando] = useState("");
+  // Qué fechas lleva el PDF (10/12/2026): como el correo, la temporada o entre dos fechas.
+  const [periodo, setPeriodo] = useState(PERIODO_INICIAL);
 
   useEffect(() => { getTorneosDeJugador(id).then(setD).catch((e) => setError(e.message)); }, [id]);
 
@@ -75,7 +78,7 @@ export default function TorneosDeJugadorPage() {
   async function pdf(idioma) {
     setBajando(idioma); setError("");
     try {
-      const f = await descargarPdfTorneosJugador(id, idioma);
+      const f = await descargarPdfTorneosJugador(id, idioma, periodo);
       const url = URL.createObjectURL(f.blob);
       Object.assign(document.createElement("a"), { href: url, download: f.nombre }).click();
       URL.revokeObjectURL(url);
@@ -98,14 +101,17 @@ export default function TorneosDeJugadorPage() {
             {j.de_baja && <span className="pill no">de baja</span>}
           </p>
         </div>
-        <div className="tj-botones">
-          <button className="btn" onClick={() => pdf("ES")} disabled={!!bajando}
-            title="Lo mismo que su correo a la familia: este mes y el siguiente (con el mes empezado, lo que queda y los dos siguientes) y las normas de torneos">
-            {bajando === "ES" ? "Generando…" : "Descargar PDF"}
-          </button>
-          <button className="btn ghost" onClick={() => pdf("EN")} disabled={!!bajando} title="El mismo PDF, en inglés">
-            {bajando === "EN" ? "Generando…" : "PDF en inglés"}
-          </button>
+        <div className="tj-pdf">
+          <PeriodoPdf valor={periodo} onChange={setPeriodo} />
+          <div className="tj-botones">
+            <button className="btn" onClick={() => pdf("ES")} disabled={!!bajando}
+              title="Sus torneos de esas fechas, con las normas de torneos al final">
+              {bajando === "ES" ? "Generando…" : "Descargar PDF"}
+            </button>
+            <button className="btn ghost" onClick={() => pdf("EN")} disabled={!!bajando} title="El mismo PDF, en inglés">
+              {bajando === "EN" ? "Generando…" : "PDF en inglés"}
+            </button>
+          </div>
         </div>
       </div>
       {error && <p className="err">{error}</p>}

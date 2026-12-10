@@ -5,7 +5,6 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.http import content_disposition_header
 from rest_framework import viewsets
@@ -18,11 +17,22 @@ from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenad
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
 
 from . import categorias as cats
-from . import circuito, grupos, historial, mensual, por_jugador
+from . import calendarios, circuito, grupos, historial, mensual, por_jugador
 from .models import CambioTorneo, CorreoTorneos, NormasTorneos, Participante, Torneo
 from .serializers import (
     ParticipanteSerializer, TorneoListaSerializer, TorneoSerializer, de_baja, entrenador_de, nombre_de,
 )
+
+
+def _periodo_de(params):
+    """El periodo de un calendario en PDF tal como lo pide la pantalla."""
+    def fecha(clave):
+        try:
+            return parse_date(params.get(clave) or "")
+        except ValueError:
+            raise ValidationError({"detail": f"«{params.get(clave)}» no es una fecha."})
+
+    return {"tipo": params.get("periodo") or calendarios.CORREO, "desde": fecha("desde"), "hasta": fecha("hasta")}
 
 
 class SoloDireccionOCoach(BasePermission):
@@ -441,15 +451,44 @@ class TorneoViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path=r"jugador/(?P<jugador_id>\d+)/pdf")
     def pdf_jugador(self, request, jugador_id=None):
         """Lo mismo en un PDF para dárselo a la familia (sin las notas internas
-        ni los torneos cancelados): el tramo del correo a las familias (este mes
-        y el siguiente; con el mes empezado, lo que queda y los dos siguientes)
-        y las normas de torneos. `?idioma=EN` lo saca en inglés."""
+        ni los torneos cancelados), con las normas de torneos. `?periodo=`:
+        «correo» (por defecto: el tramo del correo a las familias), «temporada»
+        (desde hoy, sin final) o «fechas» (`?desde=&hasta=`). `?idioma=EN` lo
+        saca en inglés (10/12/2026)."""
         j = get_object_or_404(Jugador, pk=jugador_id)
-        desde = parse_date(request.query_params.get("desde") or "") or timezone.localdate()
-        idioma = "EN" if request.query_params.get("idioma") == "EN" else "ES"
-        nombre, contenido = mensual.pdf_del_jugador(j, idioma, hoy=desde)
+        p = request.query_params
+        idioma = "EN" if p.get("idioma") == "EN" else "ES"
+        try:
+            nombre, contenido = calendarios.pdf_de(j, idioma, **_periodo_de(p))
+        except calendarios.PeriodoError as e:
+            raise ValidationError({"detail": str(e)})
         respuesta = HttpResponse(contenido, content_type="application/pdf")
         respuesta["Content-Disposition"] = content_disposition_header(True, nombre)
+        return respuesta
+
+    @action(detail=False, methods=["get"], url_path="calendarios")
+    def calendarios_zip(self, request):
+        """Los PDF de varios jugadores de una vez, en un ZIP (10/12/2026):
+        `?jugadores=1,2,3`, el periodo como en `jugador/<id>/pdf/`, `?idioma=`
+        ES, EN o nada (el de cada familia) y `?grupo=` para el nombre del ZIP.
+        Los que no tienen torneos en esas fechas se quedan fuera."""
+        p = request.query_params
+        ids = [int(x) for x in (p.get("jugadores") or "").split(",") if x.strip().isdigit()]
+        if not ids:
+            raise ValidationError({"detail": "Elige al menos un jugador."})
+        jugadores = Jugador.objects.filter(pk__in=ids).select_related("escuela").order_by("nombre")
+        idioma = p.get("idioma") if p.get("idioma") in ("ES", "EN") else None
+        periodo = _periodo_de(p)
+        try:
+            contenido, hechos, sin = calendarios.zip_de(jugadores, idioma, **periodo)
+            d, h = calendarios.periodo(**periodo)
+        except calendarios.PeriodoError as e:
+            raise ValidationError({"detail": str(e)})
+        if not hechos:
+            raise ValidationError({"detail": "Ninguno tiene torneos en esas fechas."})
+        respuesta = HttpResponse(contenido, content_type="application/zip")
+        respuesta["Content-Disposition"] = content_disposition_header(
+            True, calendarios.nombre_zip(p.get("grupo"), periodo["tipo"], d, h))
         return respuesta
 
     @action(detail=False, methods=["get"])
@@ -458,6 +497,7 @@ class TorneoViewSet(viewsets.ModelViewSet):
         dados de baja van marcados (`de_baja`): la pantalla los esconde si no
         se piden (10/11/2026)."""
         por = {}
+        mapa = grupos.Mapa()
         qs = Participante.objects.select_related("torneo", "jugador__escuela").order_by("torneo__fecha_inicio")
         for p in qs:
             clave = p.jugador_id or f"n:{p.nombre}"
@@ -467,10 +507,14 @@ class TorneoViewSet(viewsets.ModelViewSet):
                 # Alto rendimiento o Competición de tardes (10/12/2026); los
                 # nombres sin ficha, aparte.
                 "seccion": grupos.seccion_de(p.jugador) if p.jugador else "sin_ficha",
+                # Su grupo de color (o Competición de tardes), para filtrar y
+                # sacar los calendarios de un grupo de una vez (10/12/2026).
+                **calendarios.grupo_de(p.jugador, mapa),
             })
             d["torneos"].append({
                 "id": p.torneo_id, "nombre": p.torneo.nombre, "circuito": p.torneo.circuito,
                 "fecha_inicio": p.torneo.fecha_inicio, "fecha_fin": p.torneo.fecha_fin,
+                "qualy_inicio": p.torneo.qualy_inicio, "cancelado": p.torneo.estado == Torneo.Estado.CANCELADO,
                 "cierre_inscripcion": p.torneo.cierre_inscripcion, "certeza": p.certeza,
             })
         filas = sorted(por.values(), key=lambda d: (-len(d["torneos"]), d["nombre"]))

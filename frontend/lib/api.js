@@ -1,3 +1,5 @@
+import { paramsPeriodo } from "./torneos";
+
 const rawBase = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 const BASE = rawBase.endsWith("/api") ? rawBase : `${rawBase}/api`;
 
@@ -371,8 +373,20 @@ export const validarParticipantes = (ids) =>
   req("/torneos-participantes/validar/", { method: "POST", body: JSON.stringify({ ids }) });
 // La página de un jugador: sus torneos por delante, y el mismo contenido en PDF.
 export const getTorneosDeJugador = (id) => req(`/torneos/jugador/${id}/`);
-export const descargarPdfTorneosJugador = (id, idioma = "ES") =>
-  fichero(`/torneos/jugador/${id}/pdf/?idioma=${idioma}`, `torneos-${id}.pdf`);
+export const descargarPdfTorneosJugador = (id, idioma = "ES", periodo = {}) => {
+  const q = paramsPeriodo(periodo);
+  q.set("idioma", idioma);
+  return fichero(`/torneos/jugador/${id}/pdf/?${q}`, `torneos-${id}.pdf`);
+};
+// Los calendarios de varios jugadores de una vez, en un ZIP (10/12/2026).
+// idioma vacío = el de cada familia.
+export const descargarCalendariosTorneos = ({ ids, periodo = {}, idioma = "", grupo = "" }) => {
+  const q = paramsPeriodo(periodo);
+  q.set("jugadores", ids.join(","));
+  if (idioma) q.set("idioma", idioma);
+  if (grupo) q.set("grupo", grupo);
+  return fichero(`/torneos/calendarios/?${q}`, "calendarios.zip");
+};
 // Correos del día 1 a las familias.
 export const getCorreosTorneos = (mes) => req(`/torneos-correos/${mes ? `?mes=${mes}` : ""}`);
 export const getCorreoTorneos = (id) => req(`/torneos-correos/${id}/`);
@@ -498,7 +512,11 @@ export const guardarInformeEnDrive = (id) => req(`/informes/${id}/guardar-drive/
 async function fichero(path, porDefecto) {
   const res = await fetch(`${BASE}${path}`, { headers: { Authorization: `Token ${getToken()}` }, cache: "no-store" });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`No se ha podido descargar (${res.status}).`);
+  if (!res.ok) {
+    let msg = `No se ha podido descargar (${res.status}).`;
+    try { const j = await res.json(); msg = j.detail || msg; } catch { /* sin cuerpo */ }
+    throw new Error(Array.isArray(msg) ? msg.join(" ") : msg);
+  }
   const disp = res.headers.get("Content-Disposition") || "";
   const m = disp.match(/filename\*=utf-8''([^;]+)/i) || disp.match(/filename="?([^";]+)"?/i);
   return { blob: await res.blob(), nombre: m ? decodeURIComponent(m[1]) : porDefecto };

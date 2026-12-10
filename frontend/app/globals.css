@@ -2382,3 +2382,17 @@ tr.fila-seccion td b { color: var(--text); }
 .eval-seccion { margin-top: 18px; }
 .eval-seccion-titulo { font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text); margin: 0 0 8px; }
 .eval-seccion-titulo span { color: var(--muted); font-weight: 500; }
+/* Periodo de los calendarios en PDF (10/12/2026). */
+.periodo-pdf { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.periodo-pdf label { display: flex; flex-direction: column; gap: 4px; }
+.periodo-pdf label span { color: var(--muted); font-size: 12px; }
+.periodo-pdf select, .periodo-pdf input { width: auto; }
+.tj-pdf { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.calendarios-grupo { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; padding: 14px 16px; margin-bottom: 16px; }
+.calendarios-grupo h3 { width: 100%; margin: 0; font-size: 15px; }
+.calendarios-grupo label { display: flex; flex-direction: column; gap: 4px; }
+.calendarios-grupo label span { color: var(--muted); font-size: 12px; }
+.calendarios-grupo select { width: auto; }
+.calendarios-grupo .estado { width: 100%; margin: 0; font-size: 13px; }
+@media (max-width: 760px) { .tj-pdf { align-items: stretch; } }
+.toolbar select.filtro-grupo { width: auto; }

@@ -42,6 +42,8 @@ TEXTOS = {
         "normas": "Normas de torneos de G Tenis", "generado": "Generado el",
         "leyenda": "«Por confirmar»: el club aún está revisando esa inscripción.",
         "desde": "Torneos desde el {fecha}", "meses_correo": "Torneos de {meses}",
+        "desde_corto": "desde el {fecha}", "entre": "Torneos del {desde} al {hasta}",
+        "entre_corto": "del {desde} al {hasta}",
     },
     "EN": {
         "lang": "en", "titulo": "Tournament calendar", "club": "G Tenis Academy",
@@ -56,6 +58,8 @@ TEXTOS = {
         "normas": "G Tenis tournament rules", "generado": "Generated on",
         "leyenda": "“To be confirmed”: the club is still reviewing that entry.",
         "desde": "Tournaments from {fecha}", "meses_correo": "Tournaments in {meses}",
+        "desde_corto": "from {fecha}", "entre": "Tournaments from {desde} to {hasta}",
+        "entre_corto": "{desde} to {hasta}",
     },
 }
 

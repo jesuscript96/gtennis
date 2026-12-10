@@ -2,8 +2,13 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getTorneosPorJugador } from "../../../../lib/api";
-import { CERTEZA_CLASS, CERTEZA_LABEL, fmtCorta, fmtRango, hoyISO } from "../../../../lib/torneos";
+import { descargarCalendariosTorneos, getTorneosPorJugador } from "../../../../lib/api";
+import {
+  CERTEZA_CLASS, CERTEZA_LABEL, enPeriodo, fmtCorta, fmtRango, hoyISO, rangoPeriodo,
+} from "../../../../lib/torneos";
+import PeriodoPdf, { PERIODO_INICIAL } from "../../../../components/PeriodoPdf";
+
+const MAX_ZIP = 80; // como en el backend (torneos/calendarios.py)
 
 const SECCIONES = [
   { clave: "ar", nombre: "Alto rendimiento" },
@@ -20,11 +25,43 @@ export default function TorneosPorJugadorPage() {
   // Los dados de baja, escondidos salvo que se pidan (10/11/2026).
   const [verBajas, setVerBajas] = useState(false);
   const [abierto, setAbierto] = useState(null);
+  // Por grupo de color (o Competición de tardes), y sus calendarios de una vez (10/12/2026).
+  const [grupo, setGrupo] = useState("");
+  const [periodo, setPeriodo] = useState(PERIODO_INICIAL);
+  const [idioma, setIdioma] = useState("");
+  const [bajando, setBajando] = useState(false);
+  const [estado, setEstado] = useState("");
 
   useEffect(() => { getTorneosPorJugador().then(setFilas).catch((e) => setError(e.message)); }, []);
 
   const vis = useMemo(() => (filas || []).filter((f) =>
-    (!soloAcademia || f.en_academia) && (verBajas || !f.de_baja) && f.nombre.toLowerCase().includes(q.toLowerCase())), [filas, q, soloAcademia, verBajas]);
+    (!soloAcademia || f.en_academia) && (verBajas || !f.de_baja) && (!grupo || f.grupo === grupo)
+    && f.nombre.toLowerCase().includes(q.toLowerCase())), [filas, q, soloAcademia, verBajas, grupo]);
+
+  const grupos = useMemo(() => {
+    const por = new Map();
+    for (const f of filas || []) {
+      if (f.en_academia && !por.has(f.grupo)) por.set(f.grupo, { clave: f.grupo, nombre: f.grupo_nombre, orden: f.grupo_orden });
+    }
+    return [...por.values()].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre));
+  }, [filas]);
+
+  // Los que salen en el ZIP: los de la lista con ficha y algún torneo en esas fechas.
+  const rango = rangoPeriodo(periodo);
+  const conPdf = vis.filter((f) => f.jugador && f.torneos.some((t) => enPeriodo(t, rango)));
+  const nombreGrupo = grupos.find((g) => g.clave === grupo)?.nombre || "";
+
+  async function descargarZip() {
+    setBajando(true); setEstado("");
+    try {
+      const f = await descargarCalendariosTorneos({ ids: conPdf.map((x) => x.jugador), periodo, idioma, grupo: nombreGrupo });
+      const url = URL.createObjectURL(f.blob);
+      Object.assign(document.createElement("a"), { href: url, download: f.nombre }).click();
+      URL.revokeObjectURL(url);
+      setEstado(`Descargado: ${f.nombre}`);
+    } catch (e) { setEstado(e.message); }
+    finally { setBajando(false); }
+  }
 
   // Alto rendimiento y después Competición de tardes (10/12/2026, Sergio: «ese
   // concepto que sea para todo»); los nombres sin ficha, al final.
@@ -43,6 +80,10 @@ export default function TorneosPorJugadorPage() {
       </p>
       <div className="toolbar">
         <input className="search" placeholder="Buscar jugador…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="filtro-grupo" value={grupo} onChange={(e) => setGrupo(e.target.value)} aria-label="Grupo">
+          <option value="">Todos los grupos</option>
+          {grupos.map((g) => <option key={g.clave} value={g.clave}>{g.nombre}</option>)}
+        </select>
         <label className="check filtro-check">
           <input type="checkbox" checked={soloAcademia} onChange={(e) => setSoloAcademia(e.target.checked)} />
           Solo jugadores con ficha en la academia
@@ -52,6 +93,26 @@ export default function TorneosPorJugadorPage() {
           Ver también los dados de baja
         </label>
         <span className="muted">{vis.length} jugadores</span>
+      </div>
+      <div className="card calendarios-grupo">
+        <h3>Calendarios en PDF de {nombreGrupo || "los de la lista"}</h3>
+        <PeriodoPdf valor={periodo} onChange={setPeriodo} />
+        <label>
+          <span>Idioma</span>
+          <select value={idioma} onChange={(e) => setIdioma(e.target.value)}>
+            <option value="">El de cada familia</option>
+            <option value="ES">Todos en español</option>
+            <option value="EN">Todos en inglés</option>
+          </select>
+        </label>
+        <button className="btn" onClick={descargarZip} disabled={bajando || !conPdf.length || conPdf.length > MAX_ZIP}>
+          {bajando ? `Generando ${conPdf.length} PDF…` : `Descargar ${conPdf.length} PDF (ZIP)`}
+        </button>
+        <p className="muted estado">
+          {estado || (conPdf.length > MAX_ZIP
+            ? `Como mucho ${MAX_ZIP} a la vez: elige un grupo.`
+            : "Un PDF por jugador con torneos en esas fechas, con las normas de torneos al final. Tarda unos segundos por jugador.")}
+        </p>
       </div>
       <div className="card">
         <table className="data tabla-por-jugador">

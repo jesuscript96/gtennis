@@ -559,3 +559,111 @@ class TramoDelCorreoTests(Base):
         # La página sigue enseñando toda la temporada.
         r = self.api(self.u_blas).get(f"/api/torneos/jugador/{self.ana.id}/")
         self.assertEqual([t["nombre"] for t in r.data["torneos"]], ["ITF J30 Silla", "Lejos"])
+
+
+class CalendariosCuandoQuieranTests(Base):
+    """10/12/2026 (Sergio): el PDF cuando se quiera, eligiendo las fechas, y
+    los de un grupo de una vez en un ZIP."""
+
+    def setUp(self):
+        super().setUp()
+        self.lejos = Torneo.objects.create(nombre="Lejos", fecha_inicio=date.today() + timedelta(days=120),
+                                           fecha_fin=date.today() + timedelta(days=122))
+        Participante.objects.create(torneo=self.t, jugador=self.ana, nombre="Ana Pérez")
+        Participante.objects.create(torneo=self.lejos, jugador=self.ana, nombre="Ana Pérez")
+        NormasTorneos.objects.create(texto="- Mínimo 3 jugadores")
+        for p in (mock.patch("torneos.pdf.foto_de", return_value=""),
+                  mock.patch("torneos.pdf.generar", return_value=PDF_FALSO)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_periodos(self):
+        from torneos import calendarios as cal
+
+        hoy = date(2026, 12, 10)
+        self.assertEqual(cal.periodo("correo", hoy=hoy), (hoy, date(2027, 2, 28)))
+        self.assertEqual(cal.periodo("temporada", hoy=hoy), (hoy, None))
+        self.assertEqual(cal.periodo("fechas", date(2027, 1, 1), date(2027, 3, 31), hoy=hoy),
+                         (date(2027, 1, 1), date(2027, 3, 31)))
+        with self.assertRaises(cal.PeriodoError):
+            cal.periodo("fechas", date(2027, 3, 1), date(2027, 1, 1))
+        with self.assertRaises(cal.PeriodoError):
+            cal.periodo("siempre")
+        self.assertEqual(cal.titulo("fechas", date(2026, 12, 10), date(2027, 2, 28)),
+                         ("Torneos del 10 dic al 28 feb", "del 10 dic al 28 feb"))
+        self.assertTrue(cal.titulo("temporada", date(2026, 12, 10), None, "EN")[0].startswith("Tournaments from "))
+        self.assertTrue(cal.titulo("temporada", date(2026, 12, 10), None)[0].startswith("Torneos desde el 10"))
+
+    def pide(self, url):
+        from torneos import pdf
+
+        r = self.api(self.u_blas).get(url)
+        return r, (pdf.generar.call_args if pdf.generar.called else None)
+
+    def test_el_pdf_del_jugador_con_el_periodo_elegido(self):
+        url = f"/api/torneos/jugador/{self.ana.id}/pdf/"
+        r, llamada = self.pide(url)
+        self.assertEqual([f["nombre"] for f in llamada.args[1]], ["ITF J30 Silla"])
+        r, llamada = self.pide(url + "?periodo=temporada")
+        self.assertEqual([f["nombre"] for f in llamada.args[1]], ["ITF J30 Silla", "Lejos"])
+        self.assertIn("Mínimo 3 jugadores", llamada.kwargs["normas"])
+        hasta = date.today() + timedelta(days=200)
+        r, llamada = self.pide(url + f"?periodo=fechas&desde={self.lejos.fecha_inicio}&hasta={hasta}")
+        self.assertEqual([f["nombre"] for f in llamada.args[1]], ["Lejos"])
+        self.assertTrue(llamada.kwargs["subtitulo"].startswith("Torneos del "))
+        r = self.api(self.u_blas).get(url + "?periodo=fechas&desde=2027-03-01&hasta=2027-01-01")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("antes", r.data["detail"])
+        r = self.api(self.u_blas).get(url + "?periodo=fechas&desde=2027-02-31")
+        self.assertEqual(r.status_code, 400)
+
+    def test_los_de_un_grupo_en_un_zip(self):
+        import io
+        import zipfile
+
+        from torneos import pdf
+
+        DatosInforme.objects.create(jugador=self.ana, idioma="EN")
+        url = (f"/api/torneos/calendarios/?jugadores={self.ana.id},{self.leo.id}"
+               f"&periodo=temporada&grupo=Grupo turquesa · Pablo")
+        r = self.api(self.u_blas).get(url)  # cualquiera con sesión, como el PDF de uno
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/zip")
+        self.assertIn("Calendarios%20de%20torneos%20Grupo%20turquesa", r["Content-Disposition"])
+        nombres = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+        # Leo no tiene torneos por delante: fuera.
+        self.assertEqual(len(nombres), 1)
+        self.assertTrue(nombres[0].startswith("Torneos Ana Pérez"))
+        # En el idioma de su familia, salvo que se pida otro.
+        self.assertEqual(pdf.generar.call_args.kwargs["idioma"], "EN")
+        self.api(self.u_blas).get(url + "&idioma=ES")
+        self.assertEqual(pdf.generar.call_args.kwargs["idioma"], "ES")
+        r = self.api(self.u_blas).get(f"/api/torneos/calendarios/?jugadores={self.leo.id}")
+        self.assertEqual((r.status_code, r.data["detail"]), (400, "Ninguno tiene torneos en esas fechas."))
+        r = self.api(self.u_blas).get("/api/torneos/calendarios/?jugadores=")
+        self.assertEqual(r.status_code, 400)
+
+    def test_dos_fichas_con_el_mismo_nombre_no_se_pisan(self):
+        import io
+        import zipfile
+
+        otra = Jugador.objects.create(nombre="Ana Pérez", entrenador_responsable=self.mario)
+        Participante.objects.create(torneo=self.otro, jugador=otra, nombre="Ana Pérez")
+        r = self.api(self.u_blas).get(f"/api/torneos/calendarios/?jugadores={self.ana.id},{otra.id}&periodo=temporada")
+        self.assertEqual(len(set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())), 2)
+
+    def test_cada_fila_lleva_su_grupo(self):
+        from academy.models import Escuela
+
+        tardes = Escuela.objects.create(nombre="Competición de tardes", solo_informes=True)
+        lola = Jugador.objects.create(nombre="Lola", escuela=tardes, activo=False)
+        Participante.objects.create(torneo=self.t, jugador=lola, nombre="Lola")
+        Participante.objects.create(torneo=self.t, jugador=self.leo, nombre="Leo")
+        Participante.objects.create(torneo=self.t, nombre="Sin ficha")
+        filas = {f["nombre"]: f for f in self.api(self.u_blas).get("/api/torneos/por_jugador/").data}
+        self.assertEqual(filas["Ana Pérez"]["grupo_nombre"], "Grupo turquesa · Pablo")
+        self.assertEqual(filas["Leo"]["grupo_nombre"], "Grupo naranja · Santi")
+        self.assertEqual(filas["Lola"]["grupo"], "tardes")
+        self.assertEqual(filas["Sin ficha"]["grupo"], "sin-grupo")
+        self.assertIn("qualy_inicio", filas["Ana Pérez"]["torneos"][0])
+

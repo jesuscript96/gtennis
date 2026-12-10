@@ -278,28 +278,17 @@ def pdf_de(correo):
     """El calendario de esos meses en PDF, para adjuntar."""
     c = contenido(correo)
     idioma = c.get("idioma") or "ES"
-    return calendario_pdf(c["jugador"], c["torneos"], _meses(c, idioma), idioma,
-                          c.get("normas") or "", pdf.foto_de(correo.jugador))
+    meses = _meses(c, idioma)
+    return calendario_pdf(c["jugador"], c["torneos"], pdf.textos(idioma)["meses_correo"].format(meses=meses),
+                          meses, idioma, c.get("normas") or "", pdf.foto_de(correo.jugador))
 
 
-def calendario_pdf(jugador_ficha, torneos, meses, idioma, normas_, foto):
-    """(nombre del fichero, PDF): el del correo y el que se descarga desde la
-    página del jugador son el mismo."""
-    t = pdf.textos(idioma)
-    contenido_pdf = pdf.generar(jugador_ficha, torneos, idioma=idioma,
-                                subtitulo=t["meses_correo"].format(meses=meses), normas=normas_, foto=foto)
-    return pdf.nombre_fichero(jugador_ficha["nombre"], meses), contenido_pdf
-
-
-def pdf_del_jugador(jugador, idioma="ES", hoy=None):
-    """El PDF que se descarga desde su página: lo mismo que llevaría hoy su
-    correo (el mismo tramo y las normas), aunque no tenga correo preparado."""
-    hoy = hoy or timezone.localdate()
-    mes = primero_de_mes(hoy)
-    hasta = fin_del_tramo(mes, hoy)
-    meses = pdf.lista_meses(meses_del_tramo(hoy, hasta), idioma)
-    return calendario_pdf(ficha(jugador), torneos_de(jugador, desde=hoy, hasta=hasta), meses, idioma,
-                          normas(idioma), pdf.foto_de(jugador))
+def calendario_pdf(jugador_ficha, torneos, subtitulo, sufijo, idioma, normas_, foto):
+    """(nombre del fichero, PDF): el del correo y los que se descargan desde
+    la app (`calendarios`) se hacen igual."""
+    contenido_pdf = pdf.generar(jugador_ficha, torneos, idioma=idioma, subtitulo=subtitulo,
+                                normas=normas_, foto=foto)
+    return pdf.nombre_fichero(jugador_ficha["nombre"], sufijo), contenido_pdf
 
 
 def resumen_de(correo):
