@@ -389,8 +389,16 @@ export const guardarNormasTorneos = (texto, texto_en) =>
 // A quién puede apuntar cada uno: los de su columna en Grupos (el head coach,
 // los de sus entrenadores; dirección, todos), con su entrenador.
 // Con `torneo`, solo los que entran por categoría y con la suya ese año.
-export const getJugadoresApuntables = (torneo) =>
-  req(`/torneos-participantes/jugadores/${torneo ? `?torneo=${torneo}` : ""}`);
+// Desde el 10/12/2026 vienen por grupos (el de quien mira primero) y, con
+// `conBaja`, también los dados de baja, al final y marcados.
+export const getJugadoresApuntables = (torneo, conBaja = false) => {
+  const qs = new URLSearchParams({ ...(torneo && { torneo }), ...(conBaja && { con_baja: "1" }) }).toString();
+  return req(`/torneos-participantes/jugadores/${qs ? `?${qs}` : ""}`);
+};
+// Varios jugadores a un torneo de una vez (10/12/2026). Devuelve cuántos se
+// apuntaron y, de los demás, por qué no.
+export const apuntarJugadores = (torneo, jugadores, { detalle = "", con_baja = false } = {}) =>
+  req("/torneos-participantes/apuntar/", { method: "POST", body: JSON.stringify({ torneo, jugadores, detalle, con_baja }) });
 // Entrenadores activos con sus vacaciones en el tramo: para el desplegable de «acompaña».
 export const getTorneosEntrenadores = (desde, hasta) =>
   req(`/torneos/entrenadores/?${new URLSearchParams({ ...(desde && { desde }), ...(hasta && { hasta }) })}`);

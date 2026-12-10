@@ -5,6 +5,12 @@ import Link from "next/link";
 import { getTorneosPorJugador } from "../../../../lib/api";
 import { CERTEZA_CLASS, CERTEZA_LABEL, fmtCorta, fmtRango, hoyISO } from "../../../../lib/torneos";
 
+const SECCIONES = [
+  { clave: "ar", nombre: "Alto rendimiento" },
+  { clave: "tardes", nombre: "Competición de tardes" },
+  { clave: "sin_ficha", nombre: "Sin ficha en la academia" },
+];
+
 export default function TorneosPorJugadorPage() {
   const hoy = hoyISO();
   const [filas, setFilas] = useState(null);
@@ -19,6 +25,11 @@ export default function TorneosPorJugadorPage() {
 
   const vis = useMemo(() => (filas || []).filter((f) =>
     (!soloAcademia || f.en_academia) && (verBajas || !f.de_baja) && f.nombre.toLowerCase().includes(q.toLowerCase())), [filas, q, soloAcademia, verBajas]);
+
+  // Alto rendimiento y después Competición de tardes (10/12/2026, Sergio: «ese
+  // concepto que sea para todo»); los nombres sin ficha, al final.
+  const secciones = SECCIONES.map((sec) => ({ ...sec, filas: vis.filter((f) => (f.seccion || "ar") === sec.clave) }))
+    .filter((sec) => sec.filas.length);
 
   if (error) return <p className="err">{error}</p>;
   if (!filas) return <p className="msg">Cargando…</p>;
@@ -45,8 +56,10 @@ export default function TorneosPorJugadorPage() {
       <div className="card">
         <table className="data tabla-por-jugador">
           <thead><tr><th>Jugador</th><th>Torneos</th><th>Jugados</th><th>Próximo torneo</th><th>Próximo cierre</th></tr></thead>
-          <tbody>
-            {vis.map((f) => {
+          {secciones.map((sec) => (
+          <tbody key={sec.clave}>
+            <tr className="fila-seccion"><td colSpan={5}><b>{sec.nombre}</b> <span className="muted">· {sec.filas.length}</span></td></tr>
+            {sec.filas.map((f) => {
               const clave = f.jugador || f.nombre;
               const futuros = f.torneos.filter((t) => t.fecha_fin >= hoy);
               const prox = futuros[0];
@@ -82,6 +95,7 @@ export default function TorneosPorJugadorPage() {
               );
             })}
           </tbody>
+          ))}
         </table>
       </div>
     </div>

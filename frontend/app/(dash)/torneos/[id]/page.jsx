@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import TorneoForm from "../../../../components/TorneoForm";
+import ApuntarJugadores from "../../../../components/ApuntarJugadores";
 import {
-  addParticipante, borrarTorneo, delParticipante, fusionarTorneo, getJugadoresApuntables, getTorneo, getTorneos,
+  addParticipante, borrarTorneo, delParticipante, fusionarTorneo, getTorneo, getTorneos,
   getTorneosResumen, guardarTorneo, validarParticipantes,
 } from "../../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos, nivelTorneos } from "../../../../lib/perms";
@@ -22,8 +23,9 @@ export default function TorneoDetallePage() {
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [circuitos, setCircuitos] = useState([]);
-  const [jugadores, setJugadores] = useState(null);
-  const [nuevo, setNuevo] = useState({ jugador: "", nombre: "", notas: "" });
+  const [nuevo, setNuevo] = useState({ nombre: "", notas: "" });
+  // Lo que ha pasado al apuntar a varios (10/12/2026).
+  const [resultado, setResultado] = useState(null);
   const [verFuente, setVerFuente] = useState(false);
   const [vecinos, setVecinos] = useState([]);
   const [dup, setDup] = useState("");
@@ -47,12 +49,9 @@ export default function TorneoDetallePage() {
   useEffect(() => {
     getTorneosResumen().then((r) => setCircuitos(r.circuitos.map((c) => c.nombre))).catch(() => {});
   }, []);
-  // Quién entra depende de las categorías del torneo: se vuelve a pedir si cambian.
-  const categoriasClave = (t?.categorias || []).join(",");
-  useEffect(() => {
-    if (!t) return;
-    getJugadoresApuntables(id).then(setJugadores).catch(() => setJugadores([]));
-  }, [id, t?.fecha_inicio, categoriasClave]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Quién entra depende de las categorías y las fechas del torneo: el
+  // desplegable de apuntar se rehace si cambian.
+  const claveApuntar = `${id}-${t?.fecha_inicio}-${(t?.categorias || []).join(",")}`;
 
   async function guardar(body) {
     setGuardando(true); setError("");
@@ -64,16 +63,21 @@ export default function TorneoDetallePage() {
     if (!window.confirm(`¿Borrar «${t.nombre}» del calendario? Se quitan también sus ${t.participantes.length} jugadores apuntados.`)) return;
     try { await borrarTorneo(id); router.push("/torneos"); } catch (e) { setError(e.message); }
   }
-  async function apuntar(e) {
+  // Alguien que no está en las fichas (solo head coaches y dirección).
+  async function apuntarSinFicha(e) {
     e.preventDefault();
-    if (!nuevo.jugador && !nuevo.nombre.trim()) return;
+    if (!nuevo.nombre.trim()) return;
     try {
-      await addParticipante({ torneo: Number(id), jugador: nuevo.jugador ? Number(nuevo.jugador) : null,
-        nombre: nuevo.nombre.trim(), detalle: nuevo.notas.trim() });
-      setNuevo({ jugador: "", nombre: "", notas: "" });
+      await addParticipante({ torneo: Number(id), jugador: null, nombre: nuevo.nombre.trim(), detalle: nuevo.notas.trim() });
+      setNuevo({ nombre: "", notas: "" });
       await cargar();
       hecho();
     } catch (e) { setError(e.message); }
+  }
+  async function apuntadosVarios(r) {
+    setResultado(r);
+    await cargar();
+    hecho();
   }
   async function fusionar() {
     const otro = vecinos.find((x) => String(x.id) === dup);
@@ -96,14 +100,9 @@ export default function TorneoDetallePage() {
   const quitaEntrenador = (p) => p.apuntado_por_mi && p.certeza === "PENDIENTE";
   const conAcciones = puedeEditar || t.participantes.some(quitaEntrenador);
   const sePuedeApuntar = t.fecha_fin >= hoyISO() && t.estado !== "CANCELADO";
-  const libres = (jugadores || []).filter((j) => !yaApuntados.has(j.id));
   const avisoCategorias = t.categorias?.length
     ? ` Solo salen los de ${t.categorias.map(nombreCategoria).join(", ").toLowerCase()} o más pequeños en ${t.fecha_inicio.slice(0, 4)}.`
     : "";
-  const notasInput = (
-    <input className="apuntar-notas" placeholder="Notas (opcional): solo la previa, va con su padre…" maxLength={200}
-      value={nuevo.notas} onChange={(e) => setNuevo({ ...nuevo, notas: e.target.value })} />
-  );
 
   return (
     <div>
@@ -213,35 +212,37 @@ export default function TorneoDetallePage() {
             </tbody>
           </table>
         )}
-        {!puedeEditar && apunta && sePuedeApuntar && (
-          <form className="apuntar" onSubmit={apuntar}>
-            <select value={nuevo.jugador} onChange={(e) => setNuevo({ ...nuevo, jugador: e.target.value, nombre: "" })}>
-              <option value="">{!jugadores ? "Cargando tus jugadores…" : libres.length ? "Uno de tus jugadores…" : "No te queda ningún jugador por apuntar"}</option>
-              {libres.map((j) => <option key={j.id} value={j.id}>{j.nombre} · {j.categoria || "sin fecha de nacimiento"}</option>)}
-            </select>
-            {notasInput}
-            <button className="btn" disabled={!nuevo.jugador}>Apuntar</button>
-            <span className="muted apuntar-nota">Lo valida tu head coach y después dirección.{avisoCategorias}</span>
-          </form>
+        {resultado && (
+          <div className={`aviso-apuntar${resultado.saltados.length ? " con-saltados" : ""}`} role="status">
+            <span>
+              {resultado.apuntados ? <b>{resultado.apuntados === 1 ? "1 jugador apuntado." : `${resultado.apuntados} jugadores apuntados.`}</b>
+                : "No se ha apuntado a nadie."}
+              {resultado.saltados.length > 0 && <> No se pudo: {resultado.saltados.join("; ")}.</>}
+            </span>
+            <button type="button" className="btn ghost sm" onClick={() => setResultado(null)}>Cerrar</button>
+          </div>
         )}
-        {puedeEditar && (
-          <form className="apuntar" onSubmit={apuntar}>
-            <select value={nuevo.jugador} onChange={(e) => setNuevo({ ...nuevo, jugador: e.target.value, nombre: "" })}>
-              <option value="">Jugador de la academia…</option>
-              {libres.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.nombre} · {j.categoria || "sin fecha de nacimiento"}{j.entrenador ? ` · ${j.entrenador}` : ""}
-                </option>
-              ))}
-            </select>
-            <span className="muted">o</span>
-            <input placeholder="Nombre de alguien que no está en las fichas" value={nuevo.nombre}
-              onChange={(e) => setNuevo({ ...nuevo, jugador: "", nombre: e.target.value })} />
-            {notasInput}
-            <button className="btn" disabled={!nuevo.jugador && !nuevo.nombre.trim()}>Apuntar</button>
-          </form>
+        {apunta && (puedeEditar || sePuedeApuntar) && (
+          <div className="apuntar">
+            {/* Varios a la vez y por grupos, como en el calendario (10/12/2026). */}
+            <ApuntarJugadores key={claveApuntar} torneoId={Number(id)} yaApuntados={[...yaApuntados]}
+              onHecho={apuntadosVarios}
+              ayuda={puedeEditar ? "" : "Lo valida tu head coach y después dirección."} />
+            {puedeEditar && (
+              <form className="apuntar-sin-ficha" onSubmit={apuntarSinFicha}>
+                <span className="muted">o</span>
+                <input placeholder="Nombre de alguien que no está en las fichas" value={nuevo.nombre}
+                  onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
+                {nuevo.nombre.trim() && (
+                  <input className="apuntar-notas" placeholder="Notas (opcional)" maxLength={200}
+                    value={nuevo.notas} onChange={(e) => setNuevo({ ...nuevo, notas: e.target.value })} />
+                )}
+                <button className="btn ghost" disabled={!nuevo.nombre.trim()}>Apuntar</button>
+              </form>
+            )}
+          </div>
         )}
-        {puedeEditar && avisoCategorias && <p className="muted apuntar-nota apuntar-pie">{avisoCategorias.trim()}</p>}
+        {apunta && avisoCategorias && <p className="muted apuntar-nota apuntar-pie">{avisoCategorias.trim()}</p>}
       </div>
 
       {puedeEditar && vecinos.length > 0 && (

@@ -17,7 +17,7 @@ from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenad
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
 
 from . import categorias as cats
-from . import circuito, historial, mensual, pdf, por_jugador
+from . import circuito, grupos, historial, mensual, pdf, por_jugador
 from .models import CambioTorneo, CorreoTorneos, NormasTorneos, Participante, Torneo
 from .serializers import (
     ParticipanteSerializer, TorneoListaSerializer, TorneoSerializer, de_baja, entrenador_de, nombre_de,
@@ -105,26 +105,47 @@ def _q_de_mi_grupo(user):
     return q
 
 
+def _q_apuntables(user):
+    """A quién puede apuntar a un torneo. Desde el 10/12/2026 los head coaches
+    apuntan a cualquiera de la academia (Sergio: «que los head coach puedan
+    meter a todos»), como ya hacía Pablo; validar, mover y quitar sigue siendo
+    cosa de su grupo (`_q_de_mi_grupo`), salvo lo que apuntó él mismo. El
+    entrenador, su columna; quien coordina tardes, los de tardes."""
+    coach = getattr(user, "coach", None)
+    if not user.is_superadmin and coach is not None and coach.activo:
+        return Q() if es_coordinador_tardes(user) else ~TARDES
+    return _q_de_mi_grupo(user)
+
+
 def inicio_de(torneo):
     """Primer día que ocupa el torneo: la previa, si la tiene."""
     return min(d for d in (torneo.qualy_inicio, torneo.fecha_inicio) if d)
 
 
-def jugadores_apuntables(user, torneo=None):
-    """A quién ofrece el desplegable de apuntar: los de su grupo que siguen
-    entrenando, sin invitados. Con `torneo`, tampoco los que se dan de baja
-    antes de que empiece (10/11/2026)."""
+def jugadores_apuntables(user, torneo=None, con_baja=False):
+    """A quién ofrece el desplegable de apuntar: los que puede apuntar y
+    siguen entrenando, sin invitados. Con `torneo`, tampoco los que se dan de
+    baja antes de que empiece (10/11/2026).
+
+    `con_baja` (10/12/2026) trae también a los dados de baja: hay quien está
+    de baja una temporada y hay que mandarle el calendario para cuando vuelva."""
     dia = max(date.today(), inicio_de(torneo)) if torneo is not None else date.today()
-    # Los de Competición de tardes tienen la ficha inactiva (no van al
-    # cuadrante) pero sí juegan torneos: para ellos solo cuenta la fecha de baja.
-    qs = (Jugador.objects.filter(Q(activo=True) | TARDES, invitaciones__isnull=True)
-          .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=dia)))
-    q = _q_de_mi_grupo(user)
+    qs = Jugador.objects.filter(invitaciones__isnull=True)
+    if not con_baja:
+        # Los de Competición de tardes tienen la ficha inactiva (no van al
+        # cuadrante) pero sí juegan torneos: para ellos solo cuenta la fecha de baja.
+        qs = qs.filter(Q(activo=True) | TARDES).filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=dia))
+    q = _q_apuntables(user)
     return (qs if q is None else qs.filter(q)).distinct().order_by("nombre")
 
 
 def es_de_mi_grupo(user, jugador):
     q = _q_de_mi_grupo(user)
+    return q is None or Jugador.objects.filter(q, pk=jugador.pk).exists()
+
+
+def es_apuntable(user, jugador):
+    q = _q_apuntables(user)
     return q is None or Jugador.objects.filter(q, pk=jugador.pk).exists()
 
 
@@ -146,27 +167,50 @@ def avisar_direccion(participantes, usuario):
         mensaje=f"{lista}. Te falta el visto bueno final: en Torneos, «Por validar».")
 
 
-def avisar_head_coach(participante, usuario):
-    """Un entrenador ha apuntado a un jugador: lo sabe el head coach del grupo
-    del jugador (el color de quien lo gestiona) para confirmarlo, moverlo o
-    quitarlo. Si el jugador no tiene grupo, el del entrenador; si tampoco,
-    dirección."""
-    t, j = participante.torneo, participante.jugador
+def _head_coaches_de(jugador, usuario):
+    """A quién avisar cuando un entrenador apunta a `jugador`: el head coach
+    del grupo del jugador (el color de quien lo gestiona); si no tiene grupo,
+    el del entrenador. Lista vacía = dirección."""
     quien = getattr(usuario, "entrenador", None)
     con_color = Coach.objects.filter(activo=True, user__isnull=False).exclude(color="")
-    gestores = [e for e in [j.entrenador_responsable, *j.cogestores.all()] if e is not None]
+    gestores = [e for e in [jugador.entrenador_responsable, *jugador.cogestores.all()] if e is not None]
     coaches = list(con_color.filter(entrenadores__in=gestores).distinct()) if gestores else []
     if not coaches and quien is not None:
         coaches = list(con_color.filter(entrenadores=quien).distinct())
+    return [c.user for c in coaches if c.user_id != usuario.id]
+
+
+def avisar_head_coach(participante, usuario):
+    """Un entrenador ha apuntado a un jugador: lo sabe el head coach del grupo
+    del jugador para confirmarlo, moverlo o quitarlo."""
+    avisar_head_coaches([participante], usuario)
+
+
+def avisar_head_coaches(participantes, usuario):
+    """Lo mismo para varios jugadores apuntados de una vez a un torneo
+    (10/12/2026): un aviso por head coach, no uno por jugador."""
+    if not participantes:
+        return
+    t = participantes[0].torneo
+    quien = getattr(usuario, "entrenador", None)
+    autor = quien.nombre if quien else usuario.username
     fechas = f"{t.fecha_inicio:%d/%m}" + (f" al {t.fecha_fin:%d/%m}" if t.fecha_fin != t.fecha_inicio else "")
-    titulo = f"{quien.nombre if quien else usuario.username} apunta a {j.nombre} a «{t.nombre}»"[:160]
-    mensaje = (f"Torneo del {fechas}. Queda pendiente de confirmar: en Torneos, «Por confirmar», "
-               f"lo confirmas, lo mueves a otro torneo o lo quitas.")
-    destinos = [c.user for c in coaches if c.user_id != usuario.id]
-    if not destinos:
-        Aviso.objects.create(para_direccion=True, tipo=Aviso.Tipo.GENERAL, titulo=titulo, mensaje=mensaje)
-    for u in destinos:
-        Aviso.objects.create(usuario=u, tipo=Aviso.Tipo.GENERAL, titulo=titulo, mensaje=mensaje)
+    por_destino = {}
+    for p in participantes:
+        destinos = _head_coaches_de(p.jugador, usuario) or [None]  # None = dirección
+        for u in destinos:
+            por_destino.setdefault(u.id if u else None, (u, []))[1].append(p)
+    for u, ps in por_destino.values():
+        if len(ps) == 1:
+            titulo = f"{autor} apunta a {ps[0].jugador.nombre} a «{t.nombre}»"
+            mensaje = (f"Torneo del {fechas}. Queda pendiente de confirmar: en Torneos, «Por confirmar», "
+                       f"lo confirmas, lo mueves a otro torneo o lo quitas.")
+        else:
+            titulo = f"{autor} apunta a {len(ps)} jugadores a «{t.nombre}»"
+            mensaje = (f"{', '.join(p.jugador.nombre for p in ps)}. Torneo del {fechas}. Quedan pendientes de "
+                       f"confirmar: en Torneos, en la semana del torneo, los validas, los mueves o los quitas.")
+        destino = {"usuario": u} if u is not None else {"para_direccion": True}
+        Aviso.objects.create(**destino, tipo=Aviso.Tipo.GENERAL, titulo=titulo[:160], mensaje=mensaje)
 
 
 class TorneoViewSet(viewsets.ModelViewSet):
@@ -387,6 +431,9 @@ class TorneoViewSet(viewsets.ModelViewSet):
             d = por.setdefault(clave, {
                 "jugador": p.jugador_id, "nombre": p.jugador.nombre if p.jugador else p.nombre,
                 "en_academia": p.jugador is not None, "de_baja": de_baja(p.jugador), "torneos": [],
+                # Alto rendimiento o Competición de tardes (10/12/2026); los
+                # nombres sin ficha, aparte.
+                "seccion": grupos.seccion_de(p.jugador) if p.jugador else "sin_ficha",
             })
             d["torneos"].append({
                 "id": p.torneo_id, "nombre": p.torneo.nombre, "circuito": p.torneo.circuito,
@@ -422,31 +469,49 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
             qs = qs.filter(torneo_id=self.request.query_params["torneo"])
         return qs
 
-    def _de_mi_grupo(self, jugador):
+    def _de_mi_grupo(self, jugador, participante=None):
+        """Mover o quitar: los de su grupo y, desde el 10/12/2026, también lo
+        que apuntó él mismo de otro grupo (los head coaches apuntan a todos)."""
         user = self.request.user
         if jugador is None or es_de_mi_grupo(user, jugador):
             return
+        if participante is not None and participante.apuntado_por_id == user.id:
+            return
         raise PermissionDenied(f"{jugador.nombre} no es de tu grupo: lo gestiona otro head coach.")
 
-    def _puede_apuntar_entrenador(self, d):
+    def _con_baja(self):
+        """Lo han pedido a propósito: «Ver también los de baja» (10/12/2026)."""
+        v = self.request.data.get("con_baja")
+        return v is True or str(v).lower() in ("1", "true", "si", "sí")
+
+    def _comprobar_alta(self, t, jugador, con_baja=False):
+        """Todo lo que tiene que cumplir un alta, sea de uno o de varios.
+        Lanza el error que enseña la pantalla."""
         user = self.request.user
-        jugador, t = d.get("jugador"), d["torneo"]
-        if jugador is None:
-            raise ValidationError({"jugador": "Elige a uno de tus jugadores."})
-        self._no_de_baja(jugador, t)
-        if not jugadores_apuntables(user).filter(pk=jugador.pk).exists():
-            raise PermissionDenied(f"{jugador.nombre} no está en tu columna de Grupos.")
-        if t.fecha_fin < date.today():
-            raise ValidationError({"torneo": "Ese torneo ya ha terminado."})
-        if t.estado == Torneo.Estado.CANCELADO:
-            raise ValidationError({"torneo": "Ese torneo está cancelado."})
+        if manda(user):
+            if jugador is not None and not es_apuntable(user, jugador):
+                raise PermissionDenied(f"{jugador.nombre} no es de tu grupo: lo gestiona otro head coach.")
+        else:
+            if jugador is None:
+                raise ValidationError({"jugador": "Elige a uno de tus jugadores."})
+            if not jugadores_apuntables(user, con_baja=True).filter(pk=jugador.pk).exists():
+                raise PermissionDenied(f"{jugador.nombre} no está en tu columna de Grupos.")
+            if t.fecha_fin < date.today():
+                raise ValidationError({"torneo": "Ese torneo ya ha terminado."})
+            if t.estado == Torneo.Estado.CANCELADO:
+                raise ValidationError({"torneo": "Ese torneo está cancelado."})
+        if not con_baja:
+            self._no_de_baja(jugador, t)
+        self._de_su_categoria(jugador, t)
 
     def _no_de_baja(self, jugador, torneo):
         """Para todos: no se apunta a quien ya no entrena cuando empieza el
-        torneo (10/11/2026)."""
+        torneo (10/11/2026), salvo que se pida con «Ver también los de baja»
+        (10/12/2026)."""
         if jugador is not None and de_baja(jugador, inicio_de(torneo)):
             cuando = f" desde el {jugador.fecha_baja:%d/%m/%Y}" if jugador.fecha_baja else ""
-            raise ValidationError({"detail": f"{jugador.nombre} está dado de baja{cuando}."})
+            raise ValidationError({"detail": f"{jugador.nombre} está dado de baja{cuando}. Para apuntarlo "
+                                             f"igualmente, marca «Ver también los de baja»."})
 
     def _de_su_categoria(self, jugador, torneo):
         """Para todos, también dirección: solo los de la categoría del torneo
@@ -458,16 +523,13 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         d = serializer.validated_data
         user = self.request.user
-        extra = {"apuntado_por": user}
-        if manda(user):
-            self._de_mi_grupo(d.get("jugador"))
-            self._no_de_baja(d.get("jugador"), d["torneo"])
-        else:
-            self._puede_apuntar_entrenador(d)
+        t, jugador = d["torneo"], d.get("jugador")
+        con_baja = self._con_baja()
+        self._comprobar_alta(t, jugador, con_baja)
+        extra = {"apuntado_por": user, "aunque_de_baja": bool(con_baja and de_baja(jugador, inicio_de(t)))}
+        if not manda(user):
             extra["certeza"] = Participante.Certeza.PENDIENTE
-        self._de_su_categoria(d.get("jugador"), d["torneo"])
-        t = d["torneo"]
-        nombre = d.get("nombre") or (d["jugador"].nombre if d.get("jugador") else "")
+        nombre = d.get("nombre") or (jugador.nombre if jugador else "")
         historial.registrar(user, f"Apuntar a {nombre} en «{t.nombre}»", t.id)
         p = serializer.save(**extra)
         if manda(user):
@@ -477,11 +539,64 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         else:
             avisar_head_coach(p, user)
 
+    @action(detail=False, methods=["post"])
+    def apuntar(self, request):
+        """Varios jugadores a un torneo de una vez, desde el calendario
+        (10/12/2026, Sergio: «que se puedan marcar varios a la vez»). Se apunta
+        a los que se puede y se dice por qué no a los demás. Un solo paso de
+        Deshacer y un solo aviso por head coach."""
+        user = request.user
+        t = get_object_or_404(Torneo, pk=request.data.get("torneo"))
+        ids = request.data.get("jugadores") or []
+        if not isinstance(ids, list) or not ids:
+            raise ValidationError({"jugadores": "Marca al menos un jugador."})
+        detalle = str(request.data.get("detalle") or "").strip()[:200]
+        con_baja = self._con_baja()
+        ya = set(Participante.objects.filter(torneo=t).values_list("nombre", flat=True))
+        jugadores = (Jugador.objects.filter(pk__in=ids).select_related("entrenador_responsable", "escuela",
+                                                                        "categoria_torneos")
+                     .prefetch_related("cogestores").order_by("nombre"))
+        ok, saltados = [], []
+        for j in jugadores:
+            if j.nombre in ya:
+                saltados.append(f"{j.nombre}: ya está apuntado")
+                continue
+            try:
+                self._comprobar_alta(t, j, con_baja)
+            except (ValidationError, PermissionDenied) as e:
+                d = e.detail
+                if isinstance(d, dict):
+                    d = next(iter(d.values()))
+                if isinstance(d, list):
+                    d = d[0]
+                saltados.append(f"{j.nombre}: {d}")
+            else:
+                ok.append(j)
+        creados = []
+        if ok:
+            que = (f"Apuntar a {ok[0].nombre} en «{t.nombre}»" if len(ok) == 1
+                   else f"Apuntar a {len(ok)} jugadores en «{t.nombre}»")
+            inicio = inicio_de(t)
+            with transaction.atomic():
+                historial.registrar(user, que, t.id)
+                for j in ok:
+                    p = Participante(torneo=t, jugador=j, nombre=j.nombre, detalle=detalle, apuntado_por=user,
+                                     aunque_de_baja=bool(con_baja and de_baja(j, inicio)))
+                    if manda(user):
+                        circuito.marcar(p, user)
+                    else:
+                        p.certeza = Participante.Certeza.PENDIENTE
+                    p.save()
+                    creados.append(p)
+            if not manda(user):
+                avisar_head_coaches(creados, user)
+        return Response({"apuntados": len(creados), "saltados": saltados})
+
     def perform_update(self, serializer):
         p = serializer.instance
         if not manda(self.request.user):
             raise PermissionDenied("Mover o confirmar jugadores lo hacen los head coaches y dirección.")
-        self._de_mi_grupo(p.jugador)
+        self._de_mi_grupo(p.jugador, p)
         user = self.request.user
         destino = serializer.validated_data.get("torneo")
         # La certeza no se escribe tal cual: pedir «CONFIRMADO» o
@@ -512,7 +627,7 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         user = self.request.user
         if manda(user):
-            self._de_mi_grupo(instance.jugador)
+            self._de_mi_grupo(instance.jugador, instance)
         elif not (instance.apuntado_por_id == user.id
                   and instance.certeza == Participante.Certeza.PENDIENTE):
             raise PermissionDenied("Solo puedes quitar a quien apuntaste tú mientras siga pendiente; "
@@ -586,21 +701,27 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def jugadores(self, request):
-        """El desplegable de apuntar: los jugadores de su grupo, con su
+        """El desplegable de apuntar: los jugadores que puede apuntar, con su
         entrenador según Grupos. Con `?torneo=`, solo los que entran por
-        categoría, con la suya ese año (None si no consta su nacimiento)."""
+        categoría, con la suya ese año (None si no consta su nacimiento).
+
+        Desde el 10/12/2026 van en el orden de Grupos (`grupos.ordenar`): su
+        grupo primero, luego los otros colores, sin grupo y tardes; cada fila
+        dice de qué grupo y columna es. Con `?con_baja=1`, también los dados de
+        baja, al final y marcados (`de_baja`)."""
         t = None
         if request.query_params.get("torneo"):
             t = get_object_or_404(Torneo, pk=request.query_params["torneo"])
-        qs = jugadores_apuntables(request.user, t).select_related(
-            "entrenador_responsable", "categoria_torneos").prefetch_related("cogestores")
+        con_baja = request.query_params.get("con_baja") in ("1", "true")
+        qs = jugadores_apuntables(request.user, t, con_baja=con_baja).select_related(
+            "entrenador_responsable", "categoria_torneos", "escuela").prefetch_related("cogestores")
+        anio = t.fecha_inicio.year if t else date.today().year
+        dia = inicio_de(t) if t is not None else None
         filas = []
-        for j in qs:
-            if t is not None and not cats.puede_jugar(j, t):
-                continue
-            cat = cats.categoria_de(j, t.fecha_inicio.year if t else date.today().year)
+        for j, extra in grupos.ordenar([j for j in qs if t is None or cats.puede_jugar(j, t)], request.user, dia):
+            cat = cats.categoria_de(j, anio)
             filas.append({"id": j.id, "nombre": j.nombre, "entrenador": entrenador_de(j),
-                          "categoria": cats.NOMBRE[cat] if cat else None})
+                          "categoria": cats.NOMBRE[cat] if cat else None, **extra})
         return Response(filas)
 
 

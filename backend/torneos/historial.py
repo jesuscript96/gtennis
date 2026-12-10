@@ -23,7 +23,7 @@ CAMPOS = ("nombre", "circuito", "nivel", "lugar", "fecha_inicio", "fecha_fin",
 # anterior no los trae y entonces se respetan los que tenga ahora el torneo.
 CAMPOS_NUEVOS = ("qualy_inicio", "qualy_fin", "solo_fines_semana", "categorias", "fecha_borrado", "superficie")
 CAMPOS_P = ("id", "jugador_id", "nombre", "certeza", "entrenador_ref", "detalle", "apuntado_por_id",
-            "validado_coach_por_id", "validado_coach_en", "confirmado_por_id", "confirmado_en")
+            "validado_coach_por_id", "validado_coach_en", "confirmado_por_id", "confirmado_en", "aunque_de_baja")
 
 
 def _estado(tid):

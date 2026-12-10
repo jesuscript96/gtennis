@@ -127,6 +127,11 @@ class Participante(models.Model):
         related_name="torneos_confirmados",
     )
     confirmado_en = models.DateTimeField(null=True, blank=True)
+    # Apuntado a propósito estando de baja («Ver también los de baja»,
+    # 10/12/2026): hay quien está de baja una temporada y hay que mandarle el
+    # calendario de torneos para cuando vuelva. Con esto entra en el correo del
+    # día 1 aunque esté de baja.
+    aunque_de_baja = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Participante"

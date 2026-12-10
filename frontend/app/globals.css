@@ -1509,7 +1509,7 @@ ul.lista-dia .franjas select { min-width: 0; width: 100%; }
 .bloque-participantes .pill.gris { font-size: 10px; }
 .sin-margen { padding: 10px 18px 18px; margin: 0; }
 .apuntar { display: flex; gap: 10px; align-items: center; padding: 14px 18px; border-top: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }
-.apuntar select, .apuntar input { width: auto; flex: 1; min-width: 200px; }
+.apuntar > select, .apuntar > input { width: auto; flex: 1; min-width: 200px; }
 .fuente-excel { font-size: 12px; color: var(--muted); line-height: 1.6; }
 /* Formulario */
 .torneo-form { padding: 20px 22px; margin-bottom: 22px; }
@@ -2249,3 +2249,82 @@ tbody.semana tr.fila-grupo:not(.fila-semana) td:first-child { box-shadow: inset 
   .tabla-torneos tr.fila-grupo { background: var(--grupo-tinte); border-left: 5px solid var(--grupo); }
 }
 .leyenda-amarillo { background: #fdf8d8; border-left: 3px solid #e3bf00; padding: 0 5px; border-radius: 3px; }
+
+/* ---- Apuntar a varios jugadores a la vez, por grupos (10/12/2026) ---- */
+.apj { min-width: 0; }
+.td-coach .apj { margin-top: 6px; min-width: 170px; }
+.apj-boton { font-size: 13px; padding: 6px 9px; border-style: dashed; color: var(--muted); background: transparent; }
+.apj.con-valor .apj-boton { border-style: solid; }
+.apj-panel { width: 340px; }
+.apj-lista { max-height: 340px; }
+.apj-grupo {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 7px;
+  margin: 6px 0 2px; padding: 6px 9px; border-radius: 7px; font-size: 12px; font-weight: 600;
+  color: var(--text); background: var(--grupo-tinte, var(--surface-2));
+}
+.apj-sec:first-child .apj-seccion { margin-top: 2px; }
+.apj-seccion {
+  margin: 10px 4px 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+.apj-seccion-baja { color: var(--st-ausencia); }
+.apj-punto { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--grupo); }
+.apj-grupo.baja { background: #fbeaea; color: var(--st-ausencia); }
+.apj-tuyo {
+  margin-left: auto; font-size: 11px; font-weight: 500; color: var(--muted);
+  background: var(--surface); border-radius: 999px; padding: 1px 7px;
+}
+.apj-op { align-items: flex-start; }
+.apj-op .selmul-caja { margin-top: 1px; }
+.apj-det { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.apj-op.baja .selmul-etq { color: var(--st-ausencia); }
+.apj-baja { display: flex; align-items: center; gap: 8px; margin: 8px 6px 0; font-size: 13px; cursor: pointer; }
+.apj-baja input { width: auto; margin: 0; }
+.apj-notas { width: calc(100% - 4px); margin: 8px 2px 0; padding: 7px 10px; font-size: 13px; }
+.apj-ayuda { margin: 6px 6px 0; font-size: 12px; color: var(--muted); }
+.apj-err { margin: 6px; font-size: 13px; }
+.apuntar .apj { flex: 0 1 300px; }
+.apuntar-sin-ficha { display: flex; flex: 1; flex-wrap: wrap; gap: 10px; align-items: center; }
+.apuntar-sin-ficha > input { flex: 1; width: auto; min-width: 200px; }
+.aviso-apuntar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; font-size: 14px;
+  background: #eef6ee; border: 1px solid #cfe5cf;
+}
+.bloque-participantes .aviso-apuntar { margin: 10px 18px; }
+.aviso-apuntar.con-saltados { background: #fdf6ec; border-color: #f0dcb8; }
+@media (max-width: 760px) {
+  /* En el móvil se abre dentro de la tarjeta del torneo: flotando, la
+     tarjeta lo recortaba y la siguiente lo tapaba. */
+  .apj .apj-panel { position: static; width: 100%; margin-top: 6px; box-shadow: 0 2px 10px rgba(31,30,29,0.08); }
+  .td-coach .apj, .apuntar .apj { width: 100%; flex-basis: 100%; }
+}
+
+/* Secciones Alto rendimiento / Competición de tardes en las listas (10/12/2026) */
+tr.fila-seccion td {
+  background: var(--surface-2); padding: 9px 14px; font-size: 12px; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border);
+}
+tr.fila-seccion td b { color: var(--text); }
+@media (max-width: 760px) {
+  tr.fila-seccion { display: block; }
+  tr.fila-seccion td { display: block; border-radius: 8px; margin: 10px 0 4px; }
+  tr.fila-seccion td::before { content: none !important; }
+}
+
+/* ---- Volver atrás (10/12/2026): la app instalada no tiene botón del navegador ---- */
+.btn-atras {
+  display: inline-flex; align-items: center; gap: 5px; margin: -14px 0 12px -6px; padding: 5px 10px 5px 6px;
+  background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--muted);
+}
+.btn-atras:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+.btn-atras-movil { display: none; }
+@media (max-width: 860px) {
+  .btn-atras { display: none; }
+  .btn-atras-movil {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 42px; height: 42px; border-radius: 10px; cursor: pointer; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border-strong);
+  }
+}

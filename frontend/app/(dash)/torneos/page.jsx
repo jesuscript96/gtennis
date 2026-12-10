@@ -7,6 +7,7 @@ import {
   validarParticipantes,
 } from "../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos } from "../../../lib/perms";
+import ApuntarJugadores from "../../../components/ApuntarJugadores";
 import DeshacerTorneos from "../../../components/DeshacerTorneos";
 import SeleccionMultiple from "../../../components/SeleccionMultiple";
 import {
@@ -214,6 +215,8 @@ export default function TorneosPage() {
   const apunta = apuntaATorneos();
   const miId = getUser()?.id;
   const [pendientes, setPendientes] = useState([]);
+  // Lo que ha pasado al apuntar a varios desde el calendario (10/12/2026).
+  const [hecho, setHecho] = useState(null);
 
   const rango = useMemo(() => {
     // «Desde hoy» no tiene final; «todo-2027» es el año entero; «2027-01», un mes.
@@ -316,6 +319,12 @@ export default function TorneosPage() {
     setIrA(null);
   }, [irA, items]);
 
+  // Varios jugadores apuntados desde la fila de un torneo (10/12/2026).
+  function apuntados(t, r) {
+    setHecho({ torneo: t.nombre, ...r });
+    setTick((n) => n + 1); cargar(); cargarPendientes(); cargarResumen();
+  }
+
   // Validar o quitar desde «Por validar».
   async function accionPendiente(fn) {
     setError("");
@@ -383,6 +392,12 @@ export default function TorneosPage() {
         <td className="td-coach" data-label="Acompaña">
           <AcompanaCell t={t} lunes={lunes} entrenadores={entrenadores} enSemana={enSemana}
             onGuardar={guardarCampo} puedeEditar={puedeEditar} />
+          {/* Debajo de los entrenadores, los jugadores (10/12/2026). */}
+          {apunta && !pasado && t.estado !== "CANCELADO" && (
+            <ApuntarJugadores torneoId={t.id} yaApuntados={t.jugadores.map((j) => j.jugador).filter(Boolean)}
+              onHecho={(r) => apuntados(t, r)}
+              ayuda={puedeEditar ? "" : "Lo valida tu head coach y después dirección."} />
+          )}
         </td>
         <td className="td-jug" data-label="Jugadores">
           <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar}
@@ -409,7 +424,9 @@ export default function TorneosPage() {
         <p className="help">
           Semana a semana: cada torneo sale en las semanas de sus fechas; la previa no cuenta y se indica en la fila. En «Acompaña»
           caben varios entrenadores («+ añadir otro entrenador…»); solo se ofrecen los que no están de vacaciones esas fechas
-          (ir de torneo no cuenta como vacaciones). Los jugadores se pueden
+          (ir de torneo no cuenta como vacaciones). Debajo, <b>«+ Apuntar jugadores…»</b>: se marcan varios a la vez,
+          ordenados por grupos (el tuyo primero); «Ver también los de baja» trae a los que están fuera una temporada.
+          Los jugadores se pueden
           <b> arrastrar de un torneo a otro</b> (en el móvil: tocar el jugador y luego el torneo de destino).
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach (los ha apuntado un
           entrenador o son dudas del Excel) y los <span className="jug-chip falta-dir">azules</span>, a dirección.
@@ -419,8 +436,8 @@ export default function TorneosPage() {
       ) : apunta ? (
         <p className="help">
           Semana a semana: cada torneo sale en todas las semanas que dura, con quién
-          acompaña y qué jugadores van. Para <b>apuntar a uno de tus jugadores</b>, abre el torneo y elígelo: lo valida tu
-          head coach y después dirección. Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head
+          acompaña y qué jugadores van. Para <b>apuntar a tus jugadores</b>, usa «+ Apuntar jugadores…» en la fila del
+          torneo (puedes marcar varios a la vez): lo valida tu head coach y después dirección. Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head
           coach y los <span className="jug-chip falta-dir">azules</span>, a dirección.
           {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
           primero los de Dani, luego los de Pablo y luego los de Santi.
@@ -497,6 +514,16 @@ export default function TorneosPage() {
         </div>
       )}
       {error && <p className="err">{error}</p>}
+      {hecho && (
+        <div className={`aviso-apuntar${hecho.saltados.length ? " con-saltados" : ""}`} role="status">
+          <span>
+            {hecho.apuntados ? <><b>{hecho.apuntados === 1 ? "1 jugador apuntado" : `${hecho.apuntados} jugadores apuntados`}</b> a «{hecho.torneo}».</>
+              : <>No se ha apuntado a nadie a «{hecho.torneo}».</>}
+            {hecho.saltados.length > 0 && <> No se pudo: {hecho.saltados.join("; ")}.</>}
+          </span>
+          <button type="button" className="btn ghost sm" onClick={() => setHecho(null)}>Cerrar</button>
+        </div>
+      )}
       {!items && !error && <p className="msg">Cargando torneos…</p>}
       {items && items.length === 0 && <p className="msg">No hay torneos con esos filtros.</p>}
 

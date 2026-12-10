@@ -61,15 +61,25 @@ def _torneos(jugador, mes):
 
 
 def jugadores_con_torneos(mes):
-    """Los que tienen algún torneo ese mes o el siguiente y siguen entrenando."""
+    """Los que tienen algún torneo ese mes o el siguiente y siguen entrenando.
+
+    También los de baja a los que alguien ha apuntado a propósito («Ver también
+    los de baja», 10/12/2026): están fuera una temporada y hay que mandarles el
+    calendario para cuando vuelvan. A quien se fue sin más no le llega."""
     fin = fin_del_tramo(mes)
     ids = (Participante.objects.filter(jugador__isnull=False, torneo__fecha_fin__gte=_desde(mes))
            .exclude(torneo__estado=Torneo.Estado.CANCELADO)
-           .values_list("jugador_id", "torneo__fecha_inicio", "torneo__qualy_inicio"))
-    con = {j for j, ini, q in ids if min(d for d in (ini, q) if d) <= fin}
+           .values_list("jugador_id", "torneo__fecha_inicio", "torneo__qualy_inicio", "aunque_de_baja"))
+    con, aunque_baja = set(), set()
+    for j, ini, q, baja_ok in ids:
+        if min(d for d in (ini, q) if d) <= fin:
+            con.add(j)
+            if baja_ok:
+                aunque_baja.add(j)
     # Los de Competición de tardes tienen la ficha inactiva, pero juegan torneos.
-    return (Jugador.objects.filter(Q(activo=True) | Q(escuela__solo_informes=True), pk__in=con)
-            .exclude(fecha_baja__lt=_desde(mes)).order_by("nombre"))
+    siguen = (Q(activo=True) | Q(escuela__solo_informes=True)) & ~Q(fecha_baja__lt=_desde(mes))
+    return (Jugador.objects.filter(pk__in=con).filter(siguen | Q(pk__in=aunque_baja))
+            .distinct().order_by("nombre"))
 
 
 # ---------------------------------------------------------------- quién valida

@@ -53,13 +53,21 @@ class TorneosTests(TestCase):
         self.assertEqual(self.api(self.u_pablo).get("/api/torneos/").status_code, 200)
         self.assertEqual(self.api(self.u_dir).get("/api/torneos/").status_code, 200)
 
-    def test_el_head_coach_apunta_a_los_suyos_y_no_a_los_de_otro(self):
+    def test_el_head_coach_apunta_a_cualquiera_pero_solo_mueve_lo_suyo(self):
+        # 10/12/2026: los head coaches apuntan a toda la academia; mover y
+        # quitar, los de su grupo y lo que apuntaron ellos.
         c = self.api(self.u_pablo)
         r = c.post("/api/torneos-participantes/", {"torneo": self.t1.id, "jugador": self.ana.id}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data["nombre"], "Ana")
         r = c.post("/api/torneos-participantes/", {"torneo": self.t1.id, "jugador": self.leo.id}, format="json")
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 201, r.data)
+        # Lo suyo lo mueve aunque sea de otro grupo…
+        r = c.patch(f"/api/torneos-participantes/{r.data['id']}/", {"torneo": self.t2.id}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        # …lo que apuntó otro de otro grupo, no.
+        p = Participante.objects.create(torneo=self.t1, jugador=self.leo, nombre="Leo", apuntado_por=self.u_dir)
+        self.assertEqual(c.delete(f"/api/torneos-participantes/{p.id}/").status_code, 403)
 
     def test_no_se_apunta_dos_veces(self):
         c = self.api(self.u_dir)
@@ -252,12 +260,12 @@ class EntrenadorApuntaTests(TestCase):
                          [("Ana", "Blas"), ("Iris", "Mario y Blas")])
         self.assertEqual(self.apuntar(self.u_blas, pau).status_code, 403)
         self.assertEqual(self.apuntar(self.u_blas, iris).status_code, 201)
-        # El head coach de Blas: su columna entera, no los que solo entrenan con él.
-        # (más las altas sin entrenador, que en la base de pruebas ya hay).
+        # El head coach de Blas: desde el 10/12/2026, toda la academia menos
+        # los invitados.
         nombres = {j["nombre"] for j in self.api(self.u_pablo).get("/api/torneos-participantes/jugadores/").data}
-        self.assertTrue({"Ana", "Iris"} <= nombres)
-        self.assertFalse({"Pau", "Leo", "Kira (invitado)"} & nombres)
-        self.assertEqual(self.apuntar(self.u_pablo, pau).status_code, 403)
+        self.assertTrue({"Ana", "Iris", "Pau", "Leo"} <= nombres)
+        self.assertNotIn("Kira (invitado)", nombres)
+        self.assertEqual(self.apuntar(self.u_pablo, pau).status_code, 201)
         nombres = {j["nombre"] for j in self.api(self.u_dir).get("/api/torneos-participantes/jugadores/").data}
         self.assertTrue({"Ana", "Iris", "Pau", "Leo"} <= nombres)
         self.assertNotIn("Kira (invitado)", nombres)
@@ -588,10 +596,11 @@ class PabloTodaLaAcademiaTests(TestCase):
                    self.api(self.u_pablo_gil).get("/api/torneos-participantes/jugadores/").data}
         self.assertTrue({"Ana", "Leo"} <= nombres)
         self.assertNotIn("Tito", nombres)
-        # El otro head coach, solo los de su grupo: Leo es de Mario.
+        # Desde el 10/12/2026 los demás head coaches también apuntan a todos
+        # (menos tardes).
         nombres = {j["nombre"] for j in self.api(self.u_pablo).get("/api/torneos-participantes/jugadores/").data}
-        self.assertIn("Ana", nombres)
-        self.assertNotIn("Leo", nombres)
+        self.assertTrue({"Ana", "Leo"} <= nombres)
+        self.assertNotIn("Tito", nombres)
 
     def test_apunta_mueve_y_quita_a_uno_de_otro_grupo(self):
         c = self.api(self.u_pablo_gil)

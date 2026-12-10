@@ -37,8 +37,8 @@ class ParticipanteSerializer(serializers.ModelSerializer):
                   "entrenador_ref", "entrenador", "detalle", "apuntado_por", "apuntado_por_nombre",
                   "apuntado_por_mi", "categoria", "fuera_de_categoria", "de_baja",
                   "espera", "validado_coach_por_nombre", "validado_coach_en",
-                  "confirmado_por_nombre", "confirmado_en"]
-        read_only_fields = ["apuntado_por", "validado_coach_en", "confirmado_en"]
+                  "confirmado_por_nombre", "confirmado_en", "aunque_de_baja"]
+        read_only_fields = ["apuntado_por", "validado_coach_en", "confirmado_en", "aunque_de_baja"]
         # La restricción (torneo, nombre) se comprueba abajo, una vez resuelto el
         # nombre a partir de la ficha; el validador automático obligaría a mandarlo.
         validators = []
