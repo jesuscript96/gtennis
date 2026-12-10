@@ -360,8 +360,10 @@ class TorneoViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             historial.registrar(request.user, f"Fusionar «{otro.nombre}» en «{t.nombre}»", t.id, otro.id)
             nombres = set(t.participantes.values_list("nombre", flat=True))
+            fichas = set(t.participantes.exclude(jugador=None).values_list("jugador_id", flat=True))
             for p in otro.participantes.all():
-                if p.nombre in nombres:
+                # Ya está si coincide el nombre o la ficha (pudo apuntarse con otro nombre).
+                if p.nombre in nombres or p.jugador_id in fichas:
                     p.delete()
                 else:
                     p.torneo = t
@@ -553,12 +555,14 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         detalle = str(request.data.get("detalle") or "").strip()[:200]
         con_baja = self._con_baja()
         ya = set(Participante.objects.filter(torneo=t).values_list("nombre", flat=True))
+        # Con su ficha aunque se apuntara con otro nombre (10/12/2026).
+        ya_fichas = set(Participante.objects.filter(torneo=t).exclude(jugador=None).values_list("jugador_id", flat=True))
         jugadores = (Jugador.objects.filter(pk__in=ids).select_related("entrenador_responsable", "escuela",
                                                                         "categoria_torneos")
                      .prefetch_related("cogestores").order_by("nombre"))
         ok, saltados = [], []
         for j in jugadores:
-            if j.nombre in ya:
+            if j.nombre in ya or j.id in ya_fichas:
                 saltados.append(f"{j.nombre}: ya está apuntado")
                 continue
             try:

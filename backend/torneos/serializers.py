@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.db.models import Q
 from rest_framework import serializers
 
 from academy.models import Entrenador
@@ -7,12 +8,14 @@ from academy.models import Entrenador
 from . import categorias as cats
 from .models import Participante, Torneo
 from .nivel import nivel_del_nombre, superficie_del_nombre
+from .nombres import nombre_visible
 from .orden import en_amarillo, orden_creador
 
 
 class ParticipanteSerializer(serializers.ModelSerializer):
     certeza_display = serializers.CharField(source="get_certeza_display", read_only=True)
-    # Opcional: si viene un jugador de la academia, el nombre se copia de su ficha.
+    # Opcional: si viene un jugador de la academia, el nombre es el de su ficha
+    # (siempre, aunque se mande otro: 10/12/2026).
     nombre = serializers.CharField(required=False, allow_blank=True, max_length=120)
     apuntado_por_nombre = serializers.SerializerMethodField()
     # Lo apuntó quien pregunta: el entrenador puede quitarlo mientras siga pendiente.
@@ -44,19 +47,26 @@ class ParticipanteSerializer(serializers.ModelSerializer):
         validators = []
 
     def validate(self, data):
-        # Si se manda un jugador de la academia sin nombre, el nombre es el suyo.
-        jugador = data.get("jugador")
-        if not data.get("nombre") and jugador is not None:
+        # Con un jugador de la academia, el nombre es el de su ficha.
+        jugador = data["jugador"] if "jugador" in data else (self.instance and self.instance.jugador)
+        if jugador is not None:
             data["nombre"] = jugador.nombre
         if not data.get("nombre") and not (self.instance and self.instance.nombre):
             raise serializers.ValidationError({"nombre": "Indica el jugador o escribe su nombre."})
         torneo = data.get("torneo") or (self.instance and self.instance.torneo)
         nombre = data.get("nombre") or (self.instance and self.instance.nombre)
-        repetido = Participante.objects.filter(torneo=torneo, nombre=nombre)
+        # Repetido: mismo nombre o la misma ficha (aunque se apuntara con otro nombre).
+        mismo = Q(nombre=nombre) | Q(jugador=jugador) if jugador is not None else Q(nombre=nombre)
+        repetido = Participante.objects.filter(mismo, torneo=torneo)
         if self.instance:
             repetido = repetido.exclude(pk=self.instance.pk)
         if repetido.exists():
             raise serializers.ValidationError({"nombre": f"{nombre} ya está apuntado a este torneo."})
+        return data
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["nombre"] = nombre_visible(instance)
         return data
 
     def get_categoria(self, obj):
@@ -234,7 +244,7 @@ class TorneoListaSerializer(TorneoSerializer):
 
     def get_jugadores(self, obj):
         from .circuito import espera_a
-        return [{"id": p.id, "nombre": p.nombre, "jugador": p.jugador_id, "certeza": p.certeza,
+        return [{"id": p.id, "nombre": nombre_visible(p), "jugador": p.jugador_id, "certeza": p.certeza,
                  "espera": espera_a(p.certeza),
                  "apuntado_por_nombre": nombre_de(p.apuntado_por), "de_baja": de_baja(p.jugador)}
                 for p in obj.participantes.all()]

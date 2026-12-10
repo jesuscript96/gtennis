@@ -78,9 +78,11 @@ def deshacer(cambio):
     ids_p = [p["id"] for e in foto_.values() if e for p in e["participantes"]]
     Participante.objects.filter(torneo_id__in=ids).delete()
     Participante.objects.filter(id__in=ids_p).delete()
-    jugadores = set(Jugador.objects.filter(
+    # Las que siguen existiendo, con el nombre de su ficha de hoy: deshacer no
+    # devuelve un nombre que ya se ha corregido (10/12/2026).
+    jugadores = dict(Jugador.objects.filter(
         id__in=[p["jugador_id"] for e in foto_.values() if e for p in e["participantes"] if p["jugador_id"]]
-    ).values_list("id", flat=True))
+    ).values_list("id", "nombre"))
     entrenadores = set(Entrenador.objects.values_list("id", flat=True))
     usuarios = set(User.objects.values_list("id", flat=True))
     nuevos = []
@@ -98,7 +100,12 @@ def deshacer(cambio):
         Torneo(pk=tid, created_at=creado, **campos).save()
         Torneo.objects.filter(pk=tid).update(created_at=creado)
         Torneo.objects.get(pk=tid).acompanantes.set([i for i in e["acompanantes"] if i in entrenadores])
+        usados = {p["nombre"] for p in e["participantes"]}
         for p in e["participantes"]:
+            ficha = jugadores.get(p["jugador_id"])
+            if ficha and ficha != p["nombre"] and ficha not in usados:
+                usados.add(ficha)
+                p = {**p, "nombre": ficha}
             # Quien apuntó o validó pudo dejar de existir; los vistos buenos
             # (25/11/2026) no vienen en las fotos anteriores y quedan vacíos.
             quienes = {k: (v if v in usuarios else None) for k, v in p.items() if k.endswith("_por_id")}
