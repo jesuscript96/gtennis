@@ -150,22 +150,63 @@ function Jugadores({ panel, onPanel }) {
   );
 }
 
-function PorValidar({ informes }) {
-  if (informes.length === 0) return <p className="msg">No hay informes pendientes de validar.</p>;
+// Alto rendimiento y después Competición de tardes en todas partes
+// (10/12/2026, Sergio: «me vuelvo loco para encontrar los informes para
+// validar»). Primero el circuito y, dentro, por validar, por enviar y validados.
+const CIRCUITOS = [
+  ["alto_rendimiento", "Alto rendimiento"],
+  ["tardes", "Competición de tardes"],
+  ["invitado", "Invitados"],
+];
+
+const AYUDA = {
+  alto_rendimiento: (
+    <>
+      El tenis lo hace el entrenador de su grupo y, si el preparador la hace, la física va en el mismo PDF.
+      Los validan <b>dirección</b> y el <b>head coach</b> de su color. Una vez validado, el entrenador se
+      reúne con el jugador y lo confirma; entonces se envía a la familia desde «Por enviar» (dirección y el
+      head coach pueden enviarlo antes).
+    </>
+  ),
+  tardes: (
+    <>
+      El informe trimestral: quien coordina asigna el entrenador del tenis y quien coordina la física, el
+      preparador (en «Jugadores»). La física es opcional, pero si se empieza hay que terminarla antes de
+      aprobarlo. Lo valida quien tiene la función «Valida informes»; después, la reunión con el jugador y el
+      envío a la familia. El siguiente toca a los 90 días de validarlo.
+    </>
+  ),
+  invitado: (
+    <>
+      Dirección elige quién evalúa a cada invitado (tenis y física). Los validan dirección y el head coach del
+      entrenador que lo evalúa, y no pasan por reunión: aprobado, se envía a la familia.
+    </>
+  ),
+};
+
+const desde = (fecha) => fmtLarga(fecha.slice(0, 10));
+const busca = (lista, q) => (q ? lista.filter((i) => i.jugador_nombre.toLowerCase().includes(q)) : lista);
+
+function Vacio({ q, children }) {
+  return <p className="msg">{q ? "Nadie con ese nombre aquí." : children}</p>;
+}
+
+function PorValidar({ informes, q }) {
+  const lista = busca(informes, q);
+  if (lista.length === 0) return <Vacio q={q}>No hay informes pendientes de validar.</Vacio>;
   return (
     <ul className="eval-lista">
-      {informes.map((i) => (
+      {lista.map((i) => (
         <li key={i.id}>
           <Link href={`/informes/${i.id}`} className="card">
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
-              {i.circuito === "invitado" ? "Invitado · " : ""}
               {i.fisica_opcional
-                ? `${i.circuito === "alto_rendimiento" ? "Alto rendimiento · " : ""}Tenis: ${i.tenis?.evaluador || "—"}${i.fisica ? ` · Físico: ${i.fisica.evaluador || "—"}${i.fisica.estado === "TERMINADA" ? "" : " (a medias)"}` : " · sin física"}`
+                ? `Tenis: ${i.tenis?.evaluador || "—"}${i.fisica ? ` · Físico: ${i.fisica.evaluador || "—"}${i.fisica.estado === "TERMINADA" ? "" : " (a medias)"}` : " · sin física"}`
                 : `Tenis: ${i.tenis?.evaluador || "—"} · Físico: ${i.fisica?.evaluador || "—"}`}
               {i.version > 1 && ` · corregido (v${i.version})`}
             </span>
-            <span className="pill pend">Desde {fmtLarga(i.actualizado.slice(0, 10))}</span>
+            <span className="pill pend">Desde {desde(i.actualizado)}</span>
           </Link>
         </li>
       ))}
@@ -176,9 +217,10 @@ function PorValidar({ informes }) {
 /** Los aprobados que aún no han salido hacia la familia (24/11/2026), para quien los envía:
  * antes se quedaban en «Validados» sin que nadie lo supiera. Desde el 02/12/2026, primero
  * los que ya tienen hecha la reunión con el jugador; los demás, con cómo va la reunión. */
-function PorEnviar({ informes }) {
-  if (informes.length === 0) return <p className="msg">No hay informes aprobados esperando a enviarse.</p>;
-  const ordenados = [...informes].sort((a, b) => Number(a.falta_reunion) - Number(b.falta_reunion));
+function PorEnviar({ informes, q }) {
+  const lista = busca(informes, q);
+  if (lista.length === 0) return <Vacio q={q}>No hay informes aprobados esperando a enviarse.</Vacio>;
+  const ordenados = [...lista].sort((a, b) => Number(a.falta_reunion) - Number(b.falta_reunion));
   return (
     <ul className="eval-lista">
       {ordenados.map((i) => (
@@ -186,8 +228,7 @@ function PorEnviar({ informes }) {
           <Link href={`/informes/${i.id}`} className="card">
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
-              {{ alto_rendimiento: "Alto rendimiento", invitado: "Invitado" }[i.circuito] || "Competición de tardes"}
-              {i.validado_por_nombre && ` · aprobado por ${i.validado_por_nombre}`}
+              {i.validado_por_nombre ? `Aprobado por ${i.validado_por_nombre}` : "Aprobado"}
               {i.destinatarios.length === 0 && " · falta el correo de la familia"}
               {i.falta_reunion && i.reunion?.entrenador && ` · se reúne ${i.reunion.entrenador}`}
             </span>
@@ -195,8 +236,8 @@ function PorEnviar({ informes }) {
               <span className={`pill ${estadoReunion(i.reunion)[1]}`}>{estadoReunion(i.reunion)[0]}</span>
             )}
             {i.envio_programado
-              ? <span className="pill ok">Sale el {fmtLarga(i.envio_programado.slice(0, 10))} a las 8:30</span>
-              : !i.falta_reunion && <span className="pill pend">Desde {fmtLarga((i.validado_en || i.actualizado).slice(0, 10))}</span>}
+              ? <span className="pill ok">Sale el {desde(i.envio_programado)} a las 8:30</span>
+              : !i.falta_reunion && <span className="pill pend">Desde {desde(i.validado_en || i.actualizado)}</span>}
           </Link>
         </li>
       ))}
@@ -204,106 +245,158 @@ function PorEnviar({ informes }) {
   );
 }
 
+/** Todos los validados (10/12/2026), con dónde está su PDF y si ya ha salido hacia la familia. */
+function Validados({ informes, q, carpeta, drive }) {
+  const lista = busca(informes, q);
+  return (
+    <>
+      {carpeta && (
+        <div className="inf-donde">
+          <b>¿Dónde se guardan?</b> Al validarlo, el PDF pasa a la carpeta <b>«Validados»</b> del Drive del
+          club{drive?.cuenta ? <> (en «Mi unidad» de {drive.cuenta})</> : null}:
+          <span className="inf-ruta">{carpeta.validados}</span>
+          Mientras espera, está en <span className="inf-ruta en-linea">«{carpeta.pendientes.split(" › ").pop()}»</span>
+          de la misma carpeta. Además se envía por correo a la familia (desde «Por enviar»). Aquí tienes todos los
+          validados, cada uno con su PDF.
+          {drive && !drive.activo && <span className="muted"> (Drive no está conectado en este servidor.)</span>}
+        </div>
+      )}
+      {lista.length === 0 ? <Vacio q={q}>Todavía no hay informes validados.</Vacio> : (
+        <ul className="inf-validados">
+          {lista.map((i) => (
+            <li key={i.id} className="card">
+              <Link href={`/informes/${i.id}`} className="eval-lista-nombre">{i.jugador_nombre}</Link>
+              <span className="eval-lista-meta">
+                Validado el {desde(i.validado_en || i.actualizado)}
+                {i.validado_por_nombre && ` por ${i.validado_por_nombre}`}
+              </span>
+              {i.enviado_en
+                ? <span className="pill ok">Enviado el {desde(i.enviado_en)}</span>
+                : i.envio_programado
+                  ? <span className="pill ok">Sale el {desde(i.envio_programado)}</span>
+                  : <span className="pill pend">Sin enviar</span>}
+              {i.drive_url
+                ? <a className="btn ghost sm" href={i.drive_url} target="_blank" rel="noreferrer">PDF en Drive</a>
+                : <Link className="btn ghost sm" href={`/informes/${i.id}`}>Ver</Link>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function vistasDe(c, panel) {
+  return [
+    ...(panel.puede_validar ? [["validar", "Por validar"]] : []),
+    ...(panel.puede_enviar ? [["enviar", "Por enviar"]] : []),
+    ["validados", "Validados"],
+    ...(c === "tardes" && panel.ve_tardes ? [["jugadores", "Jugadores"]] : []),
+    ...(c === "invitado" && panel.ve_invitados ? [["asignar", "Quién los evalúa"]] : []),
+  ];
+}
+
 function Informes() {
   const params = useSearchParams();
+  const router = useRouter();
   const [panel, setPanel] = useState(null);
   const [pendientes, setPendientes] = useState([]);
-  const [porEnviar, setPorEnviar] = useState([]);
-  const [vista, setVista] = useState(["validar", "enviar", "invitados"].includes(params.get("vista")) ? params.get("vista") : "jugadores");
+  const [validados, setValidados] = useState([]);
+  const [eleccion, setEleccion] = useState({ circuito: params.get("circuito"), vista: params.get("vista") });
+  const [q, setQ] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     getPanelInformes().then((p) => {
       setPanel(p);
       if (p.puede_validar) {
-        getInformes({ estado: "PENDIENTE" }).then((l) => setPendientes(l.filter((i) => i.puede_validar))).catch(() => {});
+        getInformes({ estado: "PENDIENTE" }).then((l) => setPendientes(
+          l.filter((i) => i.puede_validar).sort((a, b) => a.actualizado.localeCompare(b.actualizado)),
+        )).catch(() => {});
       }
-      if (p.puede_enviar) {
-        getInformes({ estado: "VALIDADO" }).then((l) => setPorEnviar(l.filter((i) => !i.enviado_en && i.puede_enviar))).catch(() => {});
-      }
+      getInformes({ estado: "VALIDADO" }).then((l) => setValidados(
+        l.sort((a, b) => (b.validado_en || b.actualizado).localeCompare(a.validado_en || a.actualizado)),
+      )).catch(() => {});
     }).catch((e) => setError(e.message));
   }, []);
 
   if (error) return <p className="err">{error}</p>;
   if (!panel) return <p className="msg">Cargando…</p>;
 
-  // El head coach (12/11/2026) solo entra a validar los de Alto rendimiento de
-  // su color y, desde el 25/11/2026, a enviarlos a la familia.
-  if (!panel.ve_tardes) {
-    const enviar = vista === "enviar" && panel.puede_enviar;
-    return (
-      <div>
-        <div className="page-head"><h1>Informes</h1></div>
-        <p className="help">
-          Los informes de <b>Alto rendimiento</b> de tu color y los de los <b>invitados</b> que evalúa un
-          entrenador tuyo (o tú). En «Por validar», los que esperan tu visto
-          bueno: ábrelos, revisa el PDF y apruébalos o devuélvelos al entrenador con una nota. Una vez
-          aprobado, el entrenador se reúne con el jugador para comentárselo y lo confirma; entonces lo
-          envías a la familia desde «Por enviar», ahora o mañana a las 8:30 (si hace falta, puedes enviarlo
-          sin esperar a la reunión). Los de invitados no pasan por reunión. Dirección también puede
-          validarlos y enviarlos.
-        </p>
-        {panel.puede_enviar && (
-          <div className="tabs-inv" role="tablist">
-            <button type="button" role="tab" aria-selected={!enviar}
-              className={`chip${!enviar ? " on" : ""}`} onClick={() => setVista("validar")}>
-              Por validar{pendientes.length > 0 && <span className="nav-badge">{pendientes.length}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={enviar}
-              className={`chip${enviar ? " on" : ""}`} onClick={() => setVista("enviar")}>
-              Por enviar{porEnviar.length > 0 && <span className="nav-badge">{porEnviar.length}</span>}
-            </button>
-          </div>
-        )}
-        {enviar ? <PorEnviar informes={porEnviar} /> : <PorValidar informes={pendientes} />}
-      </div>
-    );
+  const porEnviar = panel.puede_enviar ? validados.filter((i) => !i.enviado_en && i.puede_enviar) : [];
+  const hay = (c) => pendientes.some((i) => i.circuito === c) || validados.some((i) => i.circuito === c);
+  const circuitos = CIRCUITOS.filter(([c]) => (
+    c === "alto_rendimiento" ? panel.ve_alto_rendimiento || hay(c)
+      : c === "tardes" ? panel.ve_tardes
+        : panel.ve_invitados || hay(c)));
+  const delCircuito = (l, c) => l.filter((i) => i.circuito === c);
+
+  // Enlaces de antes: ?vista=invitados es el reparto de invitados.
+  const pedido = eleccion.vista === "invitados" ? { circuito: "invitado", vista: "asignar" } : eleccion;
+  const circuito = circuitos.some(([c]) => c === pedido.circuito) ? pedido.circuito
+    : (circuitos.find(([c]) => delCircuito(pendientes, c).length) || circuitos[0] || [null])[0];
+  if (!circuito) return <p className="msg">No tienes informes que ver.</p>;
+  const vistas = vistasDe(circuito, panel);
+  const pendC = delCircuito(pendientes, circuito);
+  const enviarC = delCircuito(porEnviar, circuito);
+  const validadosC = delCircuito(validados, circuito);
+  const vista = vistas.some(([v]) => v === pedido.vista) ? pedido.vista
+    : panel.puede_validar && pendC.length ? "validar"
+      : circuito === "tardes" && panel.ve_tardes ? "jugadores"
+        : vistas[0][0];
+
+  // Lo elegido queda en la dirección: al volver de un informe se sigue donde se estaba.
+  function elegir(c, v) {
+    setEleccion({ circuito: c, vista: v });
+    const u = new URLSearchParams({ circuito: c, ...(v ? { vista: v } : {}) });
+    router.replace(`/informes?${u}`, { scroll: false });
   }
+  const cuenta = { validar: pendC.length, enviar: enviarC.length, validados: validadosC.length };
+  const conBuscador = ["validar", "enviar", "validados"].includes(vista);
 
   return (
     <div>
       <div className="page-head"><h1>Informes</h1></div>
-      <p className="help">
-        El informe trimestral de cada jugador de <b>Competición de tardes</b>: la evaluación de tenis y la
-        de preparación física van en un solo PDF. Quien coordina asigna a cada jugador el entrenador que
-        hace su parte de tenis, y quien coordina la preparación física, el preparador de la parte física
-        (también en Evaluaciones físicas). Cuando el tenis está terminado, se avisa a quien coordina y pasa
-        a validar; la física es opcional: si el preparador la hace, va en el mismo PDF (si la empieza, hay que
-        terminarla antes de aprobarlo). Para validar, quien tiene la función «Valida informes» lo aprueba (y lo envía a la familia) o lo
-        devuelve con una nota. Los de <b>Alto rendimiento</b> (el tenis lo hace el entrenador de su
-        grupo; la preparación física se suma si el preparador la hace) los validan y los envían <b>dirección</b> y el <b>head coach</b> de
-        su color, también aquí en «Por validar». Una vez validado, el entrenador que hizo el tenis se
-        reúne con el jugador para comentárselo y lo confirma; después se envía a la familia desde «Por
-        enviar» (dirección y el head coach pueden enviarlo antes). El siguiente toca a los 90 días de validarlo.
-      </p>
-      {(panel.puede_validar || panel.puede_enviar || panel.ve_invitados) && (
-        <div className="tabs-inv" role="tablist">
-          <button type="button" role="tab" aria-selected={vista === "jugadores"}
-            className={`chip${vista === "jugadores" ? " on" : ""}`} onClick={() => setVista("jugadores")}>Jugadores</button>
-          {panel.puede_validar && (
-            <button type="button" role="tab" aria-selected={vista === "validar"}
-              className={`chip${vista === "validar" ? " on" : ""}`} onClick={() => setVista("validar")}>
-              Por validar{pendientes.length > 0 && <span className="nav-badge">{pendientes.length}</span>}
-            </button>
-          )}
-          {panel.puede_enviar && (
-            <button type="button" role="tab" aria-selected={vista === "enviar"}
-              className={`chip${vista === "enviar" ? " on" : ""}`} onClick={() => setVista("enviar")}>
-              Por enviar{porEnviar.length > 0 && <span className="nav-badge">{porEnviar.length}</span>}
-            </button>
-          )}
-          {panel.ve_invitados && (
-            <button type="button" role="tab" aria-selected={vista === "invitados"}
-              className={`chip${vista === "invitados" ? " on" : ""}`} onClick={() => setVista("invitados")}>
-              Invitados
-            </button>
-          )}
+      {circuitos.length > 1 ? (
+        <div className="inf-circuitos" role="tablist" aria-label="Circuito">
+          {circuitos.map(([c, t]) => {
+            const n = delCircuito(pendientes, c).length;
+            return (
+              <button key={c} type="button" role="tab" aria-selected={c === circuito}
+                className={`inf-circuito${c === circuito ? " on" : ""}`} onClick={() => elegir(c, null)}>
+                {t}
+                {n > 0 && <span className="nav-badge" title={`${n} por validar`}>{n}</span>}
+              </button>
+            );
+          })}
         </div>
-      )}
-      {vista === "validar" && panel.puede_validar ? <PorValidar informes={pendientes} />
-        : vista === "enviar" && panel.puede_enviar ? <PorEnviar informes={porEnviar} />
-          : vista === "invitados" && panel.ve_invitados ? <InvitadosInformes jugadorInicial={params.get("jugador")} />
-            : <Jugadores panel={panel} onPanel={setPanel} />}
+      ) : <h2 className="inf-circuito-titulo">{circuitos[0][1]}</h2>}
+      <p className="help">{AYUDA[circuito]}</p>
+      <div className="inf-filtros">
+        <div className="tabs-inv" role="tablist">
+          {vistas.map(([v, t]) => (
+            <button key={v} type="button" role="tab" aria-selected={v === vista}
+              className={`chip${v === vista ? " on" : ""}`} onClick={() => elegir(circuito, v)}>
+              {t}
+              {v === "validar" && cuenta.validar > 0 && <span className="nav-badge">{cuenta.validar}</span>}
+              {v === "enviar" && cuenta.enviar > 0 && <span className="nav-badge">{cuenta.enviar}</span>}
+              {v === "validados" && <span className="inf-cuenta"> · {cuenta.validados}</span>}
+            </button>
+          ))}
+        </div>
+        {conBuscador && (
+          <input className="eval-busca" type="search" placeholder="Buscar jugador"
+            value={q} onChange={(e) => setQ(e.target.value)} />
+        )}
+      </div>
+      {vista === "validar" ? <PorValidar informes={pendC} q={q.trim().toLowerCase()} />
+        : vista === "enviar" ? <PorEnviar informes={enviarC} q={q.trim().toLowerCase()} />
+          : vista === "validados" ? (
+            <Validados informes={validadosC} q={q.trim().toLowerCase()}
+              carpeta={panel.drive?.rutas?.[circuito]} drive={panel.drive} />
+          )
+            : vista === "asignar" ? <InvitadosInformes jugadorInicial={params.get("jugador")} />
+              : <Jugadores panel={panel} onPanel={setPanel} />}
     </div>
   );
 }

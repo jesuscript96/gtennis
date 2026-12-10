@@ -628,6 +628,12 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 "ultimo": None if ult is None else {"id": ult.id, "fecha": str(timezone.localtime(ult.validado_en).date())},
             })
         return Response({"jugadores": out, "ve_tardes": ve_ct,
+                         # Alto rendimiento y Competición de tardes por separado
+                         # (10/12/2026): quién ve la parte de Alto rendimiento y
+                         # dónde acaba cada informe validado.
+                         "ve_alto_rendimiento": (es_direccion(request.user) or envia_informes(request.user)
+                                                 or es_coach(request.user)),
+                         "drive": drive.carpetas(),
                          "puede_validar": valida_informes(request.user) or valida_alto_rendimiento(request.user),
                          # El head coach envía los de Alto rendimiento de su color (25/11/2026).
                          "puede_enviar": envia_informes(request.user) or es_coach(request.user),

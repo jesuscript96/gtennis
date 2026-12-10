@@ -2328,3 +2328,49 @@ tr.fila-seccion td b { color: var(--text); }
     background: var(--surface); border: 1px solid var(--border-strong);
   }
 }
+
+/* ---- Informes por circuito (10/12/2026): Alto rendimiento → Competición de tardes → Invitados ---- */
+.inf-circuitos {
+  display: flex; gap: 0; margin: 0 0 14px; border-bottom: 1px solid var(--border); overflow-x: auto;
+}
+.inf-circuito {
+  display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px 9px; white-space: nowrap;
+  background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 500; color: var(--muted);
+}
+.inf-circuito:hover { color: var(--text); }
+.inf-circuito.on { color: var(--text); border-bottom-color: var(--accent); }
+.inf-circuito-titulo { font-size: 17px; font-weight: 600; margin: 0 0 8px; }
+.inf-cuenta { color: var(--muted); font-weight: 400; }
+.chip.on .inf-cuenta { color: inherit; opacity: .8; }
+.inf-filtros + .eval-lista, .inf-filtros + .inf-validados, .inf-filtros + .inf-donde, .inf-filtros + .msg { margin-top: 12px; }
+.inf-donde {
+  margin: 12px 0; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2);
+  border: 1px solid var(--border); font-size: 13.5px; line-height: 1.55; color: var(--text);
+}
+.inf-ruta {
+  display: block; margin: 6px 0; padding: 6px 9px; border-radius: 6px; background: var(--surface);
+  border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.inf-ruta.en-linea { display: inline; margin: 0; padding: 1px 6px; }
+.inf-validados { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.inf-validados li {
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 12px; padding: 10px 16px;
+}
+.inf-validados li .btn { justify-self: end; }
+.inf-validados .eval-lista-nombre { color: inherit; text-decoration: none; }
+.inf-validados .eval-lista-nombre:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .inf-circuito { padding: 9px 11px 8px; font-size: 14px; }
+  .inf-validados li { grid-template-columns: 1fr auto; }
+  .inf-validados .eval-lista-meta { grid-column: 1; grid-row: 2; }
+  .inf-validados li .pill { grid-column: 1; grid-row: 3; justify-self: start; }
+  .inf-validados li .btn { grid-row: 1 / 4; grid-column: 2; align-self: center; }
+}
+
+/* Evaluaciones por circuito (10/12/2026) */
+.eval-filtros { margin-bottom: 4px; }
+.eval-seccion { margin-top: 18px; }
+.eval-seccion-titulo { font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text); margin: 0 0 8px; }
+.eval-seccion-titulo span { color: var(--muted); font-weight: 500; }

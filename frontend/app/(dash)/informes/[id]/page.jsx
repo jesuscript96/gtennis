@@ -286,7 +286,7 @@ export default function InformePage() {
     <div>
       <div className="page-head">
         <h1>{inf.jugador_nombre}<span className="h1-sub"> · informe{inf.version > 1 ? ` v${inf.version}` : ""}</span></h1>
-        <Link href={inf.circuito === "invitado" && user?.gestion_deportiva ? "/informes?vista=invitados" : "/informes"}
+        <Link href={`/informes?circuito=${inf.circuito}`}
           className="btn ghost sm">Todos los informes</Link>
       </div>
 

@@ -3,7 +3,7 @@ from rest_framework import serializers
 from academy.models import Escuela, Jugador
 
 from . import catalogo
-from .models import DatosInforme, Evaluacion, EvaluacionFisica, FotoJugador, Informe
+from .models import DatosInforme, Evaluacion, EvaluacionFisica, FotoJugador, Informe, circuito_de
 
 
 class _ConInforme:
@@ -23,6 +23,15 @@ class _ConInforme:
                 # La reunión con el jugador (02/12/2026): el entrenador la lleva desde Evaluaciones.
                 "enviado_en": inf.enviado_en,
                 "reunion": informes.datos_reunion(inf, req.user if req else None)}
+
+
+class _ConCircuito:
+    """Alto rendimiento, Competición de tardes o invitado (10/12/2026): para
+    separarlos en las listas. El del informe si lo hay; si no, el del jugador."""
+
+    def get_circuito(self, ev):
+        inf = getattr(ev, "informe", None)
+        return inf.circuito if inf is not None else circuito_de(ev.jugador)
 
 
 class _ConTexto:
@@ -70,7 +79,7 @@ CAMPOS_TEXTO = ["formato", "texto_original", "texto", "texto_base", "texto_al_di
 SOLO_LECTURA_TEXTO = ["formato", "texto_base"]
 
 
-class EvaluacionSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
+class EvaluacionSerializer(_ConTexto, _ConInforme, _ConCircuito, serializers.ModelSerializer):
     jugador_nombre = serializers.CharField(source="jugador.nombre", read_only=True)
     puntuados = serializers.SerializerMethodField()
     puede_editar = serializers.SerializerMethodField()
@@ -78,6 +87,7 @@ class EvaluacionSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
     informe = serializers.SerializerMethodField()
     idioma_familia = serializers.SerializerMethodField()
     de_tardes = serializers.SerializerMethodField()
+    circuito = serializers.SerializerMethodField()
     texto_al_dia = serializers.SerializerMethodField()
 
     class Meta:
@@ -85,7 +95,7 @@ class EvaluacionSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
         fields = ["id", "jugador", "jugador_nombre", "evaluador", "nombre_evaluador", "fecha", "idioma",
                   "estado", "puntuaciones", "comentarios", "fortalezas", "mejoras", "fortalezas_original",
                   "mejoras_original", "idioma_familia", "puntuados",
-                  "puede_editar", "puede_borrar", "drive_url", "informe", "de_tardes", "escala", "creada",
+                  "puede_editar", "puede_borrar", "drive_url", "informe", "de_tardes", "circuito", "escala", "creada",
                   "actualizada", "terminada_en", *CAMPOS_TEXTO]
         read_only_fields = ["evaluador", "nombre_evaluador", "estado", "drive_url", "escala", "creada",
                             "actualizada", "terminada_en", *SOLO_LECTURA_TEXTO]
@@ -166,18 +176,20 @@ class EvaluacionSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
         return super().update(instance, data)
 
 
-class EvaluacionFisicaSerializer(_ConTexto, _ConInforme, serializers.ModelSerializer):
+class EvaluacionFisicaSerializer(_ConTexto, _ConInforme, _ConCircuito, serializers.ModelSerializer):
     jugador_nombre = serializers.CharField(source="jugador.nombre", read_only=True)
     puntuados = serializers.SerializerMethodField()
     puede_editar = serializers.SerializerMethodField()
     puede_borrar = serializers.SerializerMethodField()
     informe = serializers.SerializerMethodField()
+    circuito = serializers.SerializerMethodField()
     texto_al_dia = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluacionFisica
         fields = ["id", "jugador", "jugador_nombre", "evaluador", "nombre_evaluador", "fecha", "estado",
-                  "puntuaciones", "escala", "textos", "puntuados", "puede_editar", "puede_borrar", "informe", "creada",
+                  "puntuaciones", "escala", "textos", "puntuados", "puede_editar", "puede_borrar", "informe", "circuito",
+                  "creada",
                   "actualizada", "terminada_en", *CAMPOS_TEXTO]
         read_only_fields = ["evaluador", "nombre_evaluador", "estado", "escala", "creada", "actualizada", "terminada_en",
                             *SOLO_LECTURA_TEXTO]

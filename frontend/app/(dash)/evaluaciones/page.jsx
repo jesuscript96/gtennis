@@ -26,6 +26,32 @@ function Grupos({ grupos, opcion }) {
   return llenos.map(([t, l]) => <optgroup key={t} label={t}>{l.map(opcion)}</optgroup>);
 }
 
+// Alto rendimiento, después Competición de tardes y los invitados, en todas
+// partes (10/12/2026, Sergio): en el desplegable y en la lista.
+const CIRCUITOS = [["alto_rendimiento", "Alto rendimiento"], ["tardes", "Competición de tardes"], ["invitado", "Invitados"]];
+
+function PorCircuito({ lista, fila }) {
+  return CIRCUITOS.map(([c, titulo]) => {
+    const suyas = lista.filter((e) => (e.circuito || "alto_rendimiento") === c);
+    if (suyas.length === 0) return null;
+    return (
+      <section key={c} className="eval-seccion">
+        <h2 className="eval-seccion-titulo">{titulo} <span>· {suyas.length}</span></h2>
+        <ul className="eval-lista">{suyas.map(fila)}</ul>
+      </section>
+    );
+  });
+}
+
+// En qué punto está cada evaluación de tenis, para filtrar la lista.
+const ESTADOS = [
+  ["todas", "Todas", () => true],
+  ["medias", "A medias", (e) => e.estado === "BORRADOR"],
+  ["validar", "Por validar", (e) => e.estado !== "BORRADOR" && e.informe?.estado === "PENDIENTE"],
+  ["devueltas", "Devueltas", (e) => e.informe?.estado === "DEVUELTO"],
+  ["validadas", "Validadas", (e) => e.informe?.estado === "VALIDADO"],
+];
+
 function EstadoEvaluacion({ e }) {
   if (e.estado === "BORRADOR") return <span className="pill pend">A medias{e.formato === "TEXTO" ? "" : ` · ${e.puntuados}/34`}</span>;
   const [texto, pill] = ESTADO_INFORME[e.informe?.estado] || ["Terminada", "ok"];
@@ -75,6 +101,7 @@ function Tenis({ pestanas }) {
   const [jugadores, setJugadores] = useState([]);
   const [elegido, setElegido] = useState(params.get("jugador") || "");
   const [busca, setBusca] = useState("");
+  const [estado, setEstado] = useState("todas");
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState("");
 
@@ -96,8 +123,10 @@ function Tenis({ pestanas }) {
   }
 
   const q = busca.trim().toLowerCase();
-  const lista = (evaluaciones || []).filter((e) =>
+  const buscadas = (evaluaciones || []).filter((e) =>
     !q || e.jugador_nombre.toLowerCase().includes(q) || e.nombre_evaluador.toLowerCase().includes(q));
+  const cuenta = Object.fromEntries(ESTADOS.map(([k, , f]) => [k, buscadas.filter(f).length]));
+  const lista = buscadas.filter(ESTADOS.find(([k]) => k === estado)[2]);
   const cambiaReunion = (evId, reunion) => setEvaluaciones((l) => l.map((e) => (
     e.id === evId ? { ...e, informe: { ...e.informe, reunion } } : e)));
   // Competición de tardes va aparte en el desplegable (27/10/2026).
@@ -131,7 +160,7 @@ function Tenis({ pestanas }) {
         <div className="eval-nueva-fila">
           <select id="eval-jugador" value={elegido} onChange={(e) => setElegido(e.target.value)}>
             <option value="">Elige jugador…</option>
-            <Grupos grupos={[["Competición de tardes", tardes], ["Alto rendimiento", resto],
+            <Grupos grupos={[["Alto rendimiento", resto], ["Competición de tardes", tardes],
               ["Invitados", invitados]]} opcion={opcion} />
           </select>
           <button type="button" className="btn" disabled={!elegido || creando} onClick={empezar}>
@@ -147,12 +176,22 @@ function Tenis({ pestanas }) {
       {evaluaciones === null ? <p className="msg">Cargando…</p> : (
         <>
           {evaluaciones.length > 0 && (
-            <input className="eval-busca" type="search" placeholder="Buscar jugador o entrenador"
-              value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <div className="inf-filtros eval-filtros">
+              <input className="eval-busca" type="search" placeholder="Buscar jugador o entrenador"
+                value={busca} onChange={(e) => setBusca(e.target.value)} />
+              <div className="tabs-inv">
+                {ESTADOS.filter(([k]) => k === "todas" || cuenta[k] > 0 || k === estado).map(([k, t]) => (
+                  <button key={k} type="button" className={`chip${estado === k ? " on" : ""}`} onClick={() => setEstado(k)}>
+                    {t} · {cuenta[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
-          {lista.length === 0 ? <p className="msg">Todavía no hay evaluaciones.</p> : (
-            <ul className="eval-lista">
-              {lista.map((e) => (
+          {lista.length === 0
+            ? <p className="msg">{evaluaciones.length ? "Ninguna con ese filtro." : "Todavía no hay evaluaciones."}</p>
+            : (
+              <PorCircuito lista={lista} fila={(e) => (
                 <li key={e.id}>
                   <Link href={`/evaluaciones/${e.id}`} className="card">
                     <span className="eval-lista-nombre">{e.jugador_nombre}</span>
@@ -162,9 +201,8 @@ function Tenis({ pestanas }) {
                     <EstadoEvaluacion e={e} />
                   </Link>
                 </li>
-              ))}
-            </ul>
-          )}
+              )} />
+            )}
         </>
       )}
     </div>
@@ -252,7 +290,7 @@ function FisicoHechas() {
         <div className="eval-nueva-fila">
           <select id="fis-jugador" value={elegido} onChange={(e) => setElegido(e.target.value)}>
             <option value="">Elige jugador…</option>
-            <Grupos grupos={[["Competición de tardes", tardes], ["Alto rendimiento", resto],
+            <Grupos grupos={[["Alto rendimiento", resto], ["Competición de tardes", tardes],
               ["Invitados", invitados]]} opcion={opcion} />
           </select>
           <button type="button" className="btn" disabled={!elegido || creando} onClick={empezar}>
@@ -273,19 +311,17 @@ function FisicoHechas() {
               value={busca} onChange={(e) => setBusca(e.target.value)} />
           )}
           {lista.length === 0 ? <p className="msg">Todavía no hay evaluaciones físicas.</p> : (
-            <ul className="eval-lista">
-              {lista.map((e) => (
-                <li key={e.id}>
-                  <Link href={`/evaluaciones/fisica/${e.id}`} className="card">
-                    <span className="eval-lista-nombre">{e.jugador_nombre}</span>
-                    <span className="eval-lista-meta">{fmtLarga(e.fecha)} · {e.nombre_evaluador}</span>
-                    {e.estado === "BORRADOR"
-                      ? <span className="pill pend">A medias{e.formato === "TEXTO" ? "" : ` · ${e.puntuados}/11`}</span>
-                      : <span className="pill ok">Terminada</span>}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <PorCircuito lista={lista} fila={(e) => (
+              <li key={e.id}>
+                <Link href={`/evaluaciones/fisica/${e.id}`} className="card">
+                  <span className="eval-lista-nombre">{e.jugador_nombre}</span>
+                  <span className="eval-lista-meta">{fmtLarga(e.fecha)} · {e.nombre_evaluador}</span>
+                  {e.estado === "BORRADOR"
+                    ? <span className="pill pend">A medias{e.formato === "TEXTO" ? "" : ` · ${e.puntuados}/11`}</span>
+                    : <span className="pill ok">Terminada</span>}
+                </Link>
+              </li>
+            )} />
           )}
         </>
       )}

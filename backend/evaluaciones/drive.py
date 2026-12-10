@@ -163,6 +163,21 @@ def sacar_de_papelera(file_id):
 SUBCARPETA = {"pendientes": "Pendientes de validar", "validados": "Validados y enviados"}
 
 
+def carpetas():
+    """Dónde se guardan los PDF de cada circuito, para enseñarlo en Informes
+    (10/12/2026, Sergio: «si los valido, ¿dónde van?»). Con la cuenta del club
+    (lo de producción): su ruta › «Por validar» | «Validados». Sin ella, la
+    unidad compartida: Escuela › Jugador › subcarpeta."""
+    if ct_configurado() or not configurado():
+        base = {"alto_rendimiento": settings.DRIVE_AR_RUTA, "tardes": settings.DRIVE_CT_RUTA,
+                "invitado": settings.DRIVE_INV_RUTA}
+        return {"activo": ct_configurado(), "cuenta": settings.DRIVE_CT_USUARIO,
+                "rutas": {c: {d: f"{r} › {CARPETA_CT[d]}" for d in CARPETA_CT} for c, r in base.items()}}
+    return {"activo": True, "cuenta": "",
+            "rutas": {c: {d: f"{'Invitados' if c == 'invitado' else 'su escuela'} › el jugador › {SUBCARPETA[d]}"
+                          for d in SUBCARPETA} for c in ("alto_rendimiento", "tardes", "invitado")}}
+
+
 def _escapar(nombre):
     return nombre.replace("\\", "\\\\").replace("'", "\\'")
 

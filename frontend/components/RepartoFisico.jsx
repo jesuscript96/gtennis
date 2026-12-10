@@ -11,7 +11,8 @@ import { fmtLarga } from "../lib/torneos";
 // tienen «Evalúa física de Alto rendimiento» y en Competición de tardes entre el
 // equipo de física de tardes. Los demás ven el reparto y sus «Asignados a mí».
 
-const ESCUELAS = [["tardes", "Competición de tardes"], ["alto_rendimiento", "Alto rendimiento"], ["invitado", "Invitados"]];
+// Alto rendimiento primero y después Competición de tardes (10/12/2026).
+const ESCUELAS = [["alto_rendimiento", "Alto rendimiento"], ["tardes", "Competición de tardes"], ["invitado", "Invitados"]];
 
 function pasa(j, filtro, yo) {
   if (filtro === "mios") return j.evaluador?.id === yo;
