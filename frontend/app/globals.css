@@ -2257,6 +2257,8 @@ tbody.semana tr.fila-grupo:not(.fila-semana) td:first-child { box-shadow: inset 
 .apj.con-valor .apj-boton { border-style: solid; }
 .apj-panel { width: 340px; }
 .apj-lista { max-height: 340px; }
+/* Sin heredar el color del torneo de la fila: «Sin grupo» va en gris. */
+.apj-panel { --grupo: var(--border-strong); --grupo-tinte: var(--surface-2); }
 .apj-grupo {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 7px;
   margin: 6px 0 2px; padding: 6px 9px; border-radius: 7px; font-size: 12px; font-weight: 600;
