@@ -54,8 +54,9 @@ class TorneosTests(TestCase):
         self.assertEqual(self.api(self.u_dir).get("/api/torneos/").status_code, 200)
 
     def test_el_head_coach_apunta_a_cualquiera_pero_solo_mueve_lo_suyo(self):
-        # 10/12/2026: los head coaches apuntan a toda la academia; mover y
-        # quitar, los de su grupo y lo que apuntaron ellos.
+        # 10/12/2026: los head coaches apuntan a toda la academia; mover, los
+        # de su grupo y lo que apuntaron ellos. Quitar, a cualquiera que
+        # puedan apuntar (Sergio, mismo día).
         c = self.api(self.u_pablo)
         r = c.post("/api/torneos-participantes/", {"torneo": self.t1.id, "jugador": self.ana.id}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
@@ -65,9 +66,12 @@ class TorneosTests(TestCase):
         # Lo suyo lo mueve aunque sea de otro grupo…
         r = c.patch(f"/api/torneos-participantes/{r.data['id']}/", {"torneo": self.t2.id}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
-        # …lo que apuntó otro de otro grupo, no.
+        # …lo que apuntó otro de otro grupo, no lo mueve, pero sí lo quita.
         p = Participante.objects.create(torneo=self.t1, jugador=self.leo, nombre="Leo", apuntado_por=self.u_dir)
-        self.assertEqual(c.delete(f"/api/torneos-participantes/{p.id}/").status_code, 403)
+        t3 = Torneo.objects.create(nombre="Otro más", fecha_inicio=self.t1.fecha_inicio, fecha_fin=self.t1.fecha_fin)
+        self.assertEqual(c.patch(f"/api/torneos-participantes/{p.id}/", {"torneo": t3.id},
+                                 format="json").status_code, 403)
+        self.assertEqual(c.delete(f"/api/torneos-participantes/{p.id}/").status_code, 204)
 
     def test_no_se_apunta_dos_veces(self):
         c = self.api(self.u_dir)
@@ -179,17 +183,20 @@ class EntrenadorApuntaTests(TestCase):
                                  format="json").status_code, 403)
         self.assertEqual(Participante.objects.get(pk=pid).torneo, self.t)
 
-    def test_quita_lo_suyo_mientras_esta_pendiente(self):
+    def test_quita_a_los_suyos_esten_o_no_validados(self):
         pid = self.apuntar(self.u_blas, self.ana).data["id"]
         self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{pid}/").status_code, 204)
-        # Lo confirmado ya no.
+        # Desde el 10/12/2026 (Sergio), también lo confirmado.
         pid = self.apuntar(self.u_blas, self.ana).data["id"]
         self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
-        self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{pid}/").status_code, 403)
-        # Ni lo que apuntó otro.
+        self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{pid}/").status_code, 204)
+        # Y lo que apuntó otro, si es de su columna.
         otra = self.apuntar(self.u_dir, self.ana, self.otro).data["id"]
-        Participante.objects.filter(pk=otra).update(certeza="PENDIENTE")
-        self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{otra}/").status_code, 403)
+        self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{otra}/").status_code, 204)
+        # Los de otra columna, no.
+        ajeno = Participante.objects.create(torneo=self.t, jugador=self.leo, nombre="Leo",
+                                            certeza=Participante.Certeza.CONFIRMADO)
+        self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{ajeno.id}/").status_code, 403)
 
     def test_el_head_coach_valida_y_mueve_y_direccion_confirma(self):
         # 25/11/2026: el head coach lo deja validado por él; el visto bueno
@@ -612,9 +619,9 @@ class PabloTodaLaAcademiaTests(TestCase):
         # Uno que apuntó dirección, también lo quita.
         p = Participante.objects.create(torneo=self.t1, jugador=self.leo, nombre="Leo")
         self.assertEqual(c.delete(f"/api/torneos-participantes/{p.id}/").status_code, 204)
-        # El otro head coach no puede.
+        # Desde el 10/12/2026 los demás head coaches también (a quien pueden apuntar).
         p = Participante.objects.create(torneo=self.t1, jugador=self.leo, nombre="Leo")
-        self.assertEqual(self.api(self.u_pablo).delete(f"/api/torneos-participantes/{p.id}/").status_code, 403)
+        self.assertEqual(self.api(self.u_pablo).delete(f"/api/torneos-participantes/{p.id}/").status_code, 204)
 
     def test_los_de_tardes_no(self):
         c = self.api(self.u_pablo_gil)

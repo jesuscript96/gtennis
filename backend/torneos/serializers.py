@@ -12,13 +12,26 @@ from .nombres import nombre_visible
 from .orden import en_amarillo, orden_creador
 
 
+def _puede_quitar(contexto, participante):
+    """Si quien pregunta puede quitarlo del torneo, esté validado o no
+    (10/12/2026). A quién puede quitar se calcula una vez por petición."""
+    req = contexto.get("request")
+    if req is None or not req.user.is_authenticated:
+        return False
+    from .views import puede_quitar, quitables
+
+    if not hasattr(req, "_torneos_quitables"):
+        req._torneos_quitables = quitables(req.user)
+    return puede_quitar(req.user, participante, req._torneos_quitables)
+
+
 class ParticipanteSerializer(serializers.ModelSerializer):
     certeza_display = serializers.CharField(source="get_certeza_display", read_only=True)
     # Opcional: si viene un jugador de la academia, el nombre es el de su ficha
     # (siempre, aunque se mande otro: 10/12/2026).
     nombre = serializers.CharField(required=False, allow_blank=True, max_length=120)
     apuntado_por_nombre = serializers.SerializerMethodField()
-    # Lo apuntó quien pregunta: el entrenador puede quitarlo mientras siga pendiente.
+    # Lo apuntó quien pregunta («apuntado por ti»).
     apuntado_por_mi = serializers.SerializerMethodField()
     # Su entrenador hoy, según Grupos (03/11/2026). `entrenador_ref` es el
     # nombre que traía el Excel y ya no se enseña.
@@ -33,6 +46,8 @@ class ParticipanteSerializer(serializers.ModelSerializer):
     espera = serializers.SerializerMethodField()
     validado_coach_por_nombre = serializers.SerializerMethodField()
     confirmado_por_nombre = serializers.SerializerMethodField()
+    # Quien pregunta puede quitarlo del torneo, validado o no (10/12/2026).
+    puede_quitar = serializers.SerializerMethodField()
 
     class Meta:
         model = Participante
@@ -40,7 +55,7 @@ class ParticipanteSerializer(serializers.ModelSerializer):
                   "entrenador_ref", "entrenador", "detalle", "apuntado_por", "apuntado_por_nombre",
                   "apuntado_por_mi", "categoria", "fuera_de_categoria", "de_baja",
                   "espera", "validado_coach_por_nombre", "validado_coach_en",
-                  "confirmado_por_nombre", "confirmado_en", "aunque_de_baja"]
+                  "confirmado_por_nombre", "confirmado_en", "aunque_de_baja", "puede_quitar"]
         read_only_fields = ["apuntado_por", "validado_coach_en", "confirmado_en", "aunque_de_baja"]
         # La restricción (torneo, nombre) se comprueba abajo, una vez resuelto el
         # nombre a partir de la ficha; el validador automático obligaría a mandarlo.
@@ -68,6 +83,9 @@ class ParticipanteSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         data["nombre"] = nombre_visible(instance)
         return data
+
+    def get_puede_quitar(self, obj):
+        return _puede_quitar(self.context, obj)
 
     def get_categoria(self, obj):
         if obj.jugador is None:
@@ -246,5 +264,6 @@ class TorneoListaSerializer(TorneoSerializer):
         from .circuito import espera_a
         return [{"id": p.id, "nombre": nombre_visible(p), "jugador": p.jugador_id, "certeza": p.certeza,
                  "espera": espera_a(p.certeza),
-                 "apuntado_por_nombre": nombre_de(p.apuntado_por), "de_baja": de_baja(p.jugador)}
+                 "apuntado_por_nombre": nombre_de(p.apuntado_por), "de_baja": de_baja(p.jugador),
+                 "puede_quitar": _puede_quitar(self.context, p)}
                 for p in obj.participantes.all()]

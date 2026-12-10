@@ -97,8 +97,8 @@ export default function TorneoDetallePage() {
   const dCierre = diasHasta(t.cierre_inscripcion);
   const dBorrado = diasHasta(t.fecha_borrado);
   const yaApuntados = new Set(t.participantes.map((p) => p.jugador).filter(Boolean));
-  const quitaEntrenador = (p) => p.apuntado_por_mi && p.certeza === "PENDIENTE";
-  const conAcciones = puedeEditar || t.participantes.some(quitaEntrenador);
+  // Quitar, esté validado o no (10/12/2026): lo dice el servidor para cada uno.
+  const conAcciones = puedeEditar || t.participantes.some((p) => p.puede_quitar);
   const sePuedeApuntar = t.fecha_fin >= hoyISO() && t.estado !== "CANCELADO";
   const avisoCategorias = t.categorias?.length
     ? ` Solo salen los de ${t.categorias.map(nombreCategoria).join(", ").toLowerCase()} o más pequeños en ${t.fecha_inicio.slice(0, 4)}.`
@@ -201,7 +201,7 @@ export default function TorneoDetallePage() {
                             if (!r.validados && r.saltados.length) throw new Error(r.saltados[0]);
                           })}>Validar</button>
                         )}
-                        {(puedeEditar || quitaEntrenador(p)) && (
+                        {p.puede_quitar && (
                           <button className="btn sm danger" onClick={() => accion(() => delParticipante(p.id))}>Quitar</button>
                         )}
                       </div>

@@ -68,7 +68,9 @@ function AcompanaCell({ t, lunes, entrenadores, enSemana, onGuardar, puedeEditar
 // toca uno y luego se toca el torneo de destino (móvil).
 // Desde el 09/12/2026 se valida aquí, en la semana del torneo: los que le
 // tocan a quien mira llevan un ✓.
-function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, pendPorId, onValidar }) {
+// Desde el 10/12/2026 cada nombre lleva una × para quitarlo del torneo, esté
+// validado o no, si quien mira puede (entrenador, head coach o dirección).
+function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, pendPorId, onValidar, onQuitar }) {
   const [over, setOver] = useState(false);
   const esDestino = sel && sel.torneo !== t.id;
   return (
@@ -105,6 +107,14 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, pendPorId, onVali
             <button type="button" className="jug-validar" title={`Validar a ${j.nombre}`} aria-label={`Validar a ${j.nombre}`}
               onClick={(e) => { e.stopPropagation(); onValidar([j.id]); }}>✓</button>
           )}
+          {j.puede_quitar && onQuitar && (
+            <button type="button" className="jug-quitar" title={`Quitar a ${j.nombre} de este torneo`}
+              aria-label={`Quitar a ${j.nombre} de este torneo`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (window.confirm(`¿Quitar a ${j.nombre} de «${t.nombre}»? Se puede deshacer.`)) onQuitar(j.id);
+              }}>×</button>
+          )}
         </span>
         );
       })}
@@ -138,7 +148,7 @@ function PorValidar({ filas, puedeEditar, onAccion, hoy, onIrA }) {
         {p.puede_validar && (
           <button type="button" className="btn sm ghost" onClick={() => onAccion(() => validarParticipantes([p.id]))}>Validar</button>
         )}
-        {(puedeEditar || (p.apuntado_por_mi && p.certeza === "PENDIENTE")) && (
+        {p.puede_quitar && (
           <button type="button" className="btn sm danger" onClick={() => onAccion(() => delParticipante(p.id))}>Quitar</button>
         )}
       </span>
@@ -401,7 +411,8 @@ export default function TorneosPage() {
         </td>
         <td className="td-jug" data-label="Jugadores">
           <JugadoresCell t={t} sel={sel} setSel={setSel} onMover={mover} puedeEditar={puedeEditar}
-            pendPorId={pendPorId} onValidar={(ids) => accionPendiente(() => validarParticipantes(ids))} />
+            pendPorId={pendPorId} onValidar={(ids) => accionPendiente(() => validarParticipantes(ids))}
+            onQuitar={(id) => accionPendiente(() => delParticipante(id))} />
         </td>
         <td className="td-estado">
           {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}

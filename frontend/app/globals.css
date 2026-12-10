@@ -2069,9 +2069,15 @@ table.data.funciones select { min-width: 150px; }
 .jug-chip.falta-dir .jug-validar { background: #3b5a8a; }
 .jug-chip.te-toca.falta-dir { box-shadow: 0 0 0 1px #3b5a8a; }
 .jug-validar:hover { filter: brightness(1.1); }
+.jug-quitar {
+  margin-left: 4px; padding: 0 4px; border: none; border-radius: 4px; cursor: pointer;
+  background: transparent; color: var(--muted); font-size: 14px; line-height: 16px; font-weight: 700;
+}
+.jug-quitar:hover { background: #c0392b; color: #fff; }
 @media (max-width: 760px) {
   .tabla-torneos .fila-semana .sem-validar { display: block; margin: 6px 0 0; }
   .jug-validar { padding: 2px 8px; line-height: 18px; }
+  .jug-quitar { padding: 2px 8px; line-height: 18px; }
 }
 
 .tj-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }

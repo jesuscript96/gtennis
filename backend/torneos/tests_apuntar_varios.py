@@ -152,3 +152,68 @@ class ApuntarVariosTests(TestCase):
         self.assertNotIn("Tito", [j["nombre"] for j in self.lista(self.u_pablo)])
         r = self.apuntar(self.u_pablo, [self.tito])
         self.assertEqual(r.data["apuntados"], 0)
+
+
+class QuitarTests(TestCase):
+    """10/12/2026 (Sergio): «eliminarlos, estén o no validados», y que puedan
+    los entrenadores, los head coaches y dirección. Desde el calendario, una ×
+    en cada nombre."""
+
+    # Los mismos datos que arriba, sin repetir sus tests.
+    setUp = ApuntarVariosTests.setUp
+    api = ApuntarVariosTests.api
+
+    def quitar(self, user, p):
+        return self.api(user).delete(f"/api/torneos-participantes/{p.id}/")
+
+    def inscrito(self, jugador, certeza=Participante.Certeza.CONFIRMADO, por=None):
+        return Participante.objects.create(torneo=self.t, jugador=jugador, nombre=jugador.nombre,
+                                           certeza=certeza, apuntado_por=por)
+
+    def test_validados_o_no_cada_uno_lo_suyo(self):
+        for certeza in (Participante.Certeza.PENDIENTE, Participante.Certeza.VALIDADO_COACH,
+                        Participante.Certeza.CONFIRMADO):
+            # Entrenador: los de su columna.
+            self.assertEqual(self.quitar(self.u_blas, self.inscrito(self.ana, certeza)).status_code, 204)
+            # Head coach: cualquiera que pueda apuntar (también de otro grupo).
+            self.assertEqual(self.quitar(self.u_pablo, self.inscrito(self.leo, certeza)).status_code, 204)
+            # Dirección: todos, también los de tardes.
+            self.assertEqual(self.quitar(self.u_dir, self.inscrito(self.tito, certeza)).status_code, 204)
+        self.assertFalse(Participante.objects.filter(torneo=self.t).exists())
+
+    def test_lo_que_no_le_toca_no(self):
+        leo = self.inscrito(self.leo)
+        self.assertEqual(self.quitar(self.u_blas, leo).status_code, 403)
+        tito = self.inscrito(self.tito)
+        self.assertEqual(self.quitar(self.u_pablo, tito).status_code, 403)
+        # Un nombre sin ficha: head coaches y dirección.
+        suelto = Participante.objects.create(torneo=self.t, nombre="Fulano")
+        self.assertEqual(self.quitar(self.u_blas, suelto).status_code, 403)
+        self.assertEqual(self.quitar(self.u_dani, suelto).status_code, 204)
+        self.assertEqual(Participante.objects.filter(torneo=self.t).count(), 2)
+
+    def test_de_baja_y_lo_que_apunto_el(self):
+        self.assertEqual(self.quitar(self.u_blas, self.inscrito(self.baja)).status_code, 204)
+        # Lo que apuntó él, aunque ya no sea de su columna.
+        p = self.inscrito(self.leo, por=self.u_blas)
+        self.assertEqual(self.quitar(self.u_blas, p).status_code, 204)
+
+    def test_el_calendario_dice_a_quien_puede_quitar(self):
+        self.inscrito(self.ana)
+        self.inscrito(self.leo)
+        self.inscrito(self.tito)
+        lunes = self.t.fecha_inicio - timedelta(days=self.t.fecha_inicio.weekday())
+
+        def puede(user):
+            r = self.api(user).get(f"/api/torneos/?desde={lunes}&hasta={self.t.fecha_fin}")
+            filas = r.data["results"] if isinstance(r.data, dict) else r.data
+            t = next(x for x in filas if x["id"] == self.t.id)
+            return {j["nombre"]: j["puede_quitar"] for j in t["jugadores"]}
+
+        self.assertEqual(puede(self.u_blas), {"Ana": True, "Leo": False, "Tito": False})
+        self.assertEqual(puede(self.u_pablo), {"Ana": True, "Leo": True, "Tito": False})
+        self.assertEqual(puede(self.u_dir), {"Ana": True, "Leo": True, "Tito": True})
+        # La ficha del torneo también.
+        filas = self.api(self.u_blas).get(f"/api/torneos/{self.t.id}/").data["participantes"]
+        self.assertEqual({p["nombre"]: p["puede_quitar"] for p in filas}, {"Ana": True, "Leo": False, "Tito": False})
+

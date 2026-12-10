@@ -149,6 +149,35 @@ def es_apuntable(user, jugador):
     return q is None or Jugador.objects.filter(q, pk=jugador.pk).exists()
 
 
+def quitables(user):
+    """Ids de los jugadores que puede quitar de un torneo (10/12/2026, Sergio:
+    «eliminarlos, estén o no validados», entrenadores, head coaches y
+    dirección): los mismos que puede apuntar, aunque estén de baja. None =
+    todos."""
+    if es_direccion(user):
+        return None
+    q = _q_apuntables(user)
+    return None if q is None else set(Jugador.objects.filter(q).values_list("pk", flat=True))
+
+
+_SIN_CALCULAR = object()
+
+
+def puede_quitar(user, participante, ids=_SIN_CALCULAR):
+    """Quitar de un torneo, esté validado o no: lo que apuntó él y los
+    jugadores que puede apuntar; los nombres sin ficha, head coaches y
+    dirección. `ids`: lo de `quitables(user)` si ya se tiene."""
+    if not (manda(user) or es_entrenador(user)):
+        return False
+    if participante.apuntado_por_id == user.id:
+        return True
+    if participante.jugador_id is None:
+        return manda(user)
+    if ids is _SIN_CALCULAR:
+        ids = quitables(user)
+    return ids is None or participante.jugador_id in ids
+
+
 def avisar_direccion(participantes, usuario):
     """Un head coach ha validado inscripciones: a dirección le queda darles el
     visto bueno final (25/11/2026). Un aviso por cada vez que valida, no uno
@@ -447,14 +476,14 @@ class TorneoViewSet(viewsets.ModelViewSet):
 
 
 class ParticipanteViewSet(viewsets.ModelViewSet):
-    """Quién va a cada torneo. Un head coach solo apunta, mueve o quita a
-    jugadores de su grupo (Pablo, a toda la academia: TORNEOS_TODA_LA_ACADEMIA);
-    a los nombres sin ficha los toca cualquiera.
+    """Quién va a cada torneo. Un head coach mueve y valida a los jugadores
+    de su grupo (Pablo, a toda la academia: TORNEOS_TODA_LA_ACADEMIA).
 
     Desde el 03/11/2026 los entrenadores apuntan a sus jugadores (los de su
     columna en Grupos) a torneos que ya existen. Lo suyo entra como
-    pendiente y avisa al head coach; solo pueden quitar lo que apuntaron ellos
-    mientras siga pendiente. Mover y confirmar, head coaches y dirección."""
+    pendiente y avisa al head coach. Mover y confirmar, head coaches y
+    dirección. Quitar (10/12/2026): cada uno a quien puede apuntar, esté
+    validado o no (`puede_quitar`)."""
 
     serializer_class = ParticipanteSerializer
     permission_classes = [ApuntanTambienEntrenadores]
@@ -472,7 +501,7 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         return qs
 
     def _de_mi_grupo(self, jugador, participante=None):
-        """Mover o quitar: los de su grupo y, desde el 10/12/2026, también lo
+        """Mover: los de su grupo y, desde el 10/12/2026, también lo
         que apuntó él mismo de otro grupo (los head coaches apuntan a todos)."""
         user = self.request.user
         if jugador is None or es_de_mi_grupo(user, jugador):
@@ -630,12 +659,11 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         user = self.request.user
-        if manda(user):
-            self._de_mi_grupo(instance.jugador, instance)
-        elif not (instance.apuntado_por_id == user.id
-                  and instance.certeza == Participante.Certeza.PENDIENTE):
-            raise PermissionDenied("Solo puedes quitar a quien apuntaste tú mientras siga pendiente; "
-                                   "lo demás lo cambian los head coaches y dirección.")
+        # Esté validado o no (10/12/2026): a los que puede apuntar y lo que apuntó él.
+        if not puede_quitar(user, instance):
+            if manda(user):
+                raise PermissionDenied(f"{instance.nombre} no es de tu grupo: lo gestiona otro head coach.")
+            raise PermissionDenied("Solo puedes quitar a los jugadores de tu grupo y a quien apuntaste tú.")
         historial.registrar(user, f"Quitar a {instance.nombre} de «{instance.torneo.nombre}»",
                             instance.torneo_id)
         instance.delete()
