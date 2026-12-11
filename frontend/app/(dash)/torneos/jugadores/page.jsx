@@ -7,6 +7,7 @@ import {
   CERTEZA_CLASS, CERTEZA_LABEL, enPeriodo, fmtCorta, fmtRango, hoyISO, rangoPeriodo,
 } from "../../../../lib/torneos";
 import PeriodoPdf, { PERIODO_INICIAL } from "../../../../components/PeriodoPdf";
+import { mandaEnTorneos } from "../../../../lib/perms";
 
 const MAX_ZIP = 80; // como en el backend (torneos/calendarios.py)
 
@@ -108,6 +109,11 @@ export default function TorneosPorJugadorPage() {
         <button className="btn" onClick={descargarZip} disabled={bajando || !conPdf.length || conPdf.length > MAX_ZIP}>
           {bajando ? `Generando ${conPdf.length} PDF…` : `Descargar ${conPdf.length} PDF (ZIP)`}
         </button>
+        {grupo && mandaEnTorneos() && (
+          <Link className="btn ghost" href={`/torneos/correos?grupo=${encodeURIComponent(grupo)}`}>
+            Mandarlo por correo a las familias…
+          </Link>
+        )}
         <p className="muted estado">
           {estado || (conPdf.length > MAX_ZIP
             ? `Como mucho ${MAX_ZIP} a la vez: elige un grupo.`

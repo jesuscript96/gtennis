@@ -2396,3 +2396,24 @@ tr.fila-seccion td b { color: var(--text); }
 .calendarios-grupo .estado { width: 100%; margin: 0; font-size: 13px; }
 @media (max-width: 760px) { .tj-pdf { align-items: stretch; } }
 .toolbar select.filtro-grupo { width: auto; }
+
+/* ---- Mandar el calendario a un grupo (11/12/2026) ---- */
+.mandar-grupo .mg-ayuda { margin: 0 0 10px; font-size: 13px; }
+.mg-fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.mg-fila select { min-width: 260px; }
+.mg-quien { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mg-sin { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: var(--st-ausencia); }
+.mg-envios { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.mg-tit { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.mg-resumen {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+  padding: 7px 4px; background: none; border: 0; border-bottom: 1px dashed var(--border);
+  font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; color: var(--text);
+}
+.mg-filas { list-style: none; margin: 4px 0 8px; padding: 0 0 0 10px; }
+.mg-filas li { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; }
+.mg-filas li > span:first-child { flex: 1; min-width: 0; }
+@media (max-width: 760px) {
+  .mg-fila select { min-width: 0; width: 100%; }
+  .mg-resumen { flex-direction: column; align-items: flex-start; }
+}

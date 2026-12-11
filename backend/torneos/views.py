@@ -18,7 +18,8 @@ from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torne
 
 from . import categorias as cats
 from . import calendarios, circuito, grupos, historial, mensual, por_jugador
-from .models import CambioTorneo, CorreoTorneos, NormasTorneos, Participante, Torneo
+from . import pdf as pdf_mod
+from .models import CambioTorneo, CorreoTorneos, EnvioGrupo, NormasTorneos, Participante, Torneo
 from .serializers import (
     ParticipanteSerializer, TorneoListaSerializer, TorneoSerializer, de_baja, entrenador_de, nombre_de,
 )
@@ -879,6 +880,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "validado_por_nombre": nombre_de(c.validado_por), "validado_en": c.validado_en,
             "enviado_en": c.enviado_en, "envio_error": c.envio_error,
             "puede_validar": mensual.puede_validar(self.request.user, c),
+            "de_grupo": c.envio_id is not None,
         }
 
     def _responder(self, fn, *args):
@@ -891,7 +893,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
         from evaluaciones.informes import correo_configurado
 
         mes = _mes(request.query_params.get("mes"))
-        qs = (mensual.visibles(request.user).filter(mes=mes)
+        qs = (mensual.visibles(request.user).filter(mes=mes, envio__isnull=True)
               .select_related("jugador__entrenador_responsable", "validado_por__entrenador")
               .prefetch_related("jugador__cogestores").order_by("jugador__nombre"))
         normas = NormasTorneos.actuales()
@@ -949,6 +951,60 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"])
     def reintentar(self, request, pk=None):
         return Response(self._fila(self._responder(mensual.reintentar, self._correo(pk), request.user)))
+
+    @action(detail=False, methods=["get", "post"])
+    def grupo(self, request):
+        """Mandar el calendario a las familias de un grupo cuando se quiera
+        (11/12/2026, Sergio: «si hacen algún cambio»). GET: los grupos a los
+        que puede mandar, a quién le llegaría el de `?grupo=` y los últimos
+        envíos. POST {grupo}: lo manda (sale en el minuto siguiente)."""
+        if request.method == "POST":
+            clave = str(request.data.get("grupo") or "")
+            envio, n, sin_correo = self._responder(mensual.mandar_al_grupo, request.user, clave)
+            return Response({"envio": envio.id, "grupo_nombre": envio.grupo_nombre, "n": n,
+                             "sin_correo": sin_correo})
+        clave = request.query_params.get("grupo") or ""
+        grupos_ = mensual.grupos_para(request.user)
+        _, desde, hasta = mensual.tramo_de_hoy()
+        elegido = None
+        if clave in grupos_:
+            filas = [{"jugador": j.id, "nombre": j.nombre, "idioma": mensual.idioma_de(j),
+                      "destinatarios": mensual.destinatarios_de(j)} for j in grupos_[clave]["jugadores"]]
+            elegido = {"grupo": clave, "nombre": grupos_[clave]["nombre"], "jugadores": filas}
+        return Response({
+            "meses": pdf_mod.lista_meses(mensual.meses_del_tramo(desde, hasta)), "desde": desde, "hasta": hasta,
+            "grupos": [{"grupo": g["grupo"], "nombre": g["nombre"], "n": len(g["jugadores"])}
+                       for g in sorted(grupos_.values(), key=lambda g: (g["orden"], g["nombre"]))],
+            "elegido": elegido, "envios": self._envios(request.user),
+        })
+
+    def _envios(self, user, cuantos=8):
+        """Los últimos envíos al grupo que le tocan (con algún correo que ve), y
+        cómo va cada familia."""
+        visibles = mensual.visibles(user).filter(envio__isnull=False)
+        envios = list(EnvioGrupo.objects.filter(correos__in=visibles).distinct()
+                      .select_related("creado_por").order_by("-creado_en")[:cuantos])
+        por = {e.id: [] for e in envios}
+        for c in (visibles.filter(envio__in=envios).select_related("jugador__entrenador_responsable")
+                  .order_by("jugador__nombre")):
+            por[c.envio_id].append(self._fila(c))
+        out = []
+        for e in envios:
+            filas = por[e.id]
+
+            def cuantos_(f, filas=filas):
+                return sum(1 for x in filas if f(x))
+
+            out.append({
+                "id": e.id, "grupo_nombre": e.grupo_nombre, "creado_en": e.creado_en,
+                "creado_por_nombre": nombre_de(e.creado_por),
+                "meses": pdf_mod.lista_meses(mensual.meses_del_tramo(e.desde, e.hasta)),
+                "n": len(filas), "enviados": cuantos_(lambda x: x["estado"] == "ENVIADO"),
+                "fallidos": cuantos_(lambda x: x["estado"] == "VALIDADO" and bool(x["envio_error"])),
+                "saliendo": cuantos_(lambda x: x["estado"] == "VALIDADO" and not x["envio_error"]),
+                "filas": filas,
+            })
+        return out
 
     @action(detail=False, methods=["post"])
     def generar(self, request):

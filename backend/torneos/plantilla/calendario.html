@@ -93,9 +93,8 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
 .insc { margin-top: 6pt; border-radius: 6pt; padding: 6pt 8pt; }
 .insc .etq { font-size: 6.5pt; }
 .insc .f { font: 600 12pt/1.1 "Fraunces"; margin-top: 2pt; }
-.insc .q { font-size: 8pt; margin-top: 1pt; }
 .insc.abierta { background: var(--arcilla); color: #fff; }
-.insc.abierta .etq, .insc.abierta .q { color: rgba(255,255,255,0.9); }
+.insc.abierta .etq { color: rgba(255,255,255,0.9); }
 .insc.cerrada { background: var(--fondo); color: var(--suave); }
 .insc.cerrada .f { font-size: 10pt; color: var(--gris); }
 .insc.sin { background: var(--fondo); color: var(--suave); font-size: 8pt; }
@@ -170,7 +169,6 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
       <div class="insc {{ x.cierre.clase }}">
         <div class="etq">{{ x.cierre.etq }}</div>
         {% if x.cierre.fecha %}<div class="f">{{ x.cierre.fecha }}</div>{% endif %}
-        {% if x.cierre.quedan %}<div class="q">{{ x.cierre.quedan }}</div>{% endif %}
       </div>
       {% if x.borrado %}<div class="borrado">{{ x.borrado }}</div>{% endif %}
     </td>

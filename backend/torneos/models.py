@@ -214,6 +214,30 @@ class NormasTorneos(models.Model):
         return cls.objects.first() or cls()
 
 
+class EnvioGrupo(models.Model):
+    """Un head coach (o dirección) manda el calendario a las familias de un
+    grupo cuando quiere, por ejemplo tras un cambio (Sergio, 11/12/2026). Cada
+    familia recibe un `CorreoTorneos` como el del día 1, ya validado, que el
+    programador manda en el minuto siguiente."""
+
+    grupo = models.CharField(max_length=30)  # «color-3», «tardes»…: `calendarios.grupo_de`
+    grupo_nombre = models.CharField(max_length=120)
+    desde = models.DateField()
+    hasta = models.DateField()
+    creado_por = models.ForeignKey(
+        "users.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Calendario mandado a un grupo"
+        verbose_name_plural = "Calendarios mandados a un grupo"
+        ordering = ["-creado_en"]
+
+    def __str__(self):
+        return f"{self.grupo_nombre} · {self.creado_en:%d/%m/%Y %H:%M}"
+
+
 class CorreoTorneos(models.Model):
     """El correo del día 1 a la familia de un jugador con sus torneos del mes
     y del siguiente (25/11/2026). Se genera el día 1 y sale cuando lo valida
@@ -229,6 +253,8 @@ class CorreoTorneos(models.Model):
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.CASCADE, related_name="correos_torneos")
     # Primer día del mes del correo: cubre ese mes y el siguiente.
     mes = models.DateField()
+    # Vacío, el del día 1; si no, el de un envío al grupo (11/12/2026).
+    envio = models.ForeignKey(EnvioGrupo, on_delete=models.CASCADE, null=True, blank=True, related_name="correos")
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
     contenido = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
     destinatarios = models.JSONField(default=list, blank=True)
@@ -246,7 +272,9 @@ class CorreoTorneos(models.Model):
         verbose_name_plural = "Correos mensuales de torneos"
         ordering = ["-mes", "jugador__nombre"]
         constraints = [
-            models.UniqueConstraint(fields=["jugador", "mes"], name="correo_torneos_unico_por_mes"),
+            # Uno del día 1 por jugador y mes; los de los envíos al grupo, los que hagan falta.
+            models.UniqueConstraint(fields=["jugador", "mes"], condition=models.Q(envio__isnull=True),
+                                    name="correo_torneos_unico_por_mes"),
         ]
 
     def __str__(self):

@@ -398,6 +398,11 @@ export const generarCorreosTorneos = (mes) =>
   req("/torneos-correos/generar/", { method: "POST", body: JSON.stringify({ mes }) });
 export const descargarPdfCorreoTorneos = (id) => fichero(`/torneos-correos/${id}/pdf/`, `torneos-${id}.pdf`);
 export const getNormasTorneos = () => req("/torneos-correos/normas/");
+// Mandar el calendario a las familias de un grupo cuando se quiera (11/12/2026).
+export const getEnvioGrupoTorneos = (grupo) =>
+  req(`/torneos-correos/grupo/${grupo ? `?grupo=${encodeURIComponent(grupo)}` : ""}`);
+export const mandarCalendarioGrupo = (grupo) =>
+  req("/torneos-correos/grupo/", { method: "POST", body: JSON.stringify({ grupo }) });
 export const guardarNormasTorneos = (texto, texto_en) =>
   req("/torneos-correos/normas/", { method: "PUT", body: JSON.stringify({ texto, texto_en }) });
 // A quién puede apuntar cada uno: los de su columna en Grupos (el head coach,

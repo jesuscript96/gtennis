@@ -9,6 +9,10 @@ dirección; hasta entonces se enseña con los datos del momento, y al validarlo
 se guarda tal cual y eso es lo que se envía (el programador lo manda en el
 minuto siguiente, con el PDF del jugador adjunto).
 
+Además, el head coach (o dirección) puede mandar cuando quiera el calendario a
+las familias de un grupo, por ejemplo tras un cambio (11/12/2026): un correo
+igual, que dice que es una actualización, ya validado (`mandar_al_grupo`).
+
 Destinatarios e idioma, los mismos que los informes: el correo de la ficha y
 el segundo de «Datos de la familia»; si la familia es de inglés, en inglés.
 Las respuestas van a gestion@ y a su head coach.
@@ -25,7 +29,7 @@ from academy.models import Aviso, Jugador
 from academy.permissions import es_coach, es_direccion
 
 from . import circuito, pdf
-from .models import CorreoTorneos, NormasTorneos, Participante, Torneo
+from .models import CorreoTorneos, EnvioGrupo, NormasTorneos, Participante, Torneo
 from .por_jugador import _fecha, ficha, resumen, torneos_de
 
 log = logging.getLogger(__name__)
@@ -163,22 +167,35 @@ def contenido(correo):
     datos de ahora mismo."""
     if correo.estado != CorreoTorneos.Estado.PENDIENTE and correo.contenido:
         return correo.contenido
-    idioma = idioma_de(correo.jugador)
-    return {
-        "idioma": idioma, "jugador": ficha(correo.jugador), "mes": correo.mes.isoformat(),
-        "desde": _desde(correo.mes).isoformat(), "hasta": fin_del_tramo(correo.mes).isoformat(),
-        "torneos": _torneos(correo.jugador, correo.mes), "normas": normas(idioma),
+    return _contenido(correo.jugador, correo.mes)
+
+
+def _contenido(jugador, mes, actualizacion=False):
+    idioma = idioma_de(jugador)
+    c = {
+        "idioma": idioma, "jugador": ficha(jugador), "mes": mes.isoformat(),
+        "desde": _desde(mes).isoformat(), "hasta": fin_del_tramo(mes).isoformat(),
+        "torneos": _torneos(jugador, mes), "normas": normas(idioma),
     }
+    if actualizacion:
+        c["actualizacion"] = True
+    return c
 
 
 ASUNTO = {
     "ES": "Torneos de {meses} · {nombre} · G Tenis",
     "EN": "{nombre}'s tournaments in {meses} · G Tenis",
 }
+# El que manda el head coach a su grupo cuando quiere (11/12/2026).
+ASUNTO_ACTUALIZADO = {
+    "ES": "Calendario actualizado · Torneos de {meses} · {nombre} · G Tenis",
+    "EN": "Updated calendar · {nombre}'s tournaments in {meses} · G Tenis",
+}
 TEXTOS = {
     "ES": {
         "hola": "Hola:",
         "intro": "Estos son los torneos de {meses} a los que está apuntado {nombre}.",
+        "intro_act": "Os mandamos actualizado el calendario de los torneos de {meses} a los que está apuntado {nombre}.",
         "intro_pend": "Los marcados «Por confirmar» aún los está revisando el club; os avisaremos si cambia algo.",
         "inscripcion": "Fijaos en la fecha de inscripción de cada torneo: las que siguen abiertas van destacadas.",
         "adjunto": "Os adjuntamos también el calendario en PDF.",
@@ -189,6 +206,7 @@ TEXTOS = {
     "EN": {
         "hola": "Hello,",
         "intro": "These are the tournaments in {meses} that {nombre} is entered in.",
+        "intro_act": "Here is the updated calendar of the tournaments in {meses} that {nombre} is entered in.",
         "intro_pend": "Those marked “To be confirmed” are still being reviewed by the club; we will let you know if anything changes.",
         "inscripcion": "Please check the entry deadlines: the ones still open are highlighted.",
         "adjunto": "The calendar is also attached as a PDF.",
@@ -217,7 +235,8 @@ def mensaje(correo):
     tx = TEXTOS[idioma]
     t = pdf.textos(idioma)
     r = resumen(c["torneos"])
-    asunto = ASUNTO[idioma].format(meses=meses, nombre=nombre)
+    act = bool(c.get("actualizacion"))
+    asunto = (ASUNTO_ACTUALIZADO if act else ASUNTO)[idioma].format(meses=meses, nombre=nombre)
     hoy = date.today()
     filas = []
     for f in c["torneos"]:
@@ -235,7 +254,7 @@ def mensaje(correo):
         })
     datos = {
         "tx": tx, "t": t, "asunto": asunto, "torneos": filas,
-        "intro": tx["intro"].format(meses=meses, nombre=nombre),
+        "intro": tx["intro_act" if act else "intro"].format(meses=meses, nombre=nombre),
         "hay_pendientes": r["por_confirmar"] > 0, "hay_abiertas": r["inscripciones_abiertas"] > 0,
         "normas": pdf.normas_en_parrafos(c.get("normas") or ""), "firma": tx["firma"].split("\n"),
     }
@@ -258,7 +277,6 @@ def _texto_plano(d, tx, t):
             lineas.append(f"  {f['previa']}")
         c = f["cierre"]
         lineas.append(f"  {c['etq']}{(' ' + c['fecha']) if c['fecha'] else ''}"
-                      f"{(' (' + c['quedan'] + ')') if c['quedan'] else ''}"
                       + ("  ◀" if c["clase"] == "abierta" else ""))
         if f["borrado"]:
             lineas.append(f"  {f['borrado']}")
@@ -310,7 +328,7 @@ def generar(mes=None, usuario=None):
     from .views import es_de_mi_grupo
 
     mes = primero_de_mes(mes or timezone.localdate())
-    ya = set(CorreoTorneos.objects.filter(mes=mes).values_list("jugador_id", flat=True))
+    ya = set(CorreoTorneos.objects.filter(mes=mes, envio__isnull=True).values_list("jugador_id", flat=True))
     nuevos = [CorreoTorneos(jugador=j, mes=mes, idioma=idioma_de(j))
               for j in jugadores_con_torneos(mes) if j.id not in ya]
     CorreoTorneos.objects.bulk_create(nuevos)
@@ -404,6 +422,9 @@ def recuperar(correo, usuario):
     (por ejemplo, porque falló el envío)."""
     if correo.estado == CorreoTorneos.Estado.ENVIADO:
         raise CorreoError("Ese correo ya ha salido.")
+    if correo.envio_id:
+        raise CorreoError("Los de un envío al grupo no vuelven a «Por validar»: si hace falta, manda otra vez "
+                          "el calendario al grupo.")
     if not puede_validar(usuario, correo):
         raise CorreoError(f"{correo.jugador.nombre} no es de tu grupo.")
     correo.estado = CorreoTorneos.Estado.PENDIENTE
@@ -494,3 +515,95 @@ def enviar_validados():
                 _avisar([correo.validado_por], f"No ha salido el correo de torneos de {correo.jugador.nombre}",
                         f"{e} En Torneos › Correos a familias puedes revisarlo y volver a validarlo.")
     return enviados
+
+
+# ---------------------------------------------------------------- al grupo, cuando se quiera
+
+# Un segundo clic (o dos head coaches a la vez) no manda dos veces lo mismo.
+ESPERA_REPETIR = timedelta(minutes=2)
+
+
+def puede_mandar(user):
+    return es_direccion(user) or circuito.hace_de_head_coach(user)
+
+
+def tramo_de_hoy():
+    """(mes, desde, hasta): el mismo tramo que el correo del mes si se validara hoy."""
+    mes = primero_de_mes(timezone.localdate())
+    return mes, _desde(mes), fin_del_tramo(mes)
+
+
+def grupos_para(user, grupo=None):
+    """{clave: {grupo, nombre, orden, jugadores}}: los grupos de color (o
+    Competición de tardes) a los que `user` puede mandar el calendario, con
+    los jugadores que lo recibirían: los que tienen torneos en el tramo y él
+    valida (los de su grupo; dirección, todos)."""
+    from . import calendarios, grupos as grupos_
+    from .views import _q_de_mi_grupo
+
+    if not puede_mandar(user):
+        return {}
+    mes, _, _ = tramo_de_hoy()
+    q = None if es_direccion(user) else _q_de_mi_grupo(user)
+    mios = None if q is None else set(Jugador.objects.filter(q).values_list("pk", flat=True))
+    mapa = grupos_.Mapa()
+    out = {}
+    for j in jugadores_con_torneos(mes):
+        if mios is not None and j.pk not in mios:
+            continue
+        g = calendarios.grupo_de(j, mapa)
+        if grupo and g["grupo"] != grupo:
+            continue
+        d = out.setdefault(g["grupo"], {"grupo": g["grupo"], "nombre": g["grupo_nombre"],
+                                        "orden": g["grupo_orden"], "jugadores": []})
+        d["jugadores"].append(j)
+    return out
+
+
+def mandar_al_grupo(user, grupo):
+    """Prepara, ya validado, un correo por familia del grupo con su calendario
+    de hoy (lo que queda del mes y los dos siguientes); el programador los
+    manda en el minuto siguiente. Devuelve (envío, cuántos, nombres sin
+    correo de la familia)."""
+    g = grupos_para(user, grupo).get(grupo)
+    if g is None:
+        raise CorreoError("En ese grupo no tienes jugadores con torneos en estas fechas.")
+    reciente = (EnvioGrupo.objects.filter(grupo=grupo, creado_en__gte=timezone.now() - ESPERA_REPETIR)
+                .select_related("creado_por").first())
+    if reciente is not None:
+        quien = reciente.creado_por.get_full_name() or reciente.creado_por.username if reciente.creado_por else "alguien"
+        raise CorreoError(f"El calendario de {g['nombre']} acaba de salir (lo ha mandado {quien} a las "
+                          f"{timezone.localtime(reciente.creado_en):%H:%M}): espera un par de minutos para "
+                          "mandarlo otra vez.")
+    mes, desde, hasta = tramo_de_hoy()
+    ahora = timezone.now()
+    nuevos, sin_correo = [], []
+    for j in g["jugadores"]:
+        para = destinatarios_de(j)
+        if not para:
+            sin_correo.append(j.nombre)
+            continue
+        c = _contenido(j, mes, actualizacion=True)
+        if not c["torneos"]:
+            continue
+        nuevos.append(CorreoTorneos(
+            jugador=j, mes=mes, estado=CorreoTorneos.Estado.VALIDADO, contenido=c, idioma=c["idioma"],
+            destinatarios=para, validado_por=user, validado_en=ahora,
+        ))
+    if not nuevos:
+        raise CorreoError(f"Ninguna familia de {g['nombre']} tiene correo: añádelo en sus fichas.")
+    with transaction.atomic():
+        envio = EnvioGrupo.objects.create(grupo=grupo, grupo_nombre=g["nombre"], desde=desde, hasta=hasta,
+                                          creado_por=user)
+        for c in nuevos:
+            c.envio = envio
+        CorreoTorneos.objects.bulk_create(nuevos)
+    if not es_direccion(user):
+        quien = user.get_full_name() or user.username
+        Aviso.objects.create(
+            para_direccion=True, tipo=Aviso.Tipo.GENERAL,
+            titulo=f"{quien} ha mandado el calendario de torneos a {g['nombre']}"[:160],
+            mensaje=f"{len(nuevos)} familias, con los torneos de "
+                    f"{pdf.lista_meses(meses_del_tramo(desde, hasta))}. En Torneos › Correos a familias.",
+        )
+    return envio, len(nuevos), sin_correo

@@ -27,6 +27,10 @@ MES3 = {
     "ES": ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
     "EN": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
 }
+DIA3 = {
+    "ES": ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"],
+    "EN": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+}
 
 TEXTOS = {
     "ES": {
@@ -35,8 +39,7 @@ TEXTOS = {
         "torneos": "Torneos", "confirmados": "Confirmados", "de": "de",
         "proximo_cierre": "Próximo cierre de inscripción", "sin_cierres": "Ninguna inscripción abierta",
         "confirmado": "Confirmado", "por_confirmar": "Por confirmar",
-        "inscripcion_hasta": "Inscripción hasta", "quedan": "quedan {n} días", "queda_1": "queda 1 día",
-        "hoy": "cierra hoy", "inscripcion_cerrada": "Inscripción cerrada", "sin_fecha": "Inscripción: sin fecha",
+        "inscripcion_hasta": "Inscripción hasta", "inscripcion_cerrada": "Inscripción cerrada", "sin_fecha": "Inscripción: sin fecha",
         "borrado": "Retirarse sin coste hasta el", "previa": "Previa", "fines": "Solo fines de semana",
         "acompana": "Acompaña", "vacio": "No tiene torneos por delante en estas fechas.",
         "normas": "Normas de torneos de G Tenis", "generado": "Generado el",
@@ -51,8 +54,7 @@ TEXTOS = {
         "torneos": "Tournaments", "confirmados": "Confirmed", "de": "of",
         "proximo_cierre": "Next entry deadline", "sin_cierres": "No open entries",
         "confirmado": "Confirmed", "por_confirmar": "To be confirmed",
-        "inscripcion_hasta": "Entries until", "quedan": "{n} days left", "queda_1": "1 day left",
-        "hoy": "closes today", "inscripcion_cerrada": "Entries closed", "sin_fecha": "Entry deadline: not set",
+        "inscripcion_hasta": "Entries until", "inscripcion_cerrada": "Entries closed", "sin_fecha": "Entry deadline: not set",
         "borrado": "Withdraw free of charge until", "previa": "Qualifying", "fines": "Weekends only",
         "acompana": "Coach travelling", "vacio": "No upcoming tournaments for these dates.",
         "normas": "G Tenis tournament rules", "generado": "Generated on",
@@ -86,6 +88,14 @@ def fecha_corta(d, idioma="ES"):
     return f"{d.day} {MES3[idioma][d.month - 1]}"
 
 
+def fecha_cierre(d, idioma="ES"):
+    """«jue 18 dic»: el día en que cierra la inscripción, con el de la semana.
+    No «quedan 8 días» (Sergio, 11/12/2026): el PDF se lee días después y la
+    cuenta ya no vale."""
+    d = _fecha(d)
+    return f"{DIA3[idioma][d.weekday()]} {fecha_corta(d, idioma)}"
+
+
 def rango(ini, fin, idioma="ES"):
     ini, fin = _fecha(ini), _fecha(fin)
     if not fin or fin == ini:
@@ -108,12 +118,10 @@ def _bloque_fecha(f, idioma):
 def _cierre(f, t, idioma, hoy):
     cierre = _fecha(f["cierre_inscripcion"])
     if cierre is None:
-        return {"clase": "sin", "etq": t["sin_fecha"], "fecha": "", "quedan": ""}
+        return {"clase": "sin", "etq": t["sin_fecha"], "fecha": ""}
     if cierre < hoy:
-        return {"clase": "cerrada", "etq": t["inscripcion_cerrada"], "fecha": fecha_corta(cierre, idioma), "quedan": ""}
-    n = (cierre - hoy).days
-    quedan = t["hoy"] if n == 0 else t["queda_1"] if n == 1 else t["quedan"].format(n=n)
-    return {"clase": "abierta", "etq": t["inscripcion_hasta"], "fecha": fecha_corta(cierre, idioma), "quedan": quedan}
+        return {"clase": "cerrada", "etq": t["inscripcion_cerrada"], "fecha": fecha_corta(cierre, idioma)}
+    return {"clase": "abierta", "etq": t["inscripcion_hasta"], "fecha": fecha_cierre(cierre, idioma)}
 
 
 def normas_en_parrafos(texto):
@@ -169,7 +177,7 @@ def datos(jugador_ficha, filas, idioma="ES", subtitulo=None, normas="", foto="")
         "entrenador": jugador_ficha.get("entrenador") or "", "categoria": jugador_ficha.get("categoria") or "",
         "subtitulo": subtitulo or t["desde"].format(fecha=fecha_larga(hoy, idioma)),
         "meses": meses, "r": r, "hay_pendientes": r["por_confirmar"] > 0,
-        "proximo_cierre": fecha_corta(r["proximo_cierre"], idioma) if r["proximo_cierre"] else "",
+        "proximo_cierre": fecha_cierre(r["proximo_cierre"], idioma) if r["proximo_cierre"] else "",
         "normas": normas_en_parrafos(normas),
         "pie": f'{t["club"]} · {jugador_ficha["nombre"]} · {t["generado"]} {hoy:%d/%m/%Y}'.replace('"', "'"),
     }

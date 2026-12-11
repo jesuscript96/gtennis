@@ -5,12 +5,13 @@
 // ya empezado, lo que queda de él y los dos siguientes; 10/12/2026). Sale en cuanto
 // lo valida su head coach o dirección; hasta entonces se ve con los datos del
 // momento. Las normas de torneos, al final de cada correo, las escribe dirección.
+// Además, el head coach manda cuando quiera el calendario a un grupo (11/12/2026).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   accionCorreoTorneos, descargarPdfCorreoTorneos, generarCorreosTorneos, getCorreoTorneos, getCorreosTorneos,
-  getNormasTorneos, guardarNormasTorneos, validarCorreosTorneos,
+  getEnvioGrupoTorneos, getNormasTorneos, guardarNormasTorneos, mandarCalendarioGrupo, validarCorreosTorneos,
 } from "../../../../lib/api";
 import { MESES, fmtCorta } from "../../../../lib/torneos";
 
@@ -145,7 +146,7 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
               {c.puede_validar && c.estado === "VALIDADO" && c.envio_error && (
                 <button className="btn" disabled={ocupado} onClick={() => hacer(() => accionCorreoTorneos(id, "reintentar"))}>Volver a intentarlo</button>
               )}
-              {c.puede_validar && (c.estado === "DESCARTADO" || (c.estado === "VALIDADO" && c.envio_error)) && (
+              {c.puede_validar && !c.de_grupo && (c.estado === "DESCARTADO" || (c.estado === "VALIDADO" && c.envio_error)) && (
                 <button className="btn ghost" disabled={ocupado} onClick={() => hacer(() => accionCorreoTorneos(id, "recuperar"))}>Volver a «Por validar»</button>
               )}
               <button className="btn ghost" onClick={onCerrar}>Cerrar</button>
@@ -153,6 +154,110 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// Sergio (11/12/2026): «un botón de mandar calendario al grupo, para que en
+// cualquier momento que el head coach quiera pueda mandarlo si hacen algún cambio».
+function MandarAlGrupo({ refresco, onVer }) {
+  const [d, setD] = useState(null);
+  const [grupo, setGrupo] = useState(null);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [abierto, setAbierto] = useState(null);
+
+  // Desde «Torneos por jugador» se llega con ?grupo=…
+  useEffect(() => { setGrupo(new URLSearchParams(window.location.search).get("grupo") || ""); }, []);
+  useEffect(() => {
+    if (grupo === null) return;
+    getEnvioGrupoTorneos(grupo).then((x) => {
+      // Con un solo grupo (el head coach, casi siempre), ya elegido.
+      if (!grupo && x.grupos.length === 1) setGrupo(x.grupos[0].grupo);
+      else setD(x);
+    }).catch((e) => setError(e.message));
+  }, [grupo, refresco]);
+
+  if (!d || (!d.grupos.length && !d.envios.length)) return null;
+  // Mientras llega el del grupo recién elegido, no se enseña el anterior.
+  const el = d.elegido?.grupo === grupo ? d.elegido : null;
+  const con = el ? el.jugadores.filter((j) => j.destinatarios.length) : [];
+  const sin = el ? el.jugadores.filter((j) => !j.destinatarios.length) : [];
+  const familias = (n) => `${n} familia${n === 1 ? "" : "s"}`;
+
+  async function mandar() {
+    if (!window.confirm(`Se manda ahora a ${familias(con.length)} de ${el.nombre} su calendario de torneos de ${d.meses}, `
+      + "cada una en su idioma, con el PDF y las normas. ¿Mandarlo?")) return;
+    setOcupado(true); setError(""); setAviso("");
+    try {
+      const r = await mandarCalendarioGrupo(el.grupo);
+      setAviso(`Saliendo: ${r.n} correo${r.n === 1 ? "" : "s"} en el próximo minuto.`
+        + (r.sin_correo.length ? ` Sin correo de la familia, no les llega: ${r.sin_correo.join(", ")}.` : ""));
+      setD(await getEnvioGrupoTorneos(el.grupo));
+    } catch (e) { setError(e.message); }
+    finally { setOcupado(false); }
+  }
+
+  return (
+    <div className="card normas-card mandar-grupo">
+      <div className="normas-cab">
+        <b>Mandar el calendario a un grupo</b>
+        <span className="muted">cuando haya cambios, sin esperar al día 1</span>
+      </div>
+      <p className="muted mg-ayuda">
+        Cada familia recibe sus torneos de <b>{d.meses}</b> —en su idioma, con el PDF y las normas— en un correo que dice
+        que es el calendario actualizado. Sale en el minuto siguiente, sin pasar por «Por validar».
+      </p>
+      {d.grupos.length > 0 ? (
+        <div className="mg-fila">
+          <select value={grupo || ""} aria-label="Grupo" onChange={(e) => { setAviso(""); setError(""); setGrupo(e.target.value); }}>
+            <option value="">Elige el grupo…</option>
+            {d.grupos.map((g) => <option key={g.grupo} value={g.grupo}>{g.nombre} · {g.n} con torneos</option>)}
+          </select>
+          {el && (
+            <button className="btn" disabled={ocupado || !con.length} onClick={mandar}>
+              {ocupado ? "Mandando…" : `Mandar a ${familias(con.length)}`}
+            </button>
+          )}
+        </div>
+      ) : <p className="muted">Ahora mismo nadie de tu grupo tiene torneos en estas fechas.</p>}
+      {el && (
+        <div className="mg-quien">
+          {con.map((j) => <span key={j.jugador} className="pill gris">{j.nombre}{j.idioma === "EN" ? " · EN" : ""}</span>)}
+          {sin.length > 0 && (
+            <p className="mg-sin">Sin correo de la familia, no les llega: <b>{sin.map((j) => j.nombre).join(", ")}</b>. Añádelo en su ficha.</p>
+          )}
+        </div>
+      )}
+      {error && <p className="err">{error}</p>}
+      {aviso && <p className="ok-msg">{aviso}</p>}
+      {d.envios.length > 0 && (
+        <div className="mg-envios">
+          <div className="mg-tit">Últimos envíos a un grupo</div>
+          {d.envios.map((e) => (
+            <div key={e.id} className="mg-envio">
+              <button type="button" className="mg-resumen" onClick={() => setAbierto(abierto === e.id ? null : e.id)}>
+                <span><b>{e.grupo_nombre}</b> <span className="muted">· {hora(e.creado_en)} · {e.creado_por_nombre} · {e.meses}</span></span>
+                <span className={`pill ${e.fallidos ? "no" : e.saliendo ? "pend2" : "ok"}`}>
+                  {e.enviados} de {e.n} enviados{e.fallidos ? ` · ${e.fallidos} no salieron` : e.saliendo ? " · saliendo" : ""}
+                </span>
+              </button>
+              {abierto === e.id && (
+                <ul className="mg-filas">
+                  {e.filas.map((f) => (
+                    <li key={f.id}>
+                      <span>{f.nombre} <span className="muted">· {f.destinatarios.map((x) => x.email).join(", ")}</span></span>
+                      <span className={`pill ${ESTADO_CLASS[f.estado]}`}>{f.estado === "VALIDADO" && f.envio_error ? "No salió" : f.estado_display}</span>
+                      <button className="btn sm ghost" onClick={() => onVer(f.id)}>Ver</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -167,6 +272,7 @@ export default function CorreosTorneosPage() {
   const [sel, setSel] = useState(() => new Set());
   const [viendo, setViendo] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [refresco, setRefresco] = useState(0);
 
   const cargar = useCallback(() => {
     getCorreosTorneos(mes).then((x) => { setD(x); setError(""); }).catch((e) => setError(e.message));
@@ -212,6 +318,7 @@ export default function CorreosTorneosPage() {
       {d && !d.correo_activo && <p className="aviso-correo">El envío por correo no está configurado en este servidor: se puede validar, pero no saldrá.</p>}
 
       <Normas />
+      <MandarAlGrupo refresco={refresco} onVer={setViendo} />
 
       <div className="toolbar correos-toolbar">
         <div className="mes-nav">
@@ -284,7 +391,7 @@ export default function CorreosTorneosPage() {
           </div>
         </>
       )}
-      {viendo && <VistaPrevia id={viendo} onCerrar={() => setViendo(null)} onCambio={cargar} />}
+      {viendo && <VistaPrevia id={viendo} onCerrar={() => setViendo(null)} onCambio={() => { cargar(); setRefresco((n) => n + 1); }} />}
     </div>
   );
 }
