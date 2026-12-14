@@ -123,6 +123,8 @@ export const RESOURCES = {
       // una regla del jugador: la ven y la cambian dirección y head coaches.
       { name: "solo_resort", ve: (u) => Boolean(u?.ve_reglas_jugador), label: "No va a Satélites", type: "bool",
         help: "Solo entrena en el Resort: el motor nunca le manda a Satélites y, si se abren, tiene preferencia para quedarse con pista en el Resort. También se cambia en sus Reglas y en Rencillas." },
+      { name: "email", label: "Correo de la familia", type: "email", help: "Adónde se envían los informes de rendimiento. Si lo cambias, los informes aprobados y aún sin enviar se van a este correo." },
+      { name: "email_2", label: "Segundo correo de la familia (opcional)", type: "email" },
       { name: "fecha_alta", label: "Fecha de alta", type: "date", help: "El día que empieza a entrenar. Hasta esa fecha no entra en los entrenamientos. Vacío = desde siempre." },
       { name: "fecha_baja", label: "Fecha de baja", type: "date", help: "Último día que entrena. Vacío = sigue en activo." },
       { name: "consentimiento_rgpd", label: "Consentimiento RGPD (datos de salud)", type: "bool" },

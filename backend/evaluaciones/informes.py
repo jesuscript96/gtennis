@@ -363,6 +363,109 @@ def aprobar(inf, usuario, destinatarios):
     return aviso_drive
 
 
+def para_familia(inf):
+    """A quién va el informe: los correos que se pusieron al aprobarlo y, si
+    no se puso ninguno y aún no ha salido, los de la ficha del jugador
+    (14/12/2026): así basta con añadir el correo en la ficha, cuando sea."""
+    if inf.destinatarios:
+        return inf.destinatarios
+    if inf.estado == Informe.Estado.VALIDADO and not inf.enviado_en:
+        return destinatarios_propuestos(inf.jugador)
+    return []
+
+
+def _limpia_destinatarios(destinatarios):
+    from django.core.exceptions import ValidationError as ErrorDjango
+    from django.core.validators import validate_email
+
+    out = []
+    for d in destinatarios or []:
+        if not isinstance(d, dict):
+            continue
+        email = str(d.get("email", "")).strip()
+        if not email:
+            continue
+        try:
+            validate_email(email)
+        except ErrorDjango:
+            raise InformeError(f"«{email}» no es un correo válido.")
+        if email.lower() in {x["email"].lower() for x in out}:
+            continue
+        out.append({"email": email, "quien": str(d.get("quien", "")).strip()[:40] or "Familia"})
+    return out
+
+
+def poner_correos_en_ficha(jugador, destinatarios):
+    """Deja en la ficha del jugador los correos de la familia tal cual
+    (14/12/2026): el primero en su correo y el segundo, si lo hay, en el
+    segundo correo. A diferencia de `guardar_correos_en_ficha`, cambia lo que
+    hubiera: se usa cuando alguien corrige el correo a propósito."""
+    from .models import DatosInforme
+
+    primero = destinatarios[0] if destinatarios else {"email": "", "quien": ""}
+    segundo = destinatarios[1] if len(destinatarios) > 1 else {"email": "", "quien": ""}
+    quien = lambda d: "" if d["quien"].lower() == "familia" else d["quien"]  # noqa: E731
+    if jugador.email != primero["email"]:
+        jugador.email = primero["email"]
+        jugador.save(update_fields=["email"])
+    datos = DatosInforme.objects.filter(jugador=jugador).first()
+    if datos is None:
+        datos = DatosInforme(jugador=jugador, idioma=idioma_familia(jugador))
+    datos.quien_1, datos.email_2, datos.quien_2 = quien(primero), segundo["email"], quien(segundo)
+    datos.save()
+
+
+def cambiar_correo_familia(inf, usuario, destinatarios):
+    """Pone o cambia el correo de la familia de un informe ya aprobado
+    (14/12/2026): antes, si se aprobaba sin correo, no había manera de
+    enviarlo. Lo hace quien puede enviarlo, y queda también en la ficha."""
+    if inf.estado != Informe.Estado.VALIDADO:
+        raise InformeError("El correo de un informe sin aprobar se pone al aprobarlo.")
+    if not puede_enviar(usuario, inf):
+        raise InformeError("Cambia el correo quien puede enviar este informe.")
+    limpios = _limpia_destinatarios(destinatarios)
+    if not limpios:
+        raise InformeError("Pon al menos un correo de la familia.")
+    inf.destinatarios = limpios
+    inf.save(update_fields=["destinatarios", "actualizado"])
+    poner_correos_en_ficha(inf.jugador, limpios)
+    ficha_a_informes(inf.jugador, excepto=inf.pk)
+    return inf
+
+
+def ficha_a_informes(jugador, excepto=None):
+    """Cuando cambian los correos de la ficha (14/12/2026), los informes del
+    jugador ya aprobados y sin enviar pasan a ir a esos correos: la ficha es
+    donde se cambian. Conserva el «quién» que ya tuviera cada correo."""
+    from academy.models import Jugador
+
+    jugador = Jugador.objects.select_related("datos_informe").get(pk=jugador.pk)
+    nuevos = destinatarios_propuestos(jugador)
+    pendientes = Informe.objects.filter(jugador=jugador, estado=Informe.Estado.VALIDADO, enviado_en__isnull=True)
+    for inf in pendientes.exclude(pk=excepto) if excepto else pendientes:
+        quien = {d.get("email", "").lower(): d.get("quien") for d in inf.destinatarios or []}
+        para = [{**d, "quien": quien.get(d["email"].lower()) or d["quien"]} for d in nuevos]
+        if para != inf.destinatarios:
+            inf.destinatarios = para
+            inf.save(update_fields=["destinatarios", "actualizado"])
+
+
+def guardar_email_2(jugador, email_2, quien_2=None):
+    """El segundo correo de la familia, que vive en DatosInforme (la ficha
+    tiene uno solo). Vacío lo borra."""
+    from .models import DatosInforme
+
+    datos = DatosInforme.objects.filter(jugador=jugador).first()
+    if datos is None:
+        if not email_2:
+            return
+        datos = DatosInforme(jugador=jugador, idioma=idioma_familia(jugador))
+    datos.email_2 = email_2 or ""
+    if quien_2 is not None or not email_2:
+        datos.quien_2 = (quien_2 or "") if email_2 else ""
+    datos.save()
+
+
 def guardar_correos_en_ficha(jugador, destinatarios):
     """Los correos que quien aprueba escribe a mano se quedan en la ficha del
     jugador (24/11/2026), para que el siguiente informe ya los proponga. Solo
@@ -424,7 +527,7 @@ def avisar_para_enviar(inf, usuario):
     if puede_enviar(usuario, inf) or inf.falta_reunion:
         return
     quien = usuario.get_full_name() or usuario.username
-    falta = ("" if inf.destinatarios else
+    falta = ("" if para_familia(inf) else
              " Ojo: no tiene correo de la familia, así que aún no se puede enviar.")
     _avisar([u for u in usuarios_envian() if u.pk != usuario.pk],
             f"Informe de {inf.jugador.nombre} aprobado: listo para enviar",
@@ -496,9 +599,11 @@ def responder_a(inf):
 def _listo_para_enviar(inf, usuario=None):
     if inf.estado != Informe.Estado.VALIDADO:
         raise InformeError("Solo se envían informes aprobados.")
-    para = [d["email"] for d in inf.destinatarios or [] if d.get("email")]
+    destinatarios = para_familia(inf)
+    para = [d["email"] for d in destinatarios if d.get("email")]
     if not para:
-        raise InformeError("Este informe no tiene a quién enviarse: añade el correo de la familia.")
+        raise InformeError("Este informe no tiene a quién enviarse: añade el correo de la familia (en el "
+                           "informe o en la ficha del jugador).")
     if not correo_configurado():
         raise InformeError("El envío por correo aún no está configurado en el servidor.")
     # Primero, la reunión con el jugador (02/12/2026); dirección y el head coach
@@ -507,6 +612,10 @@ def _listo_para_enviar(inf, usuario=None):
         quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "el entrenador"
         raise InformeError(f"Falta la reunión con el jugador: se podrá enviar cuando {quien} confirme que la ha "
                            f"hecho. Dirección y el head coach pueden enviarlo antes.")
+    if not inf.destinatarios:
+        # Sale con los correos de la ficha: quedan apuntados en el informe.
+        inf.destinatarios = destinatarios
+        inf.save(update_fields=["destinatarios"])
     return para
 
 
@@ -754,7 +863,7 @@ def _avisar_reunion_hecha(inf, usuario):
     quien = usuario.get_full_name() or usuario.username
     if getattr(usuario, "entrenador", None) is not None:
         quien = usuario.entrenador.nombre
-    falta = ("" if inf.destinatarios else
+    falta = ("" if para_familia(inf) else
              " Ojo: no tiene correo de la familia, así que aún no se puede enviar.")
     _avisar([u for u in destinatarios if u.pk != usuario.pk],
             f"Informe de {inf.jugador.nombre}: reunión hecha, listo para enviar",

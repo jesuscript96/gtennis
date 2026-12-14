@@ -241,7 +241,7 @@ function PorEnviar({ informes, q }) {
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
               {i.validado_por_nombre ? `Aprobado por ${i.validado_por_nombre}` : "Aprobado"}
-              {i.destinatarios.length === 0 && " · falta el correo de la familia"}
+              {(i.para_familia || i.destinatarios).length === 0 && " · falta el correo de la familia"}
               {i.falta_reunion && i.reunion?.entrenador && ` · se reúne ${i.reunion.entrenador}`}
             </span>
             {i.falta_reunion && !i.envio_programado && (

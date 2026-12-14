@@ -260,6 +260,8 @@ class InformeSerializer(serializers.ModelSerializer):
     validado_por_nombre = serializers.SerializerMethodField()
     email_familia = serializers.CharField(source="jugador.email", read_only=True)
     destinatarios_propuestos = serializers.SerializerMethodField()
+    # A quién saldrá: los del informe o, si no tiene, los de la ficha (14/12/2026).
+    para_familia = serializers.SerializerMethodField()
     edad = serializers.IntegerField(source="jugador.edad", read_only=True)
     tiene_foto = serializers.SerializerMethodField()
     puede_validar = serializers.SerializerMethodField()
@@ -280,7 +282,7 @@ class InformeSerializer(serializers.ModelSerializer):
         fields = ["id", "jugador", "jugador_nombre", "edad", "estado", "estado_display", "version", "completo",
                   "circuito", "fisica_opcional", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
                   "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia",
-                  "destinatarios_propuestos", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
+                  "destinatarios_propuestos", "para_familia", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
                   "responder_a", "sin_correo_head_coach", "envio_programado", "envio_programado_por_nombre",
                   "reunion", "falta_reunion", "enviado_sin_reunion", "creado", "actualizado"]
@@ -332,6 +334,11 @@ class InformeSerializer(serializers.ModelSerializer):
         from . import informes
 
         return informes.destinatarios_propuestos(inf.jugador)
+
+    def get_para_familia(self, inf):
+        from . import informes
+
+        return informes.para_familia(inf)
 
     def _nombre(self, u):
         return (u.get_full_name() or u.username) if u else None
@@ -405,6 +412,11 @@ class JugadorTardesSerializer(serializers.ModelSerializer):
 
     def update(self, j, validated):
         datos = {k: validated.pop(k) for k in self.CAMPOS_DATOS if k in validated}
+        antes = (j.email, getattr(getattr(j, "datos_informe", None), "email_2", ""))
         j = super().update(j, validated)
         self._guardar_datos(j, datos)
+        if (j.email, datos.get("email_2", antes[1])) != antes:
+            # Los informes aprobados y sin enviar van a los correos nuevos (14/12/2026).
+            from . import informes
+            informes.ficha_a_informes(j)
         return j

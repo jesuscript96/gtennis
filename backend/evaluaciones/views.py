@@ -386,7 +386,8 @@ def _resumen_informes(user, hoy):
     tardes = list(jugadores_evaluables_fisico().prefetch_related("cogestores"))
     ids = [j.id for j in ar + tardes]
     por_jugador = {}
-    for inf in (Informe.objects.filter(jugador__in=ids).select_related("tenis", "fisica", "validado_por")
+    for inf in (Informe.objects.filter(jugador__in=ids)
+                .select_related("tenis", "fisica", "validado_por", "jugador__datos_informe")
                 .order_by("-creado")):
         por_jugador.setdefault(inf.jugador_id, []).append(inf)
     asignados = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.select_related("evaluador__entrenador")}
@@ -455,8 +456,8 @@ def _resumen_informes(user, hoy):
             "reunion": reunion,
             "enviado_en": local(inf.enviado_en),
             "envio_programado": local(inf.envio_programado) if sin_enviar else None,
-            "sin_email": sin_enviar and not inf.destinatarios,
-            "lista": (sin_enviar and not inf.envio_programado and bool(inf.destinatarios)
+            "sin_email": sin_enviar and not informes.para_familia(inf),
+            "lista": (sin_enviar and not inf.envio_programado and bool(informes.para_familia(inf))
                       and reunion["estado"] in ("hecha", "no_hace_falta")),
         })
         return out
@@ -695,8 +696,8 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         coach de su color (que los valida, 12/11/2026). Los de tardes, quien
         está en tardes (`ve_tardes`)."""
         u = self.request.user
-        qs = Informe.objects.select_related("jugador", "jugador__escuela", "tenis", "fisica",
-                                            "validado_por", "devuelto_por", "enviado_por")
+        qs = Informe.objects.select_related("jugador", "jugador__escuela", "jugador__datos_informe", "tenis",
+                                            "fisica", "validado_por", "devuelto_por", "enviado_por")
         if not (es_direccion(u) or envia_informes(u)):
             # Quien hizo la parte física de un informe de Alto rendimiento (Josep)
             # también lo ve, para saber dónde está su parte.
@@ -1006,6 +1007,19 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 informes.programar(inf, request.user)
             else:
                 informes.enviar(inf, request.user)
+        except informes.InformeError as e:
+            raise ValidationError({"detail": str(e)})
+        return Response(self.get_serializer(inf).data)
+
+    @action(detail=True, methods=["post"], url_path="correo-familia")
+    def correo_familia(self, request, pk=None):
+        """`{destinatarios: [{email, quien}]}`: pone o cambia el correo de la
+        familia de un informe ya aprobado (14/12/2026). Antes, si se aprobaba
+        sin correo, no había manera de enviarlo. Lo hace quien puede enviarlo
+        y queda también en la ficha del jugador."""
+        inf = self._remitente()
+        try:
+            informes.cambiar_correo_familia(inf, request.user, request.data.get("destinatarios"))
         except informes.InformeError as e:
             raise ValidationError({"detail": str(e)})
         return Response(self.get_serializer(inf).data)

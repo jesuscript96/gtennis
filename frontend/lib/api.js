@@ -499,6 +499,9 @@ export const getInformes = async (params = {}) => {
   return rows(await req(entera(`/informes/${s ? `?${s}` : ""}`)));
 };
 export const getInforme = (id) => req(`/informes/${id}/`);
+// Pone o cambia el correo de la familia de un informe aprobado; queda en la ficha (14/12/2026).
+export const cambiarCorreoInforme = (id, destinatarios) =>
+  req(`/informes/${id}/correo-familia/`, { method: "POST", body: JSON.stringify({ destinatarios }) });
 export const aprobarInforme = (id, destinatarios, enviar = false) =>
   req(`/informes/${id}/aprobar/`, { method: "POST", body: JSON.stringify({ destinatarios, enviar }) });
 // `cuando`: "ahora" o "manana" (sale a las 8:30 del día siguiente, 19/11/2026).

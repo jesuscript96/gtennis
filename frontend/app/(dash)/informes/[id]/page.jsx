@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
-  aprobarInforme, cancelarEnvioInforme, descargarPdfInforme, devolverInforme, enviarInforme, getInforme, getUser,
-  guardarInformeEnDrive, reabrirInforme,
+  aprobarInforme, cambiarCorreoInforme, cancelarEnvioInforme, descargarPdfInforme, devolverInforme, enviarInforme,
+  getInforme, getUser, guardarInformeEnDrive, reabrirInforme,
 } from "../../../../lib/api";
 import FotoJugador from "../../../../components/FotoJugador";
 import ReunionInforme from "../../../../components/ReunionInforme";
@@ -185,17 +185,61 @@ function Validar({ inf, onCambio }) {
   );
 }
 
+/** Pone o cambia el correo de la familia de un informe ya aprobado
+ * (14/12/2026). Lo guarda también en la ficha del jugador. */
+function CorreoFamilia({ inf, onCambio, onCerrar, cancelable }) {
+  const [dest, setDest] = useState(() =>
+    inf.para_familia.length ? inf.para_familia : [{ email: "", quien: "Familia" }]);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const cambia = (i, k, v) => setDest((d) => d.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  async function guardar(e) {
+    e.preventDefault();
+    setOcupado(true); setError("");
+    try { onCambio(await cambiarCorreoInforme(inf.id, dest.filter((d) => d.email.trim()))); onCerrar(); }
+    catch (err) { setError(err.message); }
+    setOcupado(false);
+  }
+  return (
+    <form className="inf-form" onSubmit={guardar}>
+      <label>Correo de la familia</label>
+      {dest.map((d, i) => (
+        <div key={i} className="inf-dest">
+          <input type="email" placeholder="correo@ejemplo.com" value={d.email} autoFocus={i === 0}
+            onChange={(e) => cambia(i, "email", e.target.value)} />
+          <input type="text" placeholder="Quién (madre, padre…)" value={d.quien}
+            onChange={(e) => cambia(i, "quien", e.target.value)} />
+          <button type="button" className="btn ghost sm" aria-label="Quitar"
+            onClick={() => setDest((x) => x.filter((_, j) => j !== i))}>Quitar</button>
+        </div>
+      ))}
+      <button type="button" className="btn ghost sm" onClick={() => setDest((x) => [...x, { email: "", quien: "" }])}>
+        Añadir otro correo
+      </button>
+      <p className="eval-nota">Se guarda también en la ficha del jugador, para los próximos informes.</p>
+      <div className="eval-acciones">
+        <button type="submit" className="btn" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar el correo"}</button>
+        {cancelable && <button type="button" className="btn ghost" disabled={ocupado} onClick={onCerrar}>Cancelar</button>}
+      </div>
+      {error && <p className="err">{error}</p>}
+    </form>
+  );
+}
+
 /** Validado: si ya se envió a la familia, a quién y cuándo; si no, enviarlo.
  * Para corregirlo, primero se reabre (10/11/2026). */
 function Enviado({ inf, onCambio }) {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
+  const [editando, setEditando] = useState(false);
   async function hacer(fn) {
     setOcupado(true); setError("");
     try { onCambio(await fn()); } catch (e) { setError(e.message); }
     setOcupado(false);
   }
-  const para = inf.destinatarios.map((d) => d.email).join(", ");
+  // Los del informe o, si se aprobó sin correo, los de la ficha (14/12/2026).
+  const para = inf.para_familia.map((d) => d.email).join(", ");
+  const deFicha = !inf.destinatarios.length && !!para;
   // Reunión con el jugador (02/12/2026): sin ella, solo dirección y el head
   // coach pueden enviarlo, y se les pide confirmación.
   const espera = inf.falta_reunion && !inf.reunion?.puede_enviar_antes;
@@ -209,7 +253,10 @@ function Enviado({ inf, onCambio }) {
         Validado por <b>{inf.validado_por_nombre}</b> el {fecha(inf.validado_en)}.
         {inf.enviado_en
           ? <> Enviado a la familia ({para}) el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
-          : para ? <> Aún no se ha enviado a {para}.</> : <> Falta el correo de la familia.</>}
+          : para ? <> Aún no se ha enviado a {para}{deFicha ? " (el correo de su ficha)" : ""}.</>
+          : <> <b>Falta el correo de la familia.</b>{inf.puede_enviar
+            ? " Añádelo aquí o en su ficha (Jugadores): en cuanto lo tenga, se puede enviar."
+            : " Se añade en su ficha (Jugadores)."}</>}
         {inf.enviado_en && inf.enviado_sin_reunion && <> Salió antes de la reunión con el jugador.</>}
         {!inf.enviado_en && inf.puede_enviar && espera && para && (
           <> Se podrá enviar cuando {inf.reunion?.entrenador || "el entrenador"} confirme la reunión con el jugador.</>
@@ -221,6 +268,9 @@ function Enviado({ inf, onCambio }) {
       </p>
       {inf.envio_error && !inf.enviado_en && <p className="err">Último intento de envío: {inf.envio_error}</p>}
       {puede && <Respuestas inf={inf} />}
+      {inf.puede_enviar && (editando || !para) && (
+        <CorreoFamilia inf={inf} onCambio={onCambio} onCerrar={() => setEditando(false)} cancelable={!!para} />
+      )}
       <div className="eval-acciones">
         {puede && inf.envio_programado && (
           <button type="button" className="btn ghost" disabled={ocupado} onClick={() => hacer(() => cancelarEnvioInforme(inf.id))}>
@@ -238,6 +288,11 @@ function Enviado({ inf, onCambio }) {
           <button type="button" className="btn ghost" disabled={ocupado}
             onClick={() => seguro() && hacer(() => enviarInforme(inf.id, "ahora"))}>
             {inf.enviado_en ? "Volver a enviar ahora" : antes ? "Enviar sin esperar la reunión (ahora)" : "Enviar ahora"}
+          </button>
+        )}
+        {inf.puede_enviar && para && !editando && (
+          <button type="button" className="btn ghost" disabled={ocupado} onClick={() => setEditando(true)}>
+            Cambiar el correo
           </button>
         )}
         {inf.puede_validar && (

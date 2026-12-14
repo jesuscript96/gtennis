@@ -211,15 +211,48 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
     )
     cogestores_nombres = serializers.SerializerMethodField()
     horario = HorarioJugadorSerializer(many=True, required=False)
+    # Correos de la familia (14/12/2026): `email` es el primero y este, el
+    # segundo, que se guarda con los datos del informe. Son adonde van los
+    # informes de rendimiento.
+    email_2 = serializers.EmailField(required=False, allow_blank=True)
 
     def get_cogestores_nombres(self, obj):
         return [e.nombre for e in obj.cogestores.all()]
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        datos = getattr(obj, "datos_informe", None)
+        data["email_2"] = datos.email_2 if datos else ""
+        return data
+
+    def _correos(self, j, antes, email_2):
+        from evaluaciones import informes
+
+        if email_2 is not None:
+            informes.guardar_email_2(j, email_2)
+        if (j.email, antes[1] if email_2 is None else email_2) != antes:
+            # Los informes aprobados y sin enviar van a los correos nuevos.
+            informes.ficha_a_informes(j)
+
+    def create(self, validated_data):
+        email_2 = validated_data.pop("email_2", None)
+        j = super().create(validated_data)
+        self._correos(j, ("", ""), email_2)
+        return j
+
+    def update(self, instance, validated_data):
+        email_2 = validated_data.pop("email_2", None)
+        datos = getattr(instance, "datos_informe", None)
+        antes = (instance.email, datos.email_2 if datos else "")
+        j = super().update(instance, validated_data)
+        self._correos(j, antes, email_2)
+        return j
 
     class Meta:
         model = Jugador
         fields = [
             "id", "nombre", "codigo_cliente", "categoria", "edad",
-            "fecha_nacimiento", "es_menor", "email", "telefono",
+            "fecha_nacimiento", "es_menor", "email", "email_2", "telefono",
             "consentimiento_rgpd", "division", "division_nivel",
             "entrenador_responsable", "entrenador_nombre", "cogestores",
             "cogestores_nombres", "escuela", "escuela_nombre", "foto_url",

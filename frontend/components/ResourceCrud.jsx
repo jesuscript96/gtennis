@@ -378,7 +378,8 @@ function Field({ field, value, options, onChange }) {
   const inputType =
     field.type === "number" ? "number" :
     field.type === "date" ? "date" :
-    field.type === "time" ? "time" : "text";
+    field.type === "time" ? "time" :
+    field.type === "email" ? "email" : "text";
   return (
     <label className="field">
       <span>{field.label}</span>
