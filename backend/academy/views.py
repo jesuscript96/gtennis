@@ -735,6 +735,13 @@ class JugadorViewSet(viewsets.ModelViewSet):
             for campo in ("turno_manana", "turno_tarde", "horario", "vecindad", "pareja_division"):
                 if campo in datos and (campo == "horario" or cambia(campo)):
                     raise PermissionDenied("Lo deportivo lo cambian dirección y el head coach.")
+        # «No va a Satélites» es una regla del jugador: la misma gente que en
+        # su apartado Reglas (dirección y el head coach de su grupo).
+        if cambia("solo_resort") and not direccion:
+            suyos = set(user.coach.entrenadores.values_list("pk", flat=True)) if es_coach(user) else set()
+            if not suyos or inst.entrenador_responsable_id not in suyos | {None}:
+                raise PermissionDenied(
+                    "Quién no va a Satélites lo deciden dirección y el head coach de su grupo.")
         # #18: al dar de baja (activo True->False) se avisa a dirección in-app.
         antes_activo = inst.activo
         jugador = serializer.save()

@@ -542,6 +542,16 @@ class Jugador(models.Model):
         help_text="Se coloca el último, solo en pistas ya abiertas por otros.",
     )
 
+    # «Hay gente que no puede ir a satélite» (14/12/2026, Vicent y Natalia).
+    # Regla dura, la misma que ya tenían los invitados: el motor nunca le
+    # manda a Satélites y, si se abren, tiene preferencia para quedarse con
+    # pista en el Resort. A mano sí se le puede poner. Se marca en la ficha,
+    # en sus Reglas o en Rencillas; la cambian dirección y los head coaches.
+    solo_resort = models.BooleanField(
+        default=False, verbose_name="No va a Satélites",
+        help_text="Solo entrena en el Resort: el motor nunca le manda a Satélites.",
+    )
+
     # Puesto dentro de su división (27/10/2026): 1 = el mejor. Se ordena
     # arrastrando en la pestaña Divisiones. Es preferencia, no regla: el motor
     # junta a los de ranking cercano, y entre divisiones el último de la D2

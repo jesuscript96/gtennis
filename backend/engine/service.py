@@ -472,7 +472,8 @@ def _candidatos_bloque(
         if not opciones:
             continue
         _unico, solo_central = escuela_cfg.get(j.escuela_id, (None, False))
-        solo_central = solo_central or j.id in invitados
+        # Ni los invitados ni quien no puede ir a Satélites (14/12/2026).
+        solo_central = solo_central or j.id in invitados or j.solo_resort
         jugadores.append(_jugador_motor(
             j, fecha, sponsors, surface_prefs, max(opciones.values()), solo_central,
             cfg.nivel_solo_tierra if cfg else 0,

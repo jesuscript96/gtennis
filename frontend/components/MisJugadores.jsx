@@ -561,14 +561,21 @@ function ReglasJugador({ jugador }) {
         {r.parejas.map((x) => fila("pareja", x, `Pareja: ${x.nombre} · ${x.tipo_display}`))}
         {r.franjas.map((x) => fila("franja", x, `En ${x.turno_codigo}, con ${x.nombre} · ${x.tipo_display}`))}
         {r.superficie && fila("superficie", r.superficie, `Superficie: ${r.superficie.superficie === "RESINA" ? "resina" : "tierra"}${r.superficie.estricta ? " (siempre)" : " (si se puede)"}`)}
+        {r.solo_resort && fila("satelites", { id: "si" }, "No va a Satélites: solo entrena en el Resort")}
         {!r.rencillas.length && !r.contratos.length && !r.vetos.length && !r.parejas.length && !r.franjas.length && !r.superficie
-          && <li className="hint">Sin reglas.</li>}
+          && !r.solo_resort && <li className="hint">Sin reglas.</li>}
       </ul>
-      <form className="fila-form" onSubmit={(e) => { e.preventDefault(); enviar(nuevo); }}>
+      <form className="fila-form" onSubmit={async (e) => {
+        e.preventDefault();
+        await enviar(nuevo);
+        // «No va a Satélites» no se repite: la opción desaparece al añadirla.
+        if (nuevo.tipo === "satelites") setNuevo({ tipo: "rencilla" });
+      }}>
         <label>Añadir
           <select value={nuevo.tipo} onChange={(e) => setNuevo({ tipo: e.target.value })}>
             {Object.entries(tipos).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}
             <option value="superficie">Superficie fija</option>
+            {!r.solo_resort && <option value="satelites">No va a Satélites (solo Resort)</option>}
           </select>
         </label>
         {quien === "jugador" && (

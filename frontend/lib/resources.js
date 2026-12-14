@@ -119,6 +119,10 @@ export const RESOURCES = {
         { value: "ARRIBA", label: "Hacia arriba · con la división mejor (D−1)" },
         { value: "ABAJO", label: "Hacia abajo · con la división de debajo (D+1)" },
       ], help: "Siempre dentro de ±1 división. «—» = le da igual. La D1 es la más alta." },
+      // 14/12/2026: hay quien no puede ir a Satélites (Vicent y Natalia). Es
+      // una regla del jugador: la ven y la cambian dirección y head coaches.
+      { name: "solo_resort", ve: (u) => Boolean(u?.ve_reglas_jugador), label: "No va a Satélites", type: "bool",
+        help: "Solo entrena en el Resort: el motor nunca le manda a Satélites y, si se abren, tiene preferencia para quedarse con pista en el Resort. También se cambia en sus Reglas y en Rencillas." },
       { name: "fecha_alta", label: "Fecha de alta", type: "date", help: "El día que empieza a entrenar. Hasta esa fecha no entra en los entrenamientos. Vacío = desde siempre." },
       { name: "fecha_baja", label: "Fecha de baja", type: "date", help: "Último día que entrena. Vacío = sigue en activo." },
       { name: "consentimiento_rgpd", label: "Consentimiento RGPD (datos de salud)", type: "bool" },

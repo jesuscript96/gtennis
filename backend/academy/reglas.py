@@ -13,7 +13,7 @@ from .models import (
     PreferenciaSuperficie, Rencilla, Turno, VetoEntrenador,
 )
 
-TIPOS = ("rencilla", "contrato", "veto", "pareja", "franja", "superficie")
+TIPOS = ("rencilla", "contrato", "veto", "pareja", "franja", "superficie", "satelites")
 
 
 def leer(j):
@@ -48,6 +48,8 @@ def leer(j):
             {"id": s.id, "superficie": s.superficie, "estricta": s.estricta}
             for s in j.preferencias_superficie.filter(fecha_desde__isnull=True, fecha_hasta__isnull=True)
         ), None),
+        # No va a Satélites (14/12/2026). Es un campo del jugador, no una fila.
+        "solo_resort": j.solo_resort,
     }
 
 
@@ -95,11 +97,22 @@ def anadir(j, datos):
         if datos.get("superficie"):
             PreferenciaSuperficie.objects.create(
                 jugador=j, superficie=datos["superficie"], estricta=bool(datos.get("estricta")))
+    elif tipo == "satelites":
+        _solo_resort(j, True)
     else:
         raise ValueError("Tipo de regla desconocido.")
 
 
+def _solo_resort(j, valor):
+    # update() y no save(): save() recalcula edad y puesto en la división.
+    Jugador.objects.filter(pk=j.pk).update(solo_resort=valor)
+    j.solo_resort = valor
+
+
 def quitar(j, tipo, pk):
+    if tipo == "satelites":
+        _solo_resort(j, False)
+        return
     modelos = {
         "rencilla": Rencilla.objects.filter(Q(jugador_a=j) | Q(jugador_b=j)),
         "contrato": Contrato.objects.filter(jugador=j),

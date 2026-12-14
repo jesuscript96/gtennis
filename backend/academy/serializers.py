@@ -225,7 +225,7 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
             "cogestores_nombres", "escuela", "escuela_nombre", "foto_url",
             "activo", "notas",
             "fecha_alta", "fecha_baja", "turno_manana", "turno_tarde", "horario",
-            "pareja_division", "vecindad", "sexo", "relacion",
+            "pareja_division", "vecindad", "sexo", "relacion", "solo_resort",
         ]
         # `edad` sigue siendo escribible por los alumnos antiguos de los que
         # solo consta el número, pero en cuanto hay `fecha_nacimiento` manda la

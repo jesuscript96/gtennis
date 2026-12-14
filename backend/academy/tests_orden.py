@@ -576,7 +576,8 @@ class ReglasDelJugadorTests(Base):
         for u in (self.dir, self.pablo):
             r = self.api(u).get(self.url())
             self.assertEqual(r.status_code, 200, u.username)
-            self.assertEqual(set(r.json()), {"rencillas", "contratos", "vetos", "parejas", "franjas", "superficie"})
+            self.assertEqual(set(r.json()), {"rencillas", "contratos", "vetos", "parejas", "franjas", "superficie",
+                                             "solo_resort"})
         self.assertEqual(self.api(self.u_blas).get(self.url()).status_code, 403)
         self.assertEqual(self.api(self.u_blas).get("/api/rencillas/").status_code, 403)
 
@@ -601,6 +602,37 @@ class ReglasDelJugadorTests(Base):
         r = self.api(self.dir).post(self.url(), {"tipo": "pareja", "jugador": otra.id,
                                                  "tipo_pareja": "OTRA"}, format="json")
         self.assertEqual(r.status_code, 400)
+
+    def test_no_va_a_satelites_desde_sus_reglas(self):
+        # 14/12/2026: Vicent y Natalia no pueden ir a Satélites.
+        r = self.api(self.pablo).post(self.url(), {"tipo": "satelites"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIs(r.json()["solo_resort"], True)
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.solo_resort)
+        r = self.api(self.pablo).delete(self.url(), {"tipo": "satelites"}, format="json")
+        self.assertIs(r.json()["solo_resort"], False)
+        self.ana.refresh_from_db()
+        self.assertFalse(self.ana.solo_resort)
+        # El de otro grupo, no.
+        self.assertIn(self.api(self.pablo).post(self.url(self.ajeno), {"tipo": "satelites"},
+                                                format="json").status_code, (403, 404))
+        self.ajeno.refresh_from_db()
+        self.assertFalse(self.ajeno.solo_resort)
+
+    def test_no_va_a_satelites_desde_la_ficha(self):
+        url = f"/api/jugadores/{self.ana.id}/"
+        r = self.api(self.pablo).patch(url, {"solo_resort": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIs(r.json()["solo_resort"], True)
+        # Ni el entrenador ni el head coach de otro grupo.
+        self.assertEqual(self.api(self.u_blas).patch(url, {"solo_resort": False}, format="json").status_code, 403)
+        self.assertIn(self.api(self.pablo).patch(f"/api/jugadores/{self.ajeno.id}/", {"solo_resort": True},
+                                                 format="json").status_code, (403, 404))
+        self.ajeno.refresh_from_db()
+        self.assertFalse(self.ajeno.solo_resort)
+        r = self.api(self.dir).patch(f"/api/jugadores/{self.ajeno.id}/", {"solo_resort": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
 
     def test_ni_el_entrenador_ni_otro_grupo_las_cambian(self):
         self.assertEqual(self.api(self.u_blas).post(self.url(), {

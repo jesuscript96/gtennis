@@ -171,6 +171,27 @@ class SatelitesDeRescateTests(TestCase):
         aviso = AvisoBanquillo.objects.get(jugador=yulan)
         self.assertIn("invitado", aviso.motivo)
 
+    def test_quien_no_va_a_satelites_no_va(self):
+        # 14/12/2026: Vicent y Natalia no pueden ir a Satélites.
+        self.resort_lleno()
+        vicent = self.jugador("Vicent", 4)
+        Jugador.objects.filter(pk=vicent.pk).update(solo_resort=True)
+        rep = generate(self.semana, dias=[0], bloques=["MANANA"])
+        self.assertIsNone(self.de(vicent))
+        self.assertFalse(rep.get("satelites"))
+        aviso = AvisoBanquillo.objects.get(jugador=vicent)
+        self.assertIn("solo entrena en el Resort", aviso.motivo)
+
+    def test_quien_no_va_a_satelites_se_queda_en_el_resort_y_sale_otro(self):
+        a, b = self.jugador("Ocho A", 8), self.jugador("Ocho B", 8)
+        natalia = self.jugador("Natalia", 8)
+        Jugador.objects.filter(pk=natalia.pk).update(solo_resort=True)
+        generate(self.semana, dias=[0], bloques=["MANANA"])
+        self.assertEqual(self.de(natalia).pista, self.resort)
+        sedes = sorted([self.de(a).pista.sede.nombre, self.de(b).pista.sede.nombre])
+        self.assertEqual(sedes, sorted(["Resort prueba", "Satélites"]))
+        self.assertFalse(AvisoBanquillo.objects.filter(jugador=natalia).exists())
+
     def test_por_la_tarde_nunca(self):
         self.resort_lleno(turno=self.t1)
         self.resort_lleno(turno=Turno.objects.get(codigo="T2"))
