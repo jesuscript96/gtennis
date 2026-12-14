@@ -57,6 +57,7 @@ export default function EvaluacionPage() {
   const [error, setError] = useState("");
   // null · "subiendo" · {aviso}: estado de la copia en la carpeta del jugador.
   const [drive, setDrive] = useState(null);
+  const [descargando, setDescargando] = useState(""); // el idioma del PDF que se está generando
 
   useEffect(() => {
     Promise.all([getEvaluacion(id), getCatalogoEvaluacion()])
@@ -68,6 +69,7 @@ export default function EvaluacionPage() {
   }, [id]);
 
   async function descargar(idioma) {
+    setDescargando(idioma); setError("");
     try {
       const f = await descargarPdfEvaluacion(id, idioma);
       const url = URL.createObjectURL(f.blob);
@@ -75,6 +77,7 @@ export default function EvaluacionPage() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) { setError(e.message); }
+    setDescargando("");
   }
 
   async function subirADrive() {
@@ -130,13 +133,12 @@ export default function EvaluacionPage() {
             {ev.estado === "TERMINADA" && catalogo.drive && ev.puede_editar && !ev.drive_url && !ev.informe && (
               <button type="button" className="btn ghost" disabled={drive === "subiendo"} onClick={subirADrive}>Guardar en Drive</button>
             )}
-            {/* 17/11/2026: si la familia lo recibe en inglés, quien lo hace lo tiene también en español. */}
-            {ev.estado === "TERMINADA" && (ev.idioma_familia === "EN" ? (
-              <>
-                <button type="button" className="btn ghost" onClick={() => descargar("ES")}>Descargar PDF en español</button>
-                <button type="button" className="btn ghost" onClick={() => descargar("EN")}>Descargar PDF en inglés</button>
-              </>
-            ) : <button type="button" className="btn ghost" onClick={() => descargar()}>Descargar PDF</button>)}
+            {/* 17/11/2026 y 14/12/2026: en los dos idiomas, vaya la familia en el que vaya. */}
+            {ev.estado === "TERMINADA" && [["ES", "español"], ["EN", "inglés"]].map(([idioma, nombre]) => (
+              <button key={idioma} type="button" className="btn ghost" disabled={!!descargando} onClick={() => descargar(idioma)}>
+                {descargando === idioma ? `Generando PDF en ${nombre}…` : `Descargar PDF en ${nombre}`}
+              </button>
+            ))}
             {ev.estado === "TERMINADA" && !ev.de_tardes && (
               <label className="inf-asignado">PDF para la familia en
                 <select value={ev.idioma_familia} disabled={!ev.puede_editar}

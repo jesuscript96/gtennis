@@ -307,25 +307,27 @@ function Enviado({ inf, onCambio }) {
   );
 }
 
+const IDIOMA_PDF = { ES: "español", EN: "inglés" };
+
 export default function InformePage() {
   const { id } = useParams();
   const user = getUser();
   const [inf, setInf] = useState(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
-  const [pdf, setPdf] = useState(null); // {url, nombre}
-  const [cargandoPdf, setCargandoPdf] = useState(false);
+  const [pdf, setPdf] = useState(null); // {url, nombre, idioma}
+  const [cargandoPdf, setCargandoPdf] = useState(""); // el idioma que se está generando
 
   useEffect(() => { getInforme(id).then(setInf).catch((e) => setError(e.message)); }, [id]);
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
 
   async function verPdf(idioma = "ES") {
-    setCargandoPdf(true); setError("");
+    setCargandoPdf(idioma); setError("");
     try {
       const f = await descargarPdfInforme(id, idioma);
-      setPdf({ url: URL.createObjectURL(f.blob), nombre: f.nombre });
+      setPdf({ url: URL.createObjectURL(f.blob), nombre: f.nombre, idioma });
     } catch (e) { setError(e.message); }
-    setCargandoPdf(false);
+    setCargandoPdf("");
   }
 
   async function reintentarDrive() {
@@ -353,7 +355,9 @@ export default function InformePage() {
         <FotoJugador jugadorId={inf.jugador} nombre={inf.jugador_nombre} />
         <div className="inf-resumen">
           <p><span className={`pill ${pill}`}>{estado}</span>
-            {inf.idioma === "EN" && <span className="eval-nota"> · a la familia se le envía en inglés; aquí y en Drive lo tienes también en español</span>}
+            <span className="eval-nota">{inf.idioma === "EN"
+              ? " · a la familia se le envía en inglés; aquí y en Drive lo tienes también en español"
+              : " · a la familia se le envía en español"}</span>
           </p>
           {inf.estado === "EN_CURSO" && (
             <p className="eval-nota">{inf.fisica_opcional
@@ -369,17 +373,13 @@ export default function InformePage() {
             <Enviado inf={inf} onCambio={(nuevo, a) => { setInf(nuevo); setAviso(a || ""); }} />
           )}
           <div className="eval-acciones">
-            {inf.tenis && (
-              <button type="button" className="btn ghost" disabled={cargandoPdf} onClick={() => verPdf("ES")}>
-                {cargandoPdf ? "Generando PDF…" : inf.idioma === "EN" ? "Ver PDF en español" : "Ver PDF"}
+            {/* 14/12/2026: en los dos idiomas, vaya la familia en el que vaya. */}
+            {inf.tenis && Object.entries(IDIOMA_PDF).map(([idioma, nombre]) => (
+              <button key={idioma} type="button" className="btn ghost" disabled={!!cargandoPdf} onClick={() => verPdf(idioma)}>
+                {cargandoPdf === idioma ? `Generando PDF en ${nombre}…` : `Ver PDF en ${nombre}`}
               </button>
-            )}
-            {inf.tenis && inf.idioma === "EN" && (
-              <button type="button" className="btn ghost" disabled={cargandoPdf} onClick={() => verPdf("EN")}>
-                PDF para la familia (inglés)
-              </button>
-            )}
-            {pdf && <a className="btn ghost" href={pdf.url} download={pdf.nombre}>Descargar PDF</a>}
+            ))}
+            {pdf && <a className="btn ghost" href={pdf.url} download={pdf.nombre}>Descargar PDF en {IDIOMA_PDF[pdf.idioma]}</a>}
             {inf.drive_url && <a className="btn ghost" href={inf.drive_url} target="_blank" rel="noreferrer">
               {inf.drive_url_es ? "Abrir en Drive (inglés)" : "Abrir en Drive"}</a>}
             {inf.drive_url_es && <a className="btn ghost" href={inf.drive_url_es} target="_blank" rel="noreferrer">Abrir en Drive (español)</a>}

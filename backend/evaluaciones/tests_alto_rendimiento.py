@@ -534,3 +534,53 @@ class InformeEnEspanolYEnInglesTests(Base):
         self.inf.save()
         d = self.api(self.dir).get(f"/api/informes/{self.inf.id}/").json()
         self.assertEqual((d["drive_url"], d["drive_url_es"]), ("https://drive/en", "https://drive/es"))
+
+
+@SIN_CAPTURA_DE_PLANTILLAS
+@override_settings(ANTHROPIC_API_KEY="", GOOGLE_SERVICE_ACCOUNT_JSON="", DRIVE_INFORMES_ID="")
+class InformeEnEspanolTambienEnInglesTests(Base):
+    """14/12/2026: aunque la familia lo reciba en español, el informe se puede
+    ver y descargar también en inglés (el caso de Jaehun). A la familia le
+    sigue llegando en español."""
+
+    def setUp(self):
+        super().setUp()
+        self.ev_id = self.evaluar(self.u_blas, self.ana)
+        self.inf = Informe.objects.get(jugador=self.ana)
+        self.inf.estado = Informe.Estado.VALIDADO
+        self.inf.save()
+
+    def _pdf(self, url, idioma, traducir=True):
+        from . import ia
+
+        def traduce(textos, idioma, jugador=None, sexo=""):
+            return {k: f"[{idioma}] {v}" for k, v in textos.items()}
+
+        # El HTML en lugar del PDF, para poder leer lo que lleva.
+        con_html = mock.patch.object(pdf, "generar_informe",
+                                     side_effect=lambda inf, idioma="ES": pdf.html_informe(inf, idioma).encode())
+        if not traducir:
+            with con_html:
+                return self.api(self.dir).get(url, {"idioma": idioma})
+        with con_html, mock.patch.object(ia, "traducir", side_effect=traduce):
+            return self.api(self.dir).get(url, {"idioma": idioma})
+
+    def test_la_familia_en_espanol_y_el_pdf_tambien_en_ingles(self):
+        from . import informes
+
+        self.assertEqual(informes.idioma_familia(self.ana), "ES")
+        for url in (f"/api/informes/{self.inf.id}/pdf/", f"/api/evaluaciones/{self.ev_id}/pdf/"):
+            es, en = self._pdf(url, "ES"), self._pdf(url, "EN")
+            self.assertEqual((es.status_code, en.status_code), (200, 200), url)
+            self.assertIn("-ES.pdf", es["Content-Disposition"])
+            self.assertIn("-EN.pdf", en["Content-Disposition"])
+            self.assertIn("[EN] Saque", en.content.decode())
+            self.assertNotIn("[EN]", es.content.decode())
+        # Lo que se guarda en Drive y se envía sigue siendo el de la familia.
+        self.assertEqual(informes.idioma_pdf(self.inf), "ES")
+        self.assertEqual(self.api(self.dir).get(f"/api/informes/{self.inf.id}/").json()["idioma"], "ES")
+
+    def test_sin_la_ia_lo_dice_en_lugar_de_dar_un_pdf_a_medias(self):
+        r = self._pdf(f"/api/informes/{self.inf.id}/pdf/", "EN", traducir=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("No se ha podido traducir", r.json()["detail"])
