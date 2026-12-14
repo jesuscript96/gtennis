@@ -154,8 +154,10 @@ export default function TorneosDeJugadorPage() {
                 {t.detalle && <div className="tj-notas">Notas: {t.detalle}</div>}
               </div>
               <div className="tj-lado">
-                <span className={`pill ${CERTEZA_CLASS[t.certeza]}`} title={CERTEZA_AYUDA[t.certeza]}>
-                  {t.confirmado ? "Confirmado" : t.certeza === "VALIDADO_COACH" ? "Por confirmar"
+                <span className={`pill ${t.espera === "torneo" ? "t-por-validar" : CERTEZA_CLASS[t.certeza]}`}
+                  title={t.espera === "torneo" ? "Jugador confirmado; falta validar el torneo" : CERTEZA_AYUDA[t.certeza]}>
+                  {t.confirmado ? "Confirmado" : t.espera === "torneo" ? "Por confirmar · torneo por validar"
+                    : t.certeza === "VALIDADO_COACH" ? "Por confirmar"
                     : `Por confirmar · ${CERTEZA_LABEL[t.certeza].toLowerCase()}`}
                 </span>
                 <Inscripcion t={t} />

@@ -252,7 +252,7 @@ class TorneoViewSet(viewsets.ModelViewSet):
         return TorneoListaSerializer if self.action == "list" else TorneoSerializer
 
     def get_queryset(self):
-        qs = (Torneo.objects.select_related("creado_por")
+        qs = (Torneo.objects.select_related("creado_por", "validado_por__entrenador")
               .prefetch_related("participantes__apuntado_por__entrenador", "acompanantes",
                                 "participantes__validado_coach_por__entrenador",
                                 "participantes__confirmado_por__entrenador",
@@ -286,15 +286,56 @@ class TorneoViewSet(viewsets.ModelViewSet):
         return qs.distinct().order_by("fecha_inicio", "nombre")
 
     def perform_create(self, serializer):
-        t = serializer.save(creado_por=self.request.user, fuente="Dado de alta en la app")
-        historial.registrar(self.request.user, f"Alta de «{t.nombre}»", foto_previa={str(t.id): None})
+        user = self.request.user
+        # El que da de alta un head coach queda por validar (14/12/2026).
+        estado = circuito.estado_al_crear(user, serializer.validated_data.get("estado"))
+        t = serializer.save(creado_por=user, fuente="Dado de alta en la app", estado=estado)
+        if estado == Torneo.Estado.VALIDADO:
+            t.save(update_fields=circuito.validar_torneo(t, user))
+        historial.registrar(user, f"Alta de «{t.nombre}»", foto_previa={str(t.id): None})
 
     def perform_update(self, serializer):
         t = serializer.instance
+        user = self.request.user
         claves = set(self.request.data.keys())
         que = "Acompañante de" if claves == {"acompanantes"} else "Cambios en"
-        historial.registrar(self.request.user, f"{que} «{t.nombre}»", t.id)
-        serializer.save()
+        antes = t.estado
+        historial.registrar(user, f"{que} «{t.nombre}»", t.id)
+        t = serializer.save()
+        # Validarlo (o devolverlo a «por validar») desde el formulario también
+        # apunta quién y cuándo.
+        if t.estado != antes:
+            if t.estado == Torneo.Estado.VALIDADO:
+                t.save(update_fields=circuito.validar_torneo(t, user))
+            elif t.estado == Torneo.Estado.POR_VALIDAR:
+                t.validado_por, t.validado_en = None, None
+                t.save(update_fields=["validado_por", "validado_en"])
+
+    @action(detail=False, methods=["post"])
+    def validar(self, request):
+        """Validar torneos (`ids`), uno o los de una semana (14/12/2026). Lo
+        hace cualquier head coach (también quien coordina tardes) o dirección,
+        lo haya dado de alta quien sea. Se salta, diciendo por qué, lo
+        cancelado o ya validado. No toca a los jugadores."""
+        ids = request.data.get("ids") or []
+        if not isinstance(ids, list) or not ids:
+            raise ValidationError({"ids": "Indica qué torneos validar."})
+        hechos, saltados = [], []
+        for t in Torneo.objects.filter(pk__in=ids).order_by("fecha_inicio", "nombre"):
+            if t.estado == Torneo.Estado.CANCELADO:
+                saltados.append(f"{t.nombre}: está cancelado")
+            elif t.estado == Torneo.Estado.VALIDADO:
+                saltados.append(f"{t.nombre}: ya estaba validado")
+            else:
+                hechos.append(t)
+        if hechos:
+            que = (f"Validar «{hechos[0].nombre}»" if len(hechos) == 1
+                   else f"Validar {len(hechos)} torneos")
+            with transaction.atomic():
+                historial.registrar(request.user, que, *[t.id for t in hechos])
+                for t in hechos:
+                    t.save(update_fields=circuito.validar_torneo(t, request.user))
+        return Response({"validados": len(hechos), "saltados": saltados})
 
     def _assert_sin_ajenos(self, torneo):
         """Un torneo con jugadores de otro grupo solo lo borra (o lo funde)
@@ -325,8 +366,17 @@ class TorneoViewSet(viewsets.ModelViewSet):
             base.filter(cierre_inscripcion__gte=hoy, cierre_inscripcion__lte=hoy + timedelta(days=21))
             .annotate(n=Count("participantes")).order_by("cierre_inscripcion")[:8]
         )
+        # Los torneos por validar que importan: con jugadores y sin acabar
+        # (14/12/2026). Los del catálogo sin nadie no hace falta validarlos.
+        por_validar = (base.filter(estado=Torneo.Estado.POR_VALIDAR, fecha_fin__gte=hoy)
+                       .annotate(n=Count("participantes")).filter(n__gt=0).order_by("fecha_inicio", "nombre"))
         return Response({
             "total": base.count(),
+            "por_validar": [
+                {"id": t.id, "nombre": t.nombre, "fecha_inicio": t.fecha_inicio, "fecha_fin": t.fecha_fin,
+                 "qualy_inicio": t.qualy_inicio, "cierre_inscripcion": t.cierre_inscripcion, "n_jugadores": t.n}
+                for t in por_validar
+            ],
             "con_jugadores": base.annotate(n=Count("participantes")).filter(n__gt=0).count(),
             "en_curso": base.filter(Q(fecha_inicio__lte=hoy) | Q(qualy_inicio__lte=hoy), fecha_fin__gte=hoy).count(),
             "proximos_cierres": [
@@ -498,6 +548,7 @@ class TorneoViewSet(viewsets.ModelViewSet):
                 "id": p.torneo_id, "nombre": p.torneo.nombre, "circuito": p.torneo.circuito,
                 "fecha_inicio": p.torneo.fecha_inicio, "fecha_fin": p.torneo.fecha_fin,
                 "qualy_inicio": p.torneo.qualy_inicio, "cancelado": p.torneo.estado == Torneo.Estado.CANCELADO,
+                "torneo_por_validar": p.torneo.estado == Torneo.Estado.POR_VALIDAR,
                 "cierre_inscripcion": p.torneo.cierre_inscripcion, "certeza": p.certeza,
             })
         filas = sorted(por.values(), key=lambda d: (-len(d["torneos"]), d["nombre"]))

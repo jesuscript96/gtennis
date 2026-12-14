@@ -3,17 +3,22 @@
 import { useEffect, useState } from "react";
 import { getTorneosEntrenadores } from "../lib/api";
 import { CATEGORIAS, SUPERFICIES } from "../lib/torneos";
+import { nivelTorneos } from "../lib/perms";
 
 const VACIO = {
   nombre: "", circuito: "", nivel: "", superficie: "", categorias: [], lugar: "", fecha_inicio: "", fecha_fin: "",
-  cierre_inscripcion: "", fecha_borrado: "", qualy_inicio: "", qualy_fin: "", solo_fines_semana: false, estado: "VALIDADO", acompanantes: [], acompanante_nota: "", notas: "",
+  cierre_inscripcion: "", fecha_borrado: "", qualy_inicio: "", qualy_fin: "", solo_fines_semana: false, estado: "POR_VALIDAR", acompanantes: [], acompanante_nota: "", notas: "",
 };
 
 // Alta y edición de un torneo. `inicial` = el torneo a editar (o nada para
 // crear). `circuitos` = los que ya existen, para la lista desplegable.
 export default function TorneoForm({ inicial, circuitos = [], onGuardar, onCancelar, guardando, error }) {
+  // Lo que da de alta un head coach queda por validar; dirección lo puede dar
+  // de alta validado. Al editar, cualquier head coach lo valida aquí
+  // (14/12/2026).
+  const direccion = nivelTorneos() === "direccion";
   const [f, setF] = useState(() => ({
-    ...VACIO, ...(inicial || {}), cierre_inscripcion: inicial?.cierre_inscripcion || "",
+    ...VACIO, ...(!inicial && direccion ? { estado: "VALIDADO" } : {}), ...(inicial || {}), cierre_inscripcion: inicial?.cierre_inscripcion || "",
     fecha_borrado: inicial?.fecha_borrado || "",
     qualy_inicio: inicial?.qualy_inicio || "", qualy_fin: inicial?.qualy_fin || "",
   }));
@@ -72,7 +77,8 @@ export default function TorneoForm({ inicial, circuitos = [], onGuardar, onCance
         </label>
         <label className="field"><span>Estado</span>
           <select value={f.estado} onChange={set("estado")}>
-            <option value="VALIDADO">Validado</option>
+            <option value="POR_VALIDAR">Por validar</option>
+            {(inicial || direccion) && <option value="VALIDADO">Validado</option>}
             <option value="CANCELADO">Cancelado</option>
           </select>
         </label>

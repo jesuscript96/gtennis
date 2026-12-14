@@ -13,12 +13,18 @@ a confirmados, vengan de un entrenador o los haya apuntado él. Apuntar o
 mover sigue dejándolos por confirmar: confirmar es un paso aparte. Lo que
 apunta o mueve dirección queda confirmado. Lo «deducido» del Excel viejo
 cuenta como pendiente del head coach.
+
+Aparte (14/12/2026), el TORNEO se valida, porque a muchos al final no se va: el
+que da de alta un head coach queda «por validar» hasta que lo valida cualquier
+head coach o dirección (`validar_torneo`). Son cosas independientes: se puede
+confirmar a un jugador en un torneo por validar y al revés. A la familia le
+sale confirmado solo con las dos (`confirmado`).
 """
 from django.utils import timezone
 
 from academy.permissions import es_coach, es_coordinador_tardes, es_direccion
 
-from .models import Participante
+from .models import Participante, Torneo
 
 C = Participante.Certeza
 # Orden del circuito: cuanto más alto, más vistos buenos lleva.
@@ -86,3 +92,28 @@ def confirmar(p, user):
     """El visto bueno final de `user` a `p`. No guarda. Devuelve los campos
     tocados."""
     return marcar(p, user, tope_de(user))
+
+
+# --- El torneo (14/12/2026) -------------------------------------------------
+
+def estado_al_crear(user, pedido=None):
+    """Con qué estado nace un torneo: cancelado si se pide; el de dirección,
+    validado (o por validar, si lo elige); el de un head coach, por validar."""
+    E = Torneo.Estado
+    if pedido == E.CANCELADO:
+        return E.CANCELADO
+    if es_direccion(user):
+        return pedido or E.VALIDADO
+    return E.POR_VALIDAR
+
+
+def validar_torneo(t, user):
+    """Deja `t` validado por `user`. No guarda. Devuelve los campos tocados."""
+    t.estado = Torneo.Estado.VALIDADO
+    t.validado_por, t.validado_en = user, timezone.now()
+    return ["estado", "validado_por", "validado_en", "updated_at"]
+
+
+def confirmado(p):
+    """Para la familia: el jugador confirmado y el torneo validado."""
+    return p.certeza == C.CONFIRMADO and p.torneo.estado == Torneo.Estado.VALIDADO

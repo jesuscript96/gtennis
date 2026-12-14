@@ -13,9 +13,12 @@ from .categorias import CATEGORIAS
 
 class Torneo(models.Model):
     # «Propuesto (pendiente de validar)» se quitó el 10/11/2026: nadie lo
-    # validaba. Lo pendiente de confirmar es el jugador apuntado
-    # (`Participante.certeza`), no el torneo.
+    # validaba. Volvió el 14/12/2026 como «Por validar», porque a muchos
+    # torneos al final no se va: el que da de alta un head coach queda por
+    # validar hasta que lo valida cualquier head coach o dirección. Es aparte
+    # de confirmar a cada jugador (`Participante.certeza`).
     class Estado(models.TextChoices):
+        POR_VALIDAR = "POR_VALIDAR", "Por validar"
         VALIDADO = "VALIDADO", "Validado"
         CANCELADO = "CANCELADO", "Cancelado"
 
@@ -54,7 +57,13 @@ class Torneo(models.Model):
     # Torneos que se juegan solo en fin de semana y se alargan varias semanas
     # (circuitos provinciales, Champions Cup…): entre semana se entrena.
     solo_fines_semana = models.BooleanField(default=False, verbose_name="Solo fines de semana")
-    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.VALIDADO)
+    estado = models.CharField(max_length=11, choices=Estado.choices, default=Estado.VALIDADO)
+    # Quién validó el torneo y cuándo (14/12/2026).
+    validado_por = models.ForeignKey(
+        "users.User", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="torneos_que_valido",
+    )
+    validado_en = models.DateTimeField(null=True, blank=True)
     # Quién viaja con los jugadores. Vacío = aún no decidido o van solos (ver nota).
     acompanantes = models.ManyToManyField(
         "academy.Entrenador", blank=True, related_name="torneos_acompanados",

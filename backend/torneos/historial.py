@@ -18,10 +18,12 @@ from .models import CambioTorneo, Participante, Torneo
 CAMPOS = ("nombre", "circuito", "nivel", "lugar", "fecha_inicio", "fecha_fin",
           "cierre_inscripcion", "estado", "acompanante_nota", "notas", "fuente",
           "alias", "creado_por_id", "created_at", "qualy_inicio", "qualy_fin", "solo_fines_semana",
-          "categorias", "fecha_borrado", "superficie")
-# Añadidos después de la primera versión (16/10, 03/11, 10/11, 04/12): una foto
-# anterior no los trae y entonces se respetan los que tenga ahora el torneo.
-CAMPOS_NUEVOS = ("qualy_inicio", "qualy_fin", "solo_fines_semana", "categorias", "fecha_borrado", "superficie")
+          "categorias", "fecha_borrado", "superficie", "validado_por_id", "validado_en")
+# Añadidos después de la primera versión (16/10, 03/11, 10/11, 04/12, 14/12):
+# una foto anterior no los trae y entonces se respetan los que tenga ahora el
+# torneo.
+CAMPOS_NUEVOS = ("qualy_inicio", "qualy_fin", "solo_fines_semana", "categorias", "fecha_borrado", "superficie",
+                 "validado_por_id", "validado_en")
 CAMPOS_P = ("id", "jugador_id", "nombre", "certeza", "entrenador_ref", "detalle", "apuntado_por_id",
             "validado_coach_por_id", "validado_coach_en", "confirmado_por_id", "confirmado_en", "aunque_de_baja")
 
@@ -94,6 +96,8 @@ def deshacer(cambio):
         campos = {**actual, **{k: v for k, v in e.items() if k in CAMPOS and k != "created_at"}}
         if campos.get("estado") == "PROPUESTO":  # estado quitado el 10/11/2026
             campos["estado"] = "VALIDADO"
+        if campos.get("validado_por_id") not in usuarios:
+            campos["validado_por_id"] = None
         creado = parse_datetime(e["created_at"]) if e.get("created_at") else timezone.now()
         # Con el pk puesto, save() actualiza si existe y crea si no; la fecha de
         # alta hay que darla, o el UPDATE la dejaría vacía.

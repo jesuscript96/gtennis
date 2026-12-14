@@ -358,6 +358,10 @@ export const guardarTorneo = (id, body) =>
   req(`/torneos/${id}/`, { method: "PATCH", body: JSON.stringify(body) });
 export const borrarTorneo = (id) => req(`/torneos/${id}/`, { method: "DELETE" });
 export const getTorneosResumen = () => req("/torneos/resumen/");
+// Validar torneos (14/12/2026), aparte de confirmar jugadores: cualquier head
+// coach o dirección.
+export const validarTorneos = (ids) =>
+  req("/torneos/validar/", { method: "POST", body: JSON.stringify({ ids }) });
 export const getTorneosPorJugador = () => req("/torneos/por_jugador/");
 export const addParticipante = (body) =>
   req("/torneos-participantes/", { method: "POST", body: JSON.stringify(body) });

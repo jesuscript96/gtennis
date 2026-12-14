@@ -4,14 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   delParticipante, getPorConfirmar, getTorneos, getTorneosEntrenadores, getTorneosResumen, getUser, guardarTorneo, updParticipante,
-  validarParticipantes,
+  validarParticipantes, validarTorneos,
 } from "../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos } from "../../../lib/perms";
 import ApuntarJugadores from "../../../components/ApuntarJugadores";
 import DeshacerTorneos from "../../../components/DeshacerTorneos";
 import SeleccionMultiple from "../../../components/SeleccionMultiple";
 import {
-  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_CLASS, MESES, SUPERFICIES, diasHasta, fmtCorta, fmtRango, fmtSemana, hoyISO,
+  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_AYUDA, ESTADO_CLASS, MESES, SUPERFICIES, diasHasta, fmtCorta, fmtRango, fmtSemana, hoyISO,
   inicioEfectivo, lunesDe, nombreCategoria, nombreSuperficie, semanasDe, semanasOcupadas, solapa,
 } from "../../../lib/torneos";
 
@@ -199,6 +199,41 @@ function PorValidar({ filas, puedeEditar, onAccion, hoy, onIrA }) {
   );
 }
 
+// Torneos por validar (14/12/2026), aparte de confirmar a los jugadores: a
+// muchos torneos al final no se va. Los valida cualquier head coach o
+// dirección, lo haya dado de alta quien sea. Como lo de los jugadores, se hace
+// en la semana de cada torneo: aquí solo cuántos y en qué semanas.
+function TorneosPorValidar({ torneos, hoy, onIrA }) {
+  if (!torneos?.length) return null;
+  const primerLunes = lunesDe(hoy);
+  const porSemana = new Map();
+  for (const t of torneos) {
+    const l = lunesDe(t.fecha_inicio);
+    const lunes = l < primerLunes ? primerLunes : l;
+    porSemana.set(lunes, (porSemana.get(lunes) || 0) + 1);
+  }
+  const semanas = [...porSemana.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+  return (
+    <div className="card cierres-card por-validar-torneos">
+      <div className="cierres-head">
+        Torneos por validar · {torneos.length} con jugadores
+      </div>
+      <div className="pv-semanas">
+        {semanas.map(([lunes, n]) => (
+          <button key={lunes} type="button" className="pv-semana t" onClick={() => onIrA(lunes)}
+            title="Ir a esa semana del calendario">
+            Semana {fmtSemana(lunes)} <b>{n}</b>
+          </button>
+        ))}
+      </div>
+      <p className="muted por-validar-ayuda">
+        Se valida el torneo con «✓ Validar torneo» en su fila o «Validar» en la cabecera de la semana. Lo valida cualquier
+        head coach o dirección. Es aparte de confirmar a los jugadores: a la familia le sale confirmado con las dos cosas.
+      </p>
+    </div>
+  );
+}
+
 export default function TorneosPage() {
   const hoy = hoyISO();
   const [items, setItems] = useState(null);
@@ -342,6 +377,11 @@ export default function TorneosPage() {
     try { await fn(); setTick((n) => n + 1); cargar(); cargarPendientes(); cargarResumen(); }
     catch (e) { setError(e.message); }
   }
+  // Validar torneos (14/12/2026): si no se ha podido ninguno, que se vea por qué.
+  const validarT = (ids) => accionPendiente(async () => {
+    const r = await validarTorneos(ids);
+    if (!r.validados && r.saltados.length) throw new Error(r.saltados[0]);
+  });
 
   // Una fila de torneo del calendario.
   function filaTorneo({ t, lunes, n, total }) {
@@ -368,6 +408,15 @@ export default function TorneosPage() {
         </td>
         <td data-label="Torneo">
           <Link href={`/torneos/${t.id}`} className="torneo-link">{t.nombre}</Link>
+          {t.estado === "POR_VALIDAR" && (
+            <div className="torneo-por-validar">
+              <span className="pill t-por-validar" title={ESTADO_AYUDA.POR_VALIDAR}>Torneo por validar</span>
+              {puedeEditar && (
+                <button type="button" className="btn sm val-torneo" onClick={() => validarT([t.id])}
+                  title="Validar el torneo (los jugadores se confirman aparte)">✓ Validar torneo</button>
+              )}
+            </div>
+          )}
           <div className="torneo-sub">
             {t.circuito && <span className="pill circ">{t.circuito}</span>}
             {t.nivel && <span className="pill nivel">{t.nivel}</span>}
@@ -416,7 +465,7 @@ export default function TorneosPage() {
             onQuitar={(id) => accionPendiente(() => delParticipante(id))} />
         </td>
         <td className="td-estado">
-          {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
+          {t.estado === "CANCELADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
         </td>
       </tr>
     );
@@ -443,6 +492,9 @@ export default function TorneosPage() {
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach (los ha apuntado un
           entrenador o son dudas del Excel) y los <span className="jug-chip falta-dir">azules</span> están por confirmar
           (los ha apuntado o movido un head coach). Los confirman, con el ✓, su head coach o dirección.
+          {" "}Aparte, el torneo se valida: los que da de alta un head coach salen <span className="pill t-por-validar">Torneo por validar</span>
+          {" "}hasta que cualquier head coach o dirección le da a «✓ Validar torneo». A la familia le sale confirmado cuando
+          el jugador está confirmado y el torneo validado.
           {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
           primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
@@ -451,7 +503,8 @@ export default function TorneosPage() {
           Semana a semana: cada torneo sale en todas las semanas que dura, con quién
           acompaña y qué jugadores van. Para <b>apuntar a tus jugadores</b>, usa «+ Apuntar jugadores…» en la fila del
           torneo (puedes marcar varios a la vez): lo confirma tu head coach. Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head
-          coach y los <span className="jug-chip falta-dir">azules</span> están por confirmar.
+          coach y los <span className="jug-chip falta-dir">azules</span> están por confirmar. Los torneos
+          {" "}<span className="pill t-por-validar">Torneo por validar</span> esperan a que los valide un head coach o dirección.
           {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
           primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
@@ -460,12 +513,14 @@ export default function TorneosPage() {
           Semana a semana: cada torneo sale en todas las semanas que dura, con quién
           acompaña y qué jugadores van. Es solo consulta: los cambios los hacen los head coaches y dirección.
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach y los
-          <span className="jug-chip falta-dir">azules</span> están por confirmar.
+          <span className="jug-chip falta-dir">azules</span> están por confirmar. Los torneos
+          {" "}<span className="pill t-por-validar">Torneo por validar</span> esperan a que los valide un head coach o dirección.
           {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
           primero los de Dani, luego los de Pablo y luego los de Santi.
         </p>
       )}
 
+      {puedeEditar && <TorneosPorValidar torneos={resumen?.por_validar} hoy={hoy} onIrA={irASemana} />}
       <PorValidar filas={pendientes} puedeEditar={puedeEditar} onAccion={accionPendiente} hoy={hoy} onIrA={irASemana} />
 
       {resumen && (
@@ -554,6 +609,9 @@ export default function TorneosPage() {
               // esta semana (o la primera que se ve, si ya habían empezado), como
               // en el recuento de arriba; los que vienen de la semana anterior
               // llevan su ✓ en cada jugador (09/12/2026).
+              // Los torneos con jugadores por validar de la semana (14/12/2026).
+              const torneosAValidar = puedeEditar
+                ? s.con.filter((f) => f.t.estado === "POR_VALIDAR").map((f) => f.t.id) : [];
               const aValidar = puedeEditar ? [...new Set(s.items
                 .filter((f) => f.n === 1 || f.lunes === lunesDe(rango.desde))
                 .flatMap((f) => f.t.jugadores.filter((j) => pendPorId.get(j.id)?.puede_validar).map((j) => j.id)))] : [];
@@ -564,6 +622,12 @@ export default function TorneosPage() {
                       <span className="sem-marca" />
                       <b>Semana {fmtSemana(s.lunes)}</b>
                       <span className="muted"> · {conJug} con jugadores{sinJug ? ` · ${sinJug} sin jugadores` : ""}</span>
+                      {torneosAValidar.length > 0 && (
+                        <button type="button" className="btn sm ghost sem-validar" onClick={() => validarT(torneosAValidar)}
+                          title="Validar los torneos con jugadores de esta semana que están por validar">
+                          ✓ Validar {torneosAValidar.length === 1 ? "el torneo" : `los ${torneosAValidar.length} torneos`} de esta semana
+                        </button>
+                      )}
                       {aValidar.length > 0 && (
                         <button type="button" className="btn sm sem-validar"
                           onClick={() => accionPendiente(() => validarParticipantes(aValidar))}

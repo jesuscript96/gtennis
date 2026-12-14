@@ -109,7 +109,13 @@ export const CERTEZA_AYUDA = {
 // confirmado (14/12/2026; el servidor mira además el grupo del head coach).
 export const puedeValidarCerteza = (certeza, perfil) =>
   (perfil === "direccion" || perfil === "head_coach") && certeza !== "CONFIRMADO";
-export const ESTADO_CLASS = { VALIDADO: "ok", CANCELADO: "no" };
+// El torneo se valida aparte (14/12/2026): muchos al final no se juegan.
+export const ESTADO_CLASS = { POR_VALIDAR: "t-por-validar", VALIDADO: "ok", CANCELADO: "no" };
+export const ESTADO_AYUDA = {
+  POR_VALIDAR: "Falta validar el torneo (cualquier head coach o dirección). Es aparte de confirmar a cada jugador; a la familia le sale confirmado con las dos cosas",
+  VALIDADO: "Torneo validado",
+  CANCELADO: "Cancelado",
+};
 export function sumaDias(iso, n) {
   const d = new Date(iso + "T00:00:00");
   d.setDate(d.getDate() + n);

@@ -168,6 +168,11 @@ class TorneoSerializer(serializers.ModelSerializer):
     n_jugadores = serializers.SerializerMethodField()
     creado_por_nombre = serializers.SerializerMethodField()
     puede_borrar = serializers.SerializerMethodField()
+    # Quién validó el torneo (14/12/2026).
+    validado_por_nombre = serializers.SerializerMethodField()
+
+    def get_validado_por_nombre(self, t):
+        return nombre_de(t.validado_por)
 
     def get_puede_borrar(self, t):
         """Con jugadores de otro grupo, solo dirección (10/11/2026)."""
@@ -187,12 +192,12 @@ class TorneoSerializer(serializers.ModelSerializer):
         fields = [
             "id", "nombre", "circuito", "nivel", "superficie", "lugar", "fecha_inicio", "fecha_fin",
             "cierre_inscripcion", "fecha_borrado", "qualy_inicio", "qualy_fin", "solo_fines_semana", "categorias",
-            "estado", "estado_display", "acompanantes",
+            "estado", "estado_display", "validado_por_nombre", "validado_en", "acompanantes",
             "acompanantes_detalle", "acompanante_nota", "notas", "fuente", "alias",
             "participantes", "n_jugadores", "creado_por", "creado_por_nombre",
             "puede_borrar", "created_at", "updated_at",
         ]
-        read_only_fields = ["creado_por", "created_at", "updated_at"]
+        read_only_fields = ["creado_por", "created_at", "updated_at", "validado_en"]
 
     def get_n_jugadores(self, obj):
         return obj.participantes.count() if not hasattr(obj, "_n_jug") else obj._n_jug

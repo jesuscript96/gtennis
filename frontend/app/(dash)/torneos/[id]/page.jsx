@@ -7,12 +7,12 @@ import TorneoForm from "../../../../components/TorneoForm";
 import ApuntarJugadores from "../../../../components/ApuntarJugadores";
 import {
   addParticipante, borrarTorneo, delParticipante, fusionarTorneo, getTorneo, getTorneos,
-  getTorneosResumen, guardarTorneo, validarParticipantes,
+  getTorneosResumen, guardarTorneo, validarParticipantes, validarTorneos,
 } from "../../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos, nivelTorneos } from "../../../../lib/perms";
 import DeshacerTorneos from "../../../../components/DeshacerTorneos";
 import {
-  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_CLASS, nombreSuperficie, puedeValidarCerteza, diasHasta, fmtLarga, fmtRango, hoyISO, nombreCategoria, sumaDias,
+  CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_AYUDA, ESTADO_CLASS, nombreSuperficie, puedeValidarCerteza, diasHasta, fmtLarga, fmtRango, hoyISO, nombreCategoria, sumaDias,
 } from "../../../../lib/torneos";
 
 export default function TorneoDetallePage() {
@@ -115,7 +115,11 @@ export default function TorneoDetallePage() {
             {t.nivel && <span className="pill nivel">{t.nivel}</span>}
             {t.superficie && <span className={`pill sup sup-${t.superficie}`}>{nombreSuperficie(t.superficie)}</span>}
             {(t.categorias || []).map((c) => <span key={c} className="pill cat">{nombreCategoria(c)}</span>)}
-            {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`}>{t.estado_display}</span>}
+            {t.estado !== "VALIDADO" && <span className={`pill ${ESTADO_CLASS[t.estado]}`} title={ESTADO_AYUDA[t.estado]}>{t.estado_display}</span>}
+            {t.estado === "VALIDADO" && t.validado_por_nombre && (
+              <span className="pill ok" title={t.validado_en ? `El ${fmtLarga(t.validado_en.slice(0, 10))}` : ""}>
+                Validado por {t.validado_por_nombre}</span>
+            )}
           </div>
         </div>
         {apunta && !editando && (
@@ -125,6 +129,14 @@ export default function TorneoDetallePage() {
               if (r.torneos.includes(Number(id)) && !r.existen.includes(Number(id))) router.push("/torneos");
               else cargar();
             }} />
+            {/* Lo valida cualquier head coach o dirección (14/12/2026); los
+                jugadores se confirman aparte, abajo. */}
+            {puedeEditar && t.estado === "POR_VALIDAR" && (
+              <button className="btn" onClick={() => accion(async () => {
+                const r = await validarTorneos([t.id]);
+                if (!r.validados && r.saltados.length) throw new Error(r.saltados[0]);
+              })}>✓ Validar torneo</button>
+            )}
             {puedeEditar && <button className="btn ghost" onClick={() => setEditando(true)}>Editar</button>}
             {puedeEditar && t.puede_borrar && <button className="btn danger" onClick={borrar}>Borrar</button>}
           </div>

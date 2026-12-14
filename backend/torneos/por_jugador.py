@@ -2,7 +2,9 @@
 en la app, su PDF y el correo mensual a la familia.
 
 Entran todos a los que está apuntado, confirmados y por confirmar; cada uno
-dice en qué punto del circuito está (`circuito.espera_a`).
+dice en qué punto del circuito está (`circuito.espera_a`). Desde el 14/12/2026
+sale confirmado solo si además el torneo está validado; si el jugador ya está
+confirmado y falta el torneo, `espera` es «torneo».
 """
 from datetime import date
 
@@ -39,8 +41,9 @@ def fila(p, hoy=None):
         "acompanante_nota": t.acompanante_nota,
         "cancelado": t.estado == Torneo.Estado.CANCELADO,
         "certeza": p.certeza, "certeza_display": p.get_certeza_display(),
-        "espera": circuito.espera_a(p.certeza),
-        "confirmado": p.certeza == Participante.Certeza.CONFIRMADO,
+        "espera": circuito.espera_a(p.certeza) or ("torneo" if t.estado == Torneo.Estado.POR_VALIDAR else None),
+        "torneo_por_validar": t.estado == Torneo.Estado.POR_VALIDAR,
+        "confirmado": circuito.confirmado(p),
         "detalle": p.detalle,
     }
 

@@ -152,6 +152,7 @@ export default function TorneosPorJugadorPage() {
                               <Link href={`/torneos/${t.id}`}>{t.nombre}</Link>
                               {t.circuito && <span className="pill circ">{t.circuito}</span>}
                               {t.certeza !== "CONFIRMADO" && <span className={`pill ${CERTEZA_CLASS[t.certeza]}`}>{CERTEZA_LABEL[t.certeza]}</span>}
+                              {t.torneo_por_validar && <span className="pill t-por-validar">Torneo por validar</span>}
                             </li>
                           ))}
                         </ul>
