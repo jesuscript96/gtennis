@@ -4,13 +4,15 @@ El circuito que pidió el club:
 
 1. Head coaches (y dirección) dan de alta los torneos.
 2. Los entrenadores apuntan a sus jugadores → PENDIENTE (del head coach).
-3. El head coach del grupo lo valida o lo mueve a otro torneo → VALIDADO_COACH.
-4. Dirección lo valida todo (o lo mueve) → CONFIRMADO.
+3. Lo que apunta o mueve un head coach queda «por confirmar» → VALIDADO_COACH.
+4. Lo confirman el head coach del grupo, cuando quiera, o dirección → CONFIRMADO.
 
-Cada uno entra en el circuito a su altura: lo que apunta o mueve un head coach
-ya va validado por él y espera a dirección; lo que apunta o mueve dirección
-queda confirmado. Lo «deducido» del Excel viejo cuenta como pendiente del
-head coach.
+Hasta el 14/12/2026 el visto bueno final era solo de dirección. Desde entonces
+el head coach también confirma a los de su grupo: con su ✓ («Validar») pasan
+a confirmados, vengan de un entrenador o los haya apuntado él. Apuntar o
+mover sigue dejándolos por confirmar: confirmar es un paso aparte. Lo que
+apunta o mueve dirección queda confirmado. Lo «deducido» del Excel viejo
+cuenta como pendiente del head coach.
 """
 from django.utils import timezone
 
@@ -30,8 +32,9 @@ def hace_de_head_coach(user):
 
 
 def certeza_de(user):
-    """Hasta dónde llega lo que hace `user`: dirección confirma, el head coach
-    (o quien coordina tardes) valida y el entrenador deja pendiente."""
+    """Dónde queda lo que apunta o mueve `user`: dirección lo deja confirmado,
+    el head coach (o quien coordina tardes), por confirmar, y el entrenador,
+    pendiente."""
     if es_direccion(user):
         return C.CONFIRMADO
     if hace_de_head_coach(user):
@@ -39,10 +42,20 @@ def certeza_de(user):
     return C.PENDIENTE
 
 
+def tope_de(user):
+    """Hasta dónde sube lo que valida `user` (14/12/2026): dirección y el head
+    coach confirman; el entrenador no valida."""
+    if es_direccion(user) or hace_de_head_coach(user):
+        return C.CONFIRMADO
+    return C.PENDIENTE
+
+
 def espera_a(certeza):
-    """A quién le toca: «head_coach», «direccion» o None (ya confirmado)."""
+    """A qué espera: «head_coach» (apuntado por un entrenador), «confirmar»
+    (por confirmar: lo confirma su head coach o dirección) o None (ya
+    confirmado)."""
     altura = ALTURA.get(certeza, 0)
-    return None if altura >= 2 else "direccion" if altura == 1 else "head_coach"
+    return None if altura >= 2 else "confirmar" if altura == 1 else "head_coach"
 
 
 def marcar(p, user, certeza=None):
@@ -63,5 +76,13 @@ def marcar(p, user, certeza=None):
 
 
 def puede_subir(p, user):
-    """¿Le sube `user` un escalón a `p`? Solo si está por debajo de su altura."""
-    return ALTURA.get(p.certeza, 0) < ALTURA[certeza_de(user)] and certeza_de(user) != C.PENDIENTE
+    """¿Puede `user` confirmar a `p`? Si aún no está confirmado y `user` es
+    head coach o dirección (el grupo lo mira quien llama)."""
+    tope = tope_de(user)
+    return tope != C.PENDIENTE and ALTURA.get(p.certeza, 0) < ALTURA[tope]
+
+
+def confirmar(p, user):
+    """El visto bueno final de `user` a `p`. No guarda. Devuelve los campos
+    tocados."""
+    return marcar(p, user, tope_de(user))

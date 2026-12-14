@@ -198,28 +198,48 @@ class EntrenadorApuntaTests(TestCase):
                                             certeza=Participante.Certeza.CONFIRMADO)
         self.assertEqual(self.api(self.u_blas).delete(f"/api/torneos-participantes/{ajeno.id}/").status_code, 403)
 
-    def test_el_head_coach_valida_y_mueve_y_direccion_confirma(self):
-        # 25/11/2026: el head coach lo deja validado por él; el visto bueno
-        # final es de dirección.
+    def test_el_head_coach_mueve_y_confirma(self):
+        # Mover lo deja por confirmar; confirmar es un paso aparte que desde
+        # el 14/12/2026 da el propio head coach (antes, solo dirección).
         pid = self.apuntar(self.u_blas, self.ana).data["id"]
         c = self.api(self.u_pablo)
         self.assertEqual(c.patch(f"/api/torneos-participantes/{pid}/", {"torneo": self.otro.id},
                                  format="json").status_code, 200)
         p = Participante.objects.get(pk=pid)
         self.assertEqual((p.torneo, p.certeza, p.validado_coach_por), (self.otro, "VALIDADO_COACH", self.u_pablo))
-        # Ya lleva su visto bueno: pedir «confirmar» otra vez no sube nada.
         r = c.patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
-        self.assertEqual(r.status_code, 400, r.data)
-        r = self.api(self.u_dir).patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         p.refresh_from_db()
-        self.assertEqual((p.certeza, p.confirmado_por, p.apuntado_por), ("CONFIRMADO", self.u_dir, self.u_blas))
-        self.assertEqual(r.data["confirmado_por_nombre"], "dir")
+        self.assertEqual((p.certeza, p.confirmado_por, p.apuntado_por), ("CONFIRMADO", self.u_pablo, self.u_blas))
+        self.assertEqual(r.data["confirmado_por_nombre"], "pablo")
+        self.assertFalse(Aviso.objects.filter(para_direccion=True).exists())
+        # Ya confirmado: otra vez no cambia nada.
+        r = c.patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
 
-    def test_lo_que_apunta_el_head_coach_espera_a_direccion(self):
+    def test_el_head_coach_confirma_de_una_vez_lo_del_entrenador_y_direccion_tambien(self):
+        pid = self.apuntar(self.u_blas, self.ana).data["id"]
+        r = self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"},
+                                         format="json")
+        self.assertEqual((r.status_code, r.data["certeza"], r.data["espera"]), (200, "CONFIRMADO", None))
+        otro = self.apuntar(self.u_pablo, self.ana, self.otro).data["id"]
+        r = self.api(self.u_dir).patch(f"/api/torneos-participantes/{otro}/", {"certeza": "CONFIRMADO"},
+                                       format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(Participante.objects.get(pk=otro).confirmado_por, self.u_dir)
+
+    def test_un_head_coach_no_confirma_los_de_otro_grupo(self):
+        u_santi = User.objects.create_user(username="santi", password="x", role=User.Role.COACH)
+        Coach.objects.create(nombre="Santi", user=u_santi, color="naranja").entrenadores.set([self.mario])
+        pid = self.apuntar(self.u_pablo, self.ana).data["id"]
+        r = self.api(u_santi).post("/api/torneos-participantes/validar/", {"ids": [pid]}, format="json")
+        self.assertEqual((r.data["validados"], r.data["saltados"]), (0, ["Ana: no es de tu grupo"]))
+        self.assertEqual(Participante.objects.get(pk=pid).certeza, "VALIDADO_COACH")
+
+    def test_lo_que_apunta_el_head_coach_queda_por_confirmar(self):
         r = self.apuntar(self.u_pablo, self.ana)
         self.assertEqual((r.data["certeza"], r.data["apuntado_por_nombre"]), ("VALIDADO_COACH", "pablo"))
-        self.assertEqual(r.data["espera"], "direccion")
+        self.assertEqual(r.data["espera"], "confirmar")
         self.assertFalse(Aviso.objects.exists())
         r = self.apuntar(self.u_dir, self.ana, self.otro)
         self.assertEqual((r.data["certeza"], r.data["espera"]), ("CONFIRMADO", None))
@@ -236,13 +256,12 @@ class EntrenadorApuntaTests(TestCase):
         self.assertEqual(self.api(u_santi).get(url).data, [])
         self.assertEqual([(x["espera"], x["puede_validar"]) for x in self.api(self.u_pablo).get(url).data],
                          [("head_coach", True)])
+        # Movido por el head coach: por confirmar, y lo confirman él o dirección.
+        self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"torneo": self.otro.id}, format="json")
+        for u in (self.u_pablo, self.u_dir):
+            self.assertEqual([(x["espera"], x["puede_validar"]) for x in self.api(u).get(url).data],
+                             [("confirmar", True)])
         self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
-        # Validado por el head coach: lo sigue viendo, pero ya espera a dirección.
-        self.assertEqual([(x["espera"], x["puede_validar"]) for x in self.api(self.u_pablo).get(url).data],
-                         [("direccion", False)])
-        self.assertEqual([(x["espera"], x["puede_validar"]) for x in self.api(self.u_dir).get(url).data],
-                         [("direccion", True)])
-        self.api(self.u_dir).patch(f"/api/torneos-participantes/{pid}/", {"certeza": "CONFIRMADO"}, format="json")
         for u in (self.u_blas, self.u_pablo, self.u_dir):
             self.assertEqual(self.api(u).get(url).data, [])
 

@@ -56,7 +56,7 @@ class Base(TestCase):
 
 
 class CircuitoTests(Base):
-    def test_validar_varios_y_aviso_a_direccion(self):
+    def test_validar_varios_es_confirmar(self):
         p1 = self.apuntar(self.u_blas, self.ana).data["id"]
         p2 = self.apuntar(self.u_blas, self.ana, self.otro).data["id"]
         p3 = Participante.objects.create(torneo=self.t, jugador=self.leo, nombre="Leo",
@@ -66,23 +66,23 @@ class CircuitoTests(Base):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data["validados"], 2)
         self.assertEqual(r.data["saltados"], ["Leo: no es de tu grupo"])
-        self.assertEqual(set(Participante.objects.filter(certeza="VALIDADO_COACH").values_list("id", flat=True)),
-                         {p1, p2})
-        aviso = Aviso.objects.get()
-        self.assertTrue(aviso.para_direccion)
-        self.assertIn("valida 2 inscripciones", aviso.titulo)
-        # Dirección, el visto bueno final (también al de otro grupo).
+        # Desde el 14/12/2026 el head coach confirma a los de su grupo, sin
+        # esperar a dirección ni avisarla.
+        self.assertEqual(set(Participante.objects.filter(certeza="CONFIRMADO", confirmado_por=self.u_pablo)
+                             .values_list("id", flat=True)), {p1, p2})
+        self.assertFalse(Aviso.objects.exists())
+        # Dirección confirma también al de otro grupo; lo ya confirmado se salta.
         r = self.api(self.u_dir).post("/api/torneos-participantes/validar/", {"ids": [p1, p2, p3]}, format="json")
-        self.assertEqual(r.data["validados"], 3)
-        self.assertEqual(Participante.objects.filter(certeza="CONFIRMADO", confirmado_por=self.u_dir).count(), 3)
-        self.assertEqual(Aviso.objects.count(), 1)
+        self.assertEqual(r.data["validados"], 1)
+        self.assertEqual(len(r.data["saltados"]), 2)
+        self.assertEqual(Participante.objects.get(pk=p3).confirmado_por, self.u_dir)
 
     def test_el_entrenador_no_valida(self):
         pid = self.apuntar(self.u_blas, self.ana).data["id"]
         r = self.api(self.u_blas).post("/api/torneos-participantes/validar/", {"ids": [pid]}, format="json")
         self.assertEqual(r.status_code, 403)
 
-    def test_si_el_head_coach_mueve_uno_confirmado_vuelve_a_dirección(self):
+    def test_si_el_head_coach_mueve_uno_confirmado_vuelve_a_por_confirmar(self):
         pid = self.apuntar(self.u_dir, self.ana).data["id"]
         self.assertEqual(Participante.objects.get(pk=pid).certeza, "CONFIRMADO")
         self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"torneo": self.otro.id}, format="json")
@@ -95,13 +95,13 @@ class CircuitoTests(Base):
         r = self.api(self.u_pablo).post("/api/torneos-cambios/deshacer/", {}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         p = Participante.objects.get(pk=pid)
-        self.assertEqual((p.certeza, p.validado_coach_por), ("PENDIENTE", None))
+        self.assertEqual((p.certeza, p.confirmado_por), ("PENDIENTE", None))
         # Y al revés: deshacer en una foto con el visto bueno lo devuelve.
         self.api(self.u_pablo).post("/api/torneos-participantes/validar/", {"ids": [pid]}, format="json")
         self.api(self.u_pablo).patch(f"/api/torneos-participantes/{pid}/", {"detalle": "con hotel"}, format="json")
         self.api(self.u_pablo).post("/api/torneos-cambios/deshacer/", {}, format="json")
         p = Participante.objects.get(pk=pid)
-        self.assertEqual((p.certeza, p.validado_coach_por, p.detalle), ("VALIDADO_COACH", self.u_pablo, ""))
+        self.assertEqual((p.certeza, p.confirmado_por, p.detalle), ("CONFIRMADO", self.u_pablo, ""))
 
 
 class PaginaJugadorTests(Base):

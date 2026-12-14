@@ -370,7 +370,7 @@ export default function CorreosTorneosPage() {
                     )}</td>
                     <td data-label="Jugador"><Link href={`/torneos/jugadores/${f.jugador}`}><b>{f.nombre}</b></Link>
                       {f.entrenador && <div className="muted">{f.entrenador}</div>}</td>
-                    <td data-label="Torneos">{f.n_torneos}{f.por_confirmar > 0 && <span className="pill pend" title="Sin el visto bueno final de dirección">{f.por_confirmar} por confirmar</span>}</td>
+                    <td data-label="Torneos">{f.n_torneos}{f.por_confirmar > 0 && <span className="pill pend" title="Aún sin confirmar por su head coach o por dirección">{f.por_confirmar} por confirmar</span>}</td>
                     <td data-label="Inscripción">{f.inscripciones_abiertas
                       ? <span className="pill insc-abierta">{f.inscripciones_abiertas} abierta{f.inscripciones_abiertas > 1 ? "s" : ""} · {fmtCorta(f.proximo_cierre)}</span>
                       : <span className="muted">—</span>}</td>

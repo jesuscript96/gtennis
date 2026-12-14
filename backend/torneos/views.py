@@ -190,24 +190,6 @@ def puede_quitar(user, participante, ids=_SIN_CALCULAR):
     return ids is None or participante.jugador_id in ids
 
 
-def avisar_direccion(participantes, usuario):
-    """Un head coach ha validado inscripciones: a dirección le queda darles el
-    visto bueno final (25/11/2026). Un aviso por cada vez que valida, no uno
-    por jugador."""
-    if not participantes or not circuito.hace_de_head_coach(usuario):
-        return
-    quien = nombre_de(usuario)
-    n = len(participantes)
-    lista = ", ".join(f"{p.nombre} ({p.torneo.nombre})" for p in participantes[:6])
-    if n > 6:
-        lista += f" y {n - 6} más"
-    titulo = (f"{quien} valida a {participantes[0].nombre} en «{participantes[0].torneo.nombre}»" if n == 1
-              else f"{quien} valida {n} inscripciones a torneos")
-    Aviso.objects.create(
-        para_direccion=True, tipo=Aviso.Tipo.GENERAL, titulo=titulo[:160],
-        mensaje=f"{lista}. Te falta el visto bueno final: en Torneos, «Por validar».")
-
-
 def _head_coaches_de(jugador, usuario):
     """A quién avisar cuando un entrenador apunta a `jugador`: el head coach
     del grupo del jugador (el color de quien lo gestiona); si no tiene grupo,
@@ -611,8 +593,8 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         historial.registrar(user, f"Apuntar a {nombre} en «{t.nombre}»", t.id)
         p = serializer.save(**extra)
         if manda(user):
-            # Lo que apunta un head coach ya lleva su visto bueno y espera a
-            # dirección; lo de dirección queda confirmado (25/11/2026).
+            # Lo que apunta un head coach queda por confirmar (lo confirma él
+            # cuando quiera, o dirección); lo de dirección, confirmado.
             p.save(update_fields=circuito.marcar(p, user))
         else:
             avisar_head_coach(p, user)
@@ -680,7 +662,8 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         user = self.request.user
         destino = serializer.validated_data.get("torneo")
         # La certeza no se escribe tal cual: pedir «CONFIRMADO» o
-        # «VALIDADO_COACH» es validar, y cada uno llega hasta su altura.
+        # «VALIDADO_COACH» es validar, que desde el 14/12/2026 es confirmar
+        # (head coach de su grupo o dirección).
         pide = serializer.validated_data.pop("certeza", None)
         if destino is not None and destino.pk != p.torneo_id:
             self._de_su_categoria(p.jugador, destino)
@@ -688,16 +671,15 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
                                 p.torneo_id, destino.pk)
             p = serializer.save()
             # Reasignado: queda a la altura de quien lo mueve (el head coach lo
-            # deja para dirección; dirección, confirmado).
+            # deja por confirmar; dirección, confirmado).
             p.save(update_fields=circuito.marcar(p, user))
             return
         if pide in (Participante.Certeza.CONFIRMADO, Participante.Certeza.VALIDADO_COACH):
             if not circuito.puede_subir(p, user):
-                raise ValidationError({"detail": f"{p.nombre} ya tiene tu visto bueno en «{p.torneo.nombre}»."})
-            historial.registrar(user, f"Validar a {p.nombre} en «{p.torneo.nombre}»", p.torneo_id)
+                raise ValidationError({"detail": f"{p.nombre} ya está confirmado en «{p.torneo.nombre}»."})
+            historial.registrar(user, f"Confirmar a {p.nombre} en «{p.torneo.nombre}»", p.torneo_id)
             p = serializer.save()
-            p.save(update_fields=circuito.marcar(p, user))
-            avisar_direccion([p], user)
+            p.save(update_fields=circuito.confirmar(p, user))
             return
         if pide is not None:
             raise ValidationError({"detail": "Para quitar un visto bueno, mueve al jugador o quítalo del torneo."})
@@ -717,11 +699,12 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def por_confirmar(self, request):
-        """Lo que falta por validar en torneos que no han acabado (25/11/2026):
+        """Lo que falta por confirmar en torneos que no han acabado (25/11/2026):
         lo pendiente del head coach (apuntado por un entrenador o deducido del
-        Excel) y lo que el head coach ya validó y espera a dirección. Dirección
-        lo ve todo; un head coach, lo de su grupo; un entrenador, lo que apuntó
-        él. Cada fila dice a quién espera y si quien pregunta puede validarla."""
+        Excel) y lo que está por confirmar (apuntado o movido por un head
+        coach). Dirección lo ve todo; un head coach, lo de su grupo, y lo
+        confirma (14/12/2026); un entrenador, lo que apuntó él. Cada fila dice
+        a qué espera y si quien pregunta puede confirmarla."""
         user = request.user
         C = Participante.Certeza
         qs = (self.get_queryset()
@@ -750,9 +733,10 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def validar(self, request):
-        """Dar el visto bueno a varios a la vez (`ids`). El head coach los deja
-        validados para dirección; dirección, confirmados. Se salta, diciendo
-        por qué, lo que no es de su grupo o ya tiene su visto bueno."""
+        """Confirmar a varios a la vez (`ids`): el head coach, a los de su grupo
+        (14/12/2026; antes los dejaba para dirección); dirección, a todos. Se
+        salta, diciendo por qué, lo que no es de su grupo o ya está
+        confirmado."""
         user = request.user
         if not manda(user):
             raise PermissionDenied("Validan los head coaches y dirección.")
@@ -765,17 +749,16 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
             if p.jugador is not None and not es_de_mi_grupo(user, p.jugador):
                 saltados.append(f"{p.nombre}: no es de tu grupo")
             elif not circuito.puede_subir(p, user):
-                saltados.append(f"{p.nombre}: ya tiene tu visto bueno")
+                saltados.append(f"{p.nombre}: ya está confirmado")
             else:
                 validos.append(p)
         if validos:
-            que = (f"Validar a {validos[0].nombre} en «{validos[0].torneo.nombre}»" if len(validos) == 1
-                   else f"Validar {len(validos)} inscripciones a torneos")
+            que = (f"Confirmar a {validos[0].nombre} en «{validos[0].torneo.nombre}»" if len(validos) == 1
+                   else f"Confirmar {len(validos)} inscripciones a torneos")
             with transaction.atomic():
                 historial.registrar(user, que, *[p.torneo_id for p in validos])
                 for p in validos:
-                    p.save(update_fields=circuito.marcar(p, user))
-            avisar_direccion(validos, user)
+                    p.save(update_fields=circuito.confirmar(p, user))
         return Response({"validados": len(validos), "saltados": saltados})
 
     @action(detail=False, methods=["get"])

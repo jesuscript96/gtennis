@@ -155,7 +155,8 @@ export default function TorneosDeJugadorPage() {
               </div>
               <div className="tj-lado">
                 <span className={`pill ${CERTEZA_CLASS[t.certeza]}`} title={CERTEZA_AYUDA[t.certeza]}>
-                  {t.confirmado ? "Confirmado" : `Por confirmar · ${CERTEZA_LABEL[t.certeza].toLowerCase()}`}
+                  {t.confirmado ? "Confirmado" : t.certeza === "VALIDADO_COACH" ? "Por confirmar"
+                    : `Por confirmar · ${CERTEZA_LABEL[t.certeza].toLowerCase()}`}
                 </span>
                 <Inscripcion t={t} />
                 {t.fecha_borrado && diasHasta(t.fecha_borrado) >= 0 && (

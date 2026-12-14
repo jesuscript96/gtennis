@@ -185,7 +185,8 @@ export default function TorneoDetallePage() {
                     {(p.confirmado_por_nombre || p.validado_coach_por_nombre) && (
                       <div className="apuntado-por">
                         {p.certeza === "CONFIRMADO" && p.confirmado_por_nombre ? `por ${p.confirmado_por_nombre}`
-                          : p.validado_coach_por_nombre ? `validado por ${p.validado_coach_por_nombre}` : ""}
+                          : p.validado_coach_por_nombre && p.validado_coach_por_nombre !== p.apuntado_por_nombre
+                            ? `movido por ${p.validado_coach_por_nombre}` : ""}
                       </div>
                     )}
                   </td>
@@ -199,7 +200,7 @@ export default function TorneoDetallePage() {
                             // El servidor se salta lo que no es de su grupo: que se vea por qué.
                             const r = await validarParticipantes([p.id]);
                             if (!r.validados && r.saltados.length) throw new Error(r.saltados[0]);
-                          })}>Validar</button>
+                          })}>Confirmar</button>
                         )}
                         {p.puede_quitar && (
                           <button className="btn sm danger" onClick={() => accion(() => delParticipante(p.id))}>Quitar</button>
@@ -227,7 +228,7 @@ export default function TorneoDetallePage() {
             {/* Varios a la vez y por grupos, como en el calendario (10/12/2026). */}
             <ApuntarJugadores key={claveApuntar} torneoId={Number(id)} yaApuntados={[...yaApuntados]}
               onHecho={apuntadosVarios}
-              ayuda={puedeEditar ? "" : "Lo valida tu head coach y después dirección."} />
+              ayuda={puedeEditar ? "" : "Lo confirma tu head coach."} />
             {puedeEditar && (
               <form className="apuntar-sin-ficha" onSubmit={apuntarSinFicha}>
                 <span className="muted">o</span>

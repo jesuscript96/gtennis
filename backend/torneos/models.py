@@ -90,10 +90,10 @@ class Participante(models.Model):
     están (o ya no están) en el cuadrante de entrenamientos.
     """
 
-    # El circuito desde el 25/11/2026: el entrenador apunta (PENDIENTE), su
-    # head coach lo valida o lo mueve (VALIDADO_COACH) y dirección da el visto
-    # bueno final o lo mueve (CONFIRMADO). Lo que apunta un head coach entra ya
-    # validado por él; lo que apunta dirección, confirmado.
+    # El circuito desde el 25/11/2026: el entrenador apunta (PENDIENTE); lo
+    # que apunta o mueve un head coach queda por confirmar (VALIDADO_COACH) y
+    # lo confirman (CONFIRMADO) su head coach, cuando quiera, o dirección
+    # (14/12/2026; antes solo dirección). Lo que apunta dirección, confirmado.
     class Certeza(models.TextChoices):
         CONFIRMADO = "CONFIRMADO", "Confirmado"
         VALIDADO_COACH = "VALIDADO_COACH", "Validado por el head coach"

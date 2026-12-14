@@ -93,22 +93,22 @@ export const SUPERFICIES = [
   { codigo: "INDOOR_CLAY", nombre: "Indoor Clay", ayuda: "tierra batida cubierta" },
 ];
 export const nombreSuperficie = (c) => SUPERFICIES.find((x) => x.codigo === c)?.nombre || c;
-// Circuito (25/11/2026): el entrenador apunta → su head coach valida → dirección confirma.
+// Circuito (25/11/2026): el entrenador apunta → lo del head coach queda por
+// confirmar → lo confirman su head coach o dirección (14/12/2026; antes solo dirección).
 export const CERTEZA_LABEL = {
-  CONFIRMADO: "Confirmado", VALIDADO_COACH: "Falta dirección", PENDIENTE: "Falta head coach", DEDUCIDO: "Deducido",
+  CONFIRMADO: "Confirmado", VALIDADO_COACH: "Por confirmar", PENDIENTE: "Falta head coach", DEDUCIDO: "Deducido",
 };
 export const CERTEZA_CLASS = { CONFIRMADO: "ok", VALIDADO_COACH: "pend2", PENDIENTE: "pend", DEDUCIDO: "ded" };
 export const CERTEZA_AYUDA = {
-  CONFIRMADO: "Confirmado por dirección",
-  VALIDADO_COACH: "Validado por su head coach; falta el visto bueno de dirección",
-  PENDIENTE: "Apuntado por su entrenador; falta que lo valide su head coach",
-  DEDUCIDO: "Sacado del Excel antiguo; falta que lo valide su head coach",
+  CONFIRMADO: "Confirmado por su head coach o por dirección",
+  VALIDADO_COACH: "Apuntado por su head coach; falta confirmarlo (su head coach o dirección)",
+  PENDIENTE: "Apuntado por su entrenador; falta que lo confirme su head coach",
+  DEDUCIDO: "Sacado del Excel antiguo; falta que lo confirme su head coach",
 };
-// ¿Le puede dar su visto bueno quien mira? Dirección, a todo lo no confirmado;
-// el head coach, a lo que aún no ha validado nadie (el servidor mira además el grupo).
+// ¿Lo puede confirmar quien mira? Dirección y el head coach, todo lo no
+// confirmado (14/12/2026; el servidor mira además el grupo del head coach).
 export const puedeValidarCerteza = (certeza, perfil) =>
-  perfil === "direccion" ? certeza !== "CONFIRMADO"
-    : perfil === "head_coach" ? certeza === "PENDIENTE" || certeza === "DEDUCIDO" : false;
+  (perfil === "direccion" || perfil === "head_coach") && certeza !== "CONFIRMADO";
 export const ESTADO_CLASS = { VALIDADO: "ok", CANCELADO: "no" };
 export function sumaDias(iso, n) {
   const d = new Date(iso + "T00:00:00");
