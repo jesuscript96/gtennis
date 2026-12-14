@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db.models import Q
 from django.http import HttpResponse
@@ -370,6 +372,125 @@ def _jugadores_ar_de(user, hoy):
             .order_by("nombre"))
 
 
+def _resumen_informes(user, hoy):
+    """Resumen de informes para dirección (14/12/2026): cada jugador de Alto
+    rendimiento y de Competición de tardes en una fila, con lo que lleva hecho
+    (tenis, física, validación, reunión, correo a la familia).
+
+    Qué informe cuenta: el último validado mientras el jugador está al día
+    (menos de 75 días); si ya le toca el siguiente y hay uno abierto, el
+    abierto. Un informe abierto de más (p. ej. una física repetida) se enseña
+    aparte en `otro`. Al final, `fuera`: informes sin enviar de jugadores que
+    ya no están en ninguna de las dos listas (bajas, cambios de escuela)."""
+    ar = list(_jugadores_ar_de(user, hoy))  # dirección: todos
+    tardes = list(jugadores_evaluables_fisico().prefetch_related("cogestores"))
+    ids = [j.id for j in ar + tardes]
+    por_jugador = {}
+    for inf in (Informe.objects.filter(jugador__in=ids).select_related("tenis", "fisica", "validado_por")
+                .order_by("-creado")):
+        por_jugador.setdefault(inf.jugador_id, []).append(inf)
+    asignados = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.select_related("evaluador__entrenador")}
+
+    def parte(ev, terminada):
+        if ev is None:
+            return None
+        return "hecho" if ev.estado == terminada else "a_medias"
+
+    def fila(j, previsto):
+        lista = por_jugador.get(j.id, [])
+        validados = sorted((i for i in lista if i.estado == Informe.Estado.VALIDADO and i.validado_en),
+                           key=lambda i: i.validado_en, reverse=True)
+        val = validados[0] if validados else None
+        abierto = next((i for i in lista if i.estado != Informe.Estado.VALIDADO), None)
+        if val is None:
+            alta = j.fecha_alta
+            ciclo = "nuevo" if alta and hoy < alta + timedelta(days=informes.PRIMERA_TRAS_ALTA) else "primera"
+        else:
+            dias = (hoy - timezone.localtime(val.validado_en).date()).days
+            ciclo = ("al_dia" if dias < informes.CICLO_PRONTO
+                     else "pronto" if dias < informes.CICLO_VENCIDO else "vencido")
+        if val is not None and (abierto is None or ciclo == "al_dia"):
+            inf, otro = val, abierto
+        else:
+            inf, otro = abierto, None
+        hecho = inf.tenis.nombre_evaluador if inf is not None and inf.tenis_id else ""
+        out = {
+            "id": j.id, "nombre": j.nombre, "ciclo": ciclo,
+            "entrenador": hecho or previsto or None,
+            "previsto": previsto or None,
+            "informe": None, "estado": None, "tenis": None, "fisica": None,
+            "validado_en": None, "validado_por": None, "reunion": None,
+            "enviado_en": None, "envio_programado": None, "sin_email": False, "lista": False,
+            "otro": None if otro is None else {
+                "id": otro.id, "creado": str(timezone.localtime(otro.creado).date()),
+                "tenis": parte(otro.tenis, Evaluacion.Estado.TERMINADA),
+                "fisica": parte(otro.fisica, EvaluacionFisica.Estado.TERMINADA),
+            },
+        }
+        if inf is None:
+            return out
+        out.update({
+            "informe": inf.id, "estado": inf.estado,
+            "tenis": parte(inf.tenis, Evaluacion.Estado.TERMINADA),
+            "fisica": parte(inf.fisica, EvaluacionFisica.Estado.TERMINADA),
+        })
+        if inf.estado != Informe.Estado.VALIDADO:
+            return out
+        local = lambda dt: timezone.localtime(dt).isoformat() if dt else None  # noqa: E731
+        # Como Informe.reunion_necesaria, sin volver a mirar el circuito
+        # (estas dos listas nunca son de invitados).
+        necesaria = not (inf.enviado_en and not inf.enviado_sin_reunion and not inf.reunion_hecha_en)
+        if not necesaria:
+            reunion = {"estado": "no_hace_falta", "fecha": None}
+        elif inf.reunion_hecha_en:
+            reunion = {"estado": "hecha", "fecha": local(inf.reunion_hecha_en)}
+        elif inf.reunion_prevista:
+            reunion = {"estado": "prevista", "fecha": local(inf.reunion_prevista)}
+        else:
+            reunion = {"estado": "sin_fecha", "fecha": None}
+        sin_enviar = inf.enviado_en is None
+        out.update({
+            "validado_en": local(inf.validado_en),
+            "validado_por": _nombre_evaluador(inf.validado_por) if inf.validado_por_id else None,
+            "reunion": reunion,
+            "enviado_en": local(inf.enviado_en),
+            "envio_programado": local(inf.envio_programado) if sin_enviar else None,
+            "sin_email": sin_enviar and not inf.destinatarios,
+            "lista": (sin_enviar and not inf.envio_programado and bool(inf.destinatarios)
+                      and reunion["estado"] in ("hecha", "no_hace_falta")),
+        })
+        return out
+
+    def gestores(j):
+        nombres = [e.nombre for e in [j.entrenador_responsable, *j.cogestores.all()] if e is not None]
+        return " y ".join(dict.fromkeys(nombres))
+
+    filas_ar = [fila(j, gestores(j)) for j in ar]
+    filas_tardes = [fila(j, _nombre_evaluador(asignados[j.id]) if j.id in asignados else "") for j in tardes]
+
+    fuera = []
+    for inf in (Informe.objects.exclude(jugador__in=ids).filter(enviado_en__isnull=True)
+                .select_related("jugador__escuela", "tenis", "fisica").order_by("jugador__nombre", "-creado")):
+        circuito = informes.circuito_de(inf.jugador)
+        if circuito == "invitado":
+            continue
+        fuera.append({
+            "id": inf.id, "jugador": inf.jugador.nombre, "circuito": circuito, "estado": inf.estado,
+            "tenis": parte(inf.tenis, Evaluacion.Estado.TERMINADA),
+            "fisica": parte(inf.fisica, EvaluacionFisica.Estado.TERMINADA),
+            "validado_en": str(timezone.localtime(inf.validado_en).date()) if inf.validado_en else None,
+            "reunion_hecha": bool(inf.reunion_hecha_en),
+        })
+    return {
+        "fecha": str(hoy),
+        "circuitos": [
+            {"clave": "alto_rendimiento", "nombre": "Alto rendimiento", "jugadores": filas_ar},
+            {"clave": "tardes", "nombre": "Competición de tardes", "jugadores": filas_tardes},
+        ],
+        "fuera": fuera,
+    }
+
+
 def jugadores_con_fisico():
     """A quién se le puede hacer la parte física (17/11/2026): los de
     Competición de tardes (en su informe conjunto, obligatoria) y, ahora
@@ -682,6 +803,14 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                          "preparadores": [{"id": u.id, "nombre": _nombre_evaluador(u)}
                                           for u in informes.evaluadores_fisico("tardes")],
                          "preparadores_ar": [persona(x) for x in informes.evaluadores_fisico("alto_rendimiento")]})
+
+    @action(detail=False)
+    def resumen(self, request):
+        """Resumen de informes por jugador, solo para dirección (14/12/2026):
+        Rendimiento › Resumen. Ver `_resumen_informes`."""
+        if not es_direccion(request.user):
+            raise PermissionDenied("El resumen de informes es de dirección.")
+        return Response(_resumen_informes(request.user, timezone.localdate()))
 
     @action(detail=False, methods=["post"])
     def asignar(self, request):

@@ -71,6 +71,8 @@ export const MENU = [
     { href: "/invitados", label: "Invitados" },
   ] },
   { key: "rendimiento", label: "Rendimiento", ve: (u) => deportivo(u) || esPreparador(u) || Boolean(u?.ve_informes), tabs: [
+    // De un vistazo, cada jugador con su informe: tenis, física, validado, reunión y correo (14/12/2026).
+    { href: "/informes/resumen", label: "Resumen", ve: esDireccion },
     { href: "/evaluaciones", label: (u) => (esPreparador(u) ? "Evaluaciones físicas" : "Evaluaciones"), ve: (u) => deportivo(u) || esPreparador(u) },
     { href: "/informes", label: "Informes", ve: (u) => Boolean(u?.ve_informes) },
     { href: "/tardes", label: "Competición de tardes", ve: (u) => Boolean(u?.coordina_informes) },

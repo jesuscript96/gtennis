@@ -472,6 +472,8 @@ export async function descargarPdfEvaluacion(id, idioma) {
 
 // --- Informes de Competición de tardes (tenis + físico, validación) -------
 export const getPanelInformes = () => req("/informes/panel/");
+// Rendimiento › Resumen (14/12/2026), solo dirección.
+export const getResumenInformes = () => req("/informes/resumen/");
 // Competición de tardes: lo lleva el coordinador (02/11/2026).
 export const getJugadoresTardes = (bajas = false) => req(`/tardes/jugadores/${bajas ? "?bajas=1" : ""}`);
 export const crearJugadorTardes = (datos) =>
