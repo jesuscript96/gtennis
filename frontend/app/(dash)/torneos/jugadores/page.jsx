@@ -8,6 +8,7 @@ import {
 } from "../../../../lib/torneos";
 import PeriodoPdf, { PERIODO_INICIAL } from "../../../../components/PeriodoPdf";
 import { mandaEnTorneos } from "../../../../lib/perms";
+import useFiltro from "../../../../lib/useFiltro";
 
 const MAX_ZIP = 80; // como en el backend (torneos/calendarios.py)
 
@@ -21,13 +22,14 @@ export default function TorneosPorJugadorPage() {
   const hoy = hoyISO();
   const [filas, setFilas] = useState(null);
   const [error, setError] = useState("");
-  const [q, setQ] = useState("");
-  const [soloAcademia, setSoloAcademia] = useState(false);
+  // Los filtros se quedan puestos al refrescar (15/12/2026).
+  const [q, setQ] = useFiltro("torneos_jugadores_q", "");
+  const [soloAcademia, setSoloAcademia] = useFiltro("torneos_jugadores_academia", false);
   // Los dados de baja, escondidos salvo que se pidan (10/11/2026).
-  const [verBajas, setVerBajas] = useState(false);
+  const [verBajas, setVerBajas] = useFiltro("torneos_jugadores_bajas", false);
   const [abierto, setAbierto] = useState(null);
   // Por grupo de color (o Competición de tardes), y sus calendarios de una vez (10/12/2026).
-  const [grupo, setGrupo] = useState("");
+  const [grupo, setGrupo] = useFiltro("torneos_jugadores_grupo", "");
   const [periodo, setPeriodo] = useState(PERIODO_INICIAL);
   const [idioma, setIdioma] = useState("");
   const [bajando, setBajando] = useState(false);

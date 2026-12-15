@@ -7,6 +7,7 @@ import {
   validarParticipantes, validarTorneos,
 } from "../../../lib/api";
 import { apuntaATorneos, mandaEnTorneos } from "../../../lib/perms";
+import useFiltro from "../../../lib/useFiltro";
 import ApuntarJugadores from "../../../components/ApuntarJugadores";
 import DeshacerTorneos from "../../../components/DeshacerTorneos";
 import SeleccionMultiple from "../../../components/SeleccionMultiple";
@@ -19,6 +20,8 @@ import {
 // (03/11/2026: el calendario acababa el 31/12 y no salía uno de 2027).
 const ANIO = new Date().getFullYear();
 const ANIOS = [ANIO, ANIO + 1];
+// ¿Sigue estando en el desplegable de fechas? («prox», «todo-2027», «2027-1»).
+const mesVale = (m) => m === "prox" || ANIOS.some((a) => m === `todo-${a}` || m.startsWith(`${a}-`));
 // Cada semana lleva un color (se repiten cada cinco) para leer el calendario de un vistazo.
 const COLORES_SEMANA = 5;
 
@@ -240,11 +243,12 @@ export default function TorneosPage() {
   const [resumen, setResumen] = useState(null);
   const [entrenadores, setEntrenadores] = useState([]);
   const [error, setError] = useState("");
-  const [q, setQ] = useState("");
+  // Los filtros se quedan puestos al refrescar (15/12/2026).
+  const [q, setQ] = useFiltro("torneos_q", "");
   // Varios circuitos a la vez (26/11/2026); vacío = todos.
-  const [circuitos, setCircuitos] = useState([]);
-  const [mes, setMes] = useState("prox");
-  const [soloConJug, setSoloConJug] = useState(false);
+  const [circuitos, setCircuitos] = useFiltro("torneos_circuitos", []);
+  const [mes, setMes] = useFiltro("torneos_mes", "prox", mesVale);
+  const [soloConJug, setSoloConJug] = useFiltro("torneos_con_jugadores", false);
   const [sel, setSel] = useState(null);
   // Sube con cada cambio, para que «Deshacer» sepa cuál es el último.
   const [tick, setTick] = useState(0);
