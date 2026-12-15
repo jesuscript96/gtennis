@@ -313,8 +313,9 @@ export default function TorneosPage() {
         (t.jugadores.length || recienCreado(t) ? g.con : g.sin).push(fila);
       });
     }
-    // En cada semana, primero los que dio de alta Dani, luego Pablo y luego
-    // Santi; el resto después, en su orden (04/12/2026).
+    // En cada semana, primero los amarillos (M, W, Challenger, ATP, WTA y los
+    // de Dani), luego los de Pablo y luego los de Santi; el resto después, en
+    // su orden (04 y 15/12/2026).
     const porCreador = (a, b) => (a.t.orden_creador ?? 3) - (b.t.orden_creador ?? 3);
     for (const g of porLunes.values()) { g.con.sort(porCreador); g.sin.sort(porCreador); }
     return [...porLunes.values()].sort((a, b) => (a.lunes < b.lunes ? -1 : 1));
@@ -390,7 +391,8 @@ export default function TorneosPage() {
     const enPrevia = enCurso && hoy < t.fecha_inicio;
     const dCierre = diasHasta(t.cierre_inscripcion);
     const dBorrado = diasHasta(t.fecha_borrado);
-    // Los que da de alta Dani Gimeno, en amarillo (04/12/2026).
+    // En amarillo, los M, W, Challenger, ATP y WTA, y los que da de alta Dani
+    // Gimeno (`orden.py`, 04 y 15/12/2026).
     const clases = [pasado ? "pasado" : enCurso ? "en-curso" : "", t.amarillo ? "fila-grupo color-amarillo" : ""];
     return (
       <tr key={`${lunes}-${t.id}`} className={clases.filter(Boolean).join(" ")}>
@@ -495,8 +497,8 @@ export default function TorneosPage() {
           {" "}Aparte, el torneo se valida: los que da de alta un head coach salen <span className="pill t-por-validar">Torneo por validar</span>
           {" "}hasta que cualquier head coach o dirección le da a «✓ Validar torneo». A la familia le sale confirmado cuando
           el jugador está confirmado y el torneo validado.
-          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
-          primero los de Dani, luego los de Pablo y luego los de Santi.
+          {" "}Los M, W, Challenger, ATP y WTA (los dé de alta quien los dé) y los que da de alta Dani salen
+          en <span className="leyenda-amarillo">amarillo</span>; en cada semana van primero, luego los de Pablo y luego los de Santi.
         </p>
       ) : apunta ? (
         <p className="help">
@@ -505,8 +507,8 @@ export default function TorneosPage() {
           torneo (puedes marcar varios a la vez): lo confirma tu head coach. Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head
           coach y los <span className="jug-chip falta-dir">azules</span> están por confirmar. Los torneos
           {" "}<span className="pill t-por-validar">Torneo por validar</span> esperan a que los valide un head coach o dirección.
-          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
-          primero los de Dani, luego los de Pablo y luego los de Santi.
+          {" "}Los M, W, Challenger, ATP y WTA (los dé de alta quien los dé) y los que da de alta Dani salen
+          en <span className="leyenda-amarillo">amarillo</span>; en cada semana van primero, luego los de Pablo y luego los de Santi.
         </p>
       ) : (
         <p className="help">
@@ -515,8 +517,8 @@ export default function TorneosPage() {
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach y los
           <span className="jug-chip falta-dir">azules</span> están por confirmar. Los torneos
           {" "}<span className="pill t-por-validar">Torneo por validar</span> esperan a que los valide un head coach o dirección.
-          {" "}Los torneos que da de alta Dani salen en <span className="leyenda-amarillo">amarillo</span>; en cada semana van
-          primero los de Dani, luego los de Pablo y luego los de Santi.
+          {" "}Los M, W, Challenger, ATP y WTA (los dé de alta quien los dé) y los que da de alta Dani salen
+          en <span className="leyenda-amarillo">amarillo</span>; en cada semana van primero, luego los de Pablo y luego los de Santi.
         </p>
       )}
 

@@ -474,6 +474,26 @@ class NivelSuperficieYColorTests(Base):
         self.assertNotIn("color", lista[0]["jugadores"][0] if lista[0]["jugadores"] else {})
         self.assertNotIn("mi_color", self.api(self.u_blas).get("/api/torneos/resumen/").data)
 
+    def test_amarillo_los_profesionales_los_ponga_quien_los_ponga(self):
+        """15/12/2026: M, W, Challenger, ATP y WTA, en amarillo y los primeros,
+        también los de dirección; Junior, MARCA y demás, no."""
+        def alta(u, nombre, circuito=""):
+            r = self.api(u).post("/api/torneos/", {"nombre": nombre, "circuito": circuito, "fecha_inicio": "2027-03-01",
+                                                   "fecha_fin": "2027-03-07"}, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+        si = [("M15 Tunez", "ITF M"), ("W75 Tunez", "ITF W"), ("Caltanissetta 25 Cl", "ITF M y W"),
+              ("Cap Cana Dom 175 H", "Challenger"), ("Conde de Godo BCN", "ATP"), ("Madrid", "WTA"),
+              ("M25 Antalya", ""), ("CH Oeiras POR 75", "")]
+        no = [("ITF J60 Nice", "ITF Junior"), ("Marca - Club de Tenis Carlet", "MARCA"),
+              ("Warriors Tour Master I", "TTK Warriors"), ("Mutua Murcia", "Mutua Madrid Open Sub-16"),
+              ("UTR PTT Barcelona Men", "UTR Pro Tennis Tour"), ("Champions Cup - Madrid", "Champions Cup/Bowl"),
+              ("ITF J30 Porto", ""), ("Copa de Navidad", "")]
+        for i, (nombre, circuito) in enumerate(si + no):
+            alta((self.u_dir, self.u_pablo, self.u_santi)[i % 3], nombre, circuito)
+        lista = self.api(self.u_blas).get("/api/torneos/?desde=2027-03-01&hasta=2027-03-07").data
+        self.assertEqual({t["nombre"] for t in lista if t["amarillo"]}, {n for n, _ in si})
+        self.assertEqual({t["nombre"] for t in lista if t["orden_creador"] == 0}, {n for n, _ in si})
+
 
 @override_settings(EMAIL_HOST="smtp.prueba", CORREO_GMAIL="", DEFAULT_FROM_EMAIL="gestion@gtennis.com")
 class TramoDelCorreoTests(Base):

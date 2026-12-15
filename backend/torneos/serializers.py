@@ -251,7 +251,8 @@ class TorneoSerializer(serializers.ModelSerializer):
 class TorneoListaSerializer(TorneoSerializer):
     """Lista: sin la lista completa de participantes, solo los nombres."""
     jugadores = serializers.SerializerMethodField()
-    # Orden dentro de la semana y amarillo según quién lo dio de alta (04/12/2026).
+    # Orden dentro de la semana y amarillo, según el tipo de torneo y quién lo
+    # dio de alta (`orden.py`, 04 y 15/12/2026).
     orden_creador = serializers.SerializerMethodField()
     amarillo = serializers.SerializerMethodField()
 
