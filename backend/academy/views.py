@@ -572,9 +572,12 @@ class JugadorViewSet(viewsets.ModelViewSet):
         # Se puede deshacer como cualquier otro cambio del cuadrante (10/11/2026).
         from scheduling.historial import registrar
         registrar(semana.id, f"Viene además: {jugador} ({turno.codigo})", request.user)
+        # Sin 📌 (15/12/2026): la pista la ha elegido la app, no una persona, y
+        # un 📌 la fijaría entera. Al rehacer, el motor le coloca igual porque
+        # está apuntado que viene.
         Asignacion.objects.create(
             semana=semana, dia=dia, turno=turno, pista=pista, jugador=jugador,
-            entrenador_id=entrenador_id, estado=Estado.EXTRA, manual=True,
+            entrenador_id=entrenador_id, estado=Estado.EXTRA,
         )
         return Response({"ok": True, "colocado": True,
                          "mensaje": f"Colocado en {pista.sede.nombre} · pista {pista.numero}."})

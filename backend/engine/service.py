@@ -421,6 +421,36 @@ def _entra_en_franja(j, dia, turno, fecha, overrides, escuela_cfg,
     return state
 
 
+def _desborde(grupo):
+    """{franja: franjas de después}, solo por la tarde: la franja declarada es
+    la primera opción, no la única, y quien no cabe en T1 sigue en T2 antes que
+    quedarse sin entrenar."""
+    orden = sorted((t for t in grupo if t.bloque == Turno.Bloque.TARDE),
+                   key=lambda t: t.hora_inicio)
+    return {t.id: {d.id for d in orden[i + 1:]} for i, t in enumerate(orden)}
+
+
+def _pistas_fijadas(semana, dia, grupo, sigue):
+    """Las asignaciones de las pistas fijadas de estas franjas.
+
+    Basta un jugador puesto a mano para fijar su pista entera, con sus
+    compañeros y su entrenador (15/12/2026: antes solo se quedaba él, y al
+    compañero lo mandaba a otra pista). `sigue(a)` dice si ese jugador aún
+    viene a esa franja: quien no, se cae; y si no queda ninguno de los puestos
+    a mano, la pista se suelta, para no dejar solo al compañero."""
+    por_pista = defaultdict(list)
+    for a in Asignacion.objects.filter(
+        semana=semana, dia=dia, turno__in=grupo,
+    ).select_related("turno", "jugador").order_by("pk"):
+        por_pista[(a.turno_id, a.pista_id)].append(a)
+    fijas = []
+    for filas in por_pista.values():
+        vienen = [a for a in filas if sigue(a)]
+        if any(a.manual for a in vienen):
+            fijas.extend(vienen)
+    return fijas
+
+
 def _candidatos_bloque(
     semana, dia, grupo, sponsors, escuela_cfg, surface_prefs, exclusivos, cfg,
     hechas_dia, hechas_bloque, horario, banquillo, overrides,
@@ -438,12 +468,7 @@ def _candidatos_bloque(
     tope_bloque = cfg.sesiones_bloque_max if cfg else 1
     tope_dia_def = cfg.sesiones_dia_max_default if cfg else 2
     bloque = grupo[0].bloque
-    # Por la tarde la franja declarada es la primera opción, no la única: el
-    # que no cabe en T1 sigue en T2 antes que quedarse sin entrenar.
-    desborde = {}
-    if bloque == "TARDE":
-        orden = sorted(grupo, key=lambda t: t.hora_inicio)
-        desborde = {t.id: {d.id for d in orden[i + 1:]} for i, t in enumerate(orden)}
+    desborde = _desborde(grupo)
     # Los invitados no van nunca a Satélites (23/11/2026).
     invitados = set(Jugador.objects.filter(invitaciones__isnull=False)
                     .values_list("id", flat=True))
@@ -524,7 +549,7 @@ def _dias_juntos(semana, dia, rehechos=(), hoy=None) -> dict[tuple[int, int], se
     """(a, b) -> los OTROS días de la semana en que ya comparten pista.
 
     Cuentan los días anteriores y los que ya han pasado. De los que aún están
-    por venir solo cuenta lo puesto a mano (26/11/2026): lo demás es
+    por venir solo cuentan las pistas fijadas a mano (26/11/2026): lo demás es
     provisional, porque cada día se rehace a las 19:00 del anterior. Antes
     contaba toda la semana y el viernes provisional de María y Silvia les
     gastó el tope del jueves. Lo que está a punto de rehacerse en esta misma
@@ -535,14 +560,19 @@ def _dias_juntos(semana, dia, rehechos=(), hoy=None) -> dict[tuple[int, int], se
     hoy = hoy or _tz.localdate()
     por_venir = [d for d in range(7)
                  if d > dia and semana.fecha_inicio + timedelta(days=d) > hoy]
-    por_celda = defaultdict(list)
+    por_celda, fijadas = defaultdict(list), set()
     qs = Asignacion.objects.filter(semana=semana).exclude(dia=dia).exclude(
-        dia__in=[d for d in rehechos if d > dia]).exclude(
-        dia__in=por_venir, manual=False)
-    for a in qs.values_list("dia", "turno_id", "pista_id", "jugador_id"):
-        por_celda[a[:3]].append(a[3])
+        dia__in=[d for d in rehechos if d > dia])
+    for *celda, jid, manual in qs.values_list(
+            "dia", "turno_id", "pista_id", "jugador_id", "manual"):
+        por_celda[tuple(celda)].append(jid)
+        if manual:
+            fijadas.add(tuple(celda))
     out: dict[tuple[int, int], set[int]] = defaultdict(set)
-    for (d, _t, _p), ids in por_celda.items():
+    for celda, ids in por_celda.items():
+        d = celda[0]
+        if d in por_venir and celda not in fijadas:
+            continue
         for i in range(len(ids)):
             for j in range(i + 1, len(ids)):
                 out[_normalise(ids[i], ids[j])].add(d)
@@ -1131,6 +1161,10 @@ def _motivo_forzado(miembros, por_id, cfg, es_tarde, vetoes, declaradas):
     return ("Forzada para que entrene: " + ", ".join(reglas))[:200] if reglas else ""
 
 
+# Por qué no entra alguien del banquillo en un hueco que se ve libre.
+PISTA_FIJADA = "la pista con hueco está fijada a mano"
+
+
 def _rellenar_huecos(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
                      vetos_coach, solo_con, es_tarde, overrides, courts_by_id,
                      report):
@@ -1139,9 +1173,10 @@ def _rellenar_huecos(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
     edad—, para que entrene todo el mundo (14/10/2026, Iván con Nik y Chimo).
 
     No abre pistas ni se salta la franja del jugador, el tope de la pista (2
-    sin entrenador, y 2 en la que vigila a la de al lado), una rencilla, un
-    veto de entrenador, la superficie estricta ni la pista de quien solo entra
-    con su lista. Si había hueco y solo lo impide una de esas, queda un aviso
+    sin entrenador, y 2 en la que vigila a la de al lado), una pista fijada a
+    mano (15/12/2026: se queda como está), una rencilla, un veto de
+    entrenador, la superficie estricta ni la pista de quien solo entra con su
+    lista. Si había hueco y solo lo impide una de esas, queda un aviso
     en el banquillo. Devuelve {jugador: asignación creada}."""
     from academy.models import Jugador as _J
 
@@ -1205,6 +1240,10 @@ def _rellenar_huecos(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
                     impide.add("no puede entrenar con el entrenador de la pista libre")
                     continue
                 if coach in solo_con and jid not in solo_con[coach]:
+                    continue
+                # La última: solo se dice si lo único que le deja fuera es el 📌.
+                if any(a.manual for a in filas):
+                    impide.add(PISTA_FIJADA)
                     continue
                 rotas = _reglas_de_pista(
                     yo, [player(a.jugador_id, a.jugador) for a in filas], cfg.vecindad_max,
@@ -1442,18 +1481,21 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
 
         def unirse(tid, c, n, filas):
             """Meterse en una pista ya abierta por el rescate."""
-            otros = [a.jugador_id for a in filas]
-            if any(_normalise(jid, o) in vetoes for o in otros):
-                impide.add("tiene una rencilla con quien queda en la pista libre")
-                return
             coach = coach_de.get((tid, c.id))
             tope = min(c.capacity, tope_bloque)
             if coach is None:
                 tope = min(tope, 2)
             if len(filas) >= tope:
                 return
+            otros = [a.jugador_id for a in filas]
+            if any(_normalise(jid, o) in vetoes for o in otros):
+                impide.add("tiene una rencilla con quien queda en la pista libre")
+                return
             if coach and coach in vetos_coach.get(jid, ()):
                 impide.add("no puede entrenar con el entrenador de la pista libre")
+                return
+            if any(a.manual for a in filas):
+                impide.add(PISTA_FIJADA)
                 return
             rotas = _reglas_de_pista(
                 yo, [player(a.jugador_id, a.jugador) for a in filas], cfg.vecindad_max,
@@ -1723,6 +1765,7 @@ def _trios_en_satelites(semana, dia, grupo, por_id, cfg, vetoes, vetos_coach, at
                 continue
             resort = [(pid, list(fs)) for (tt, pid), fs in filas.items()
                       if tt == t.id and pid not in sat and len(fs) == 2
+                      and not any(a.manual for a in fs)
                       and coach(fs) not in no_vigilan]
             nivel_solo = player(solo).division or 5
             # 1) Cambiar la pareja por una pista entera del Resort.
@@ -2381,8 +2424,7 @@ def quien_viene(semana, dia):
     for escuela_id, (turno_unico_id, _solo_central) in escuela_cfg.items():
         if turno_unico_id and turno_unico_id not in exclusivos and turno_unico_id not in de_tarde:
             exclusivos[turno_unico_id] = escuela_id
-    tarde = [t for t in turnos if t.bloque == Turno.Bloque.TARDE]
-    desborde = {t.id: {d.id for d in tarde[i + 1:]} for i, t in enumerate(tarde)}
+    desborde = _desborde(turnos)
     horario = _horario_del_dia(
         {(h.jugador_id, h.dia): (h.turno_manana_id, h.turno_tarde_id,
                                  h.entrena_manana, h.entrena_tarde)
@@ -2456,8 +2498,8 @@ def _con_preferencia(base, extra):
 def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> dict:
     """Generate (or regenerate) the cuadrante.
 
-    mantener_manual: lo puesto a mano (y los mandados al banquillo a mano) se
-    queda. Con False se rehace todo desde cero (15/10/2026: lo elige quien
+    mantener_manual: las pistas fijadas —las que tienen a alguien puesto a
+    mano, enteras— y los mandados al banquillo a mano se quedan. Con False se rehace todo desde cero (15/10/2026: lo elige quien
     regenera; la generación de las 19:00 siempre lo mantiene).
 
     dias: iterable of day indices (por defecto de lunes a sábado).
@@ -2785,16 +2827,24 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                 grupo = [t for t in grupo if t not in cerradas]
                 if not grupo:
                     continue
-            # Lo puesto a mano se queda (01/10/2026): rehacer el día rellena
-            # alrededor sin mover esas pistas. Solo se cae quien después ha
-            # declarado una falta para esa franja, porque no va a venir.
-            fijas = [
-                a for a in Asignacion.objects.filter(
-                    semana=semana, dia=dia, turno__in=grupo, manual=True,
-                ).select_related("turno")
-                if _effective_state(overrides, a.jugador_id, a.turno, fecha)
-                not in ESTADOS_EXCLUYENTES
-            ] if mantener_manual else []
+            # Las pistas fijadas a mano se quedan (01/10/2026), enteras y
+            # cerradas (15/12/2026): rehacer el día reparte alrededor. Solo se
+            # cae quien ha declarado una falta para esa franja y el compañero
+            # que ya no viene (baja, otro horario…); a quien se puso a mano no
+            # se le mira el horario: dirección le quiso ahí.
+            desborde = _desborde(grupo)
+
+            def sigue(a):
+                if (_effective_state(overrides, a.jugador_id, a.turno, fecha)
+                        in ESTADOS_EXCLUYENTES):
+                    return False
+                return a.manual or (a.jugador.activo and _entra_en_franja(
+                    a.jugador, dia, a.turno, fecha, overrides, escuela_cfg,
+                    turnos_exclusivos.get(a.turno_id), horario_hoy, {}, {}, cfg,
+                    desborde) is not None)
+
+            fijas = (_pistas_fijadas(semana, dia, grupo, sigue)
+                     if mantener_manual else [])
             ocupadas = set()
             fijos = set()
             for a in fijas:
@@ -2836,10 +2886,22 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
             # Todos los de este bloque, también los puestos a mano: hacen falta
             # para ver qué reglas rompe quien se mete en su pista.
             por_id_bloque = {p.id: p for p in players}
-            players = [p for p in players if p.id not in fuera_del_motor]
             fijos_en = defaultdict(set)
             for a in fijas:
                 fijos_en[a.turno_id].add(a.jugador_id)
+            # Quien viene además a dos franjas concretas (M1 y M2) y tiene una
+            # en una pista fijada: la otra la sigue decidiendo el motor.
+            for jid in fijos - quitados:
+                suyas = {t.id for t in grupo if jid in fijos_en[t.id]}
+                extra = {t.id for t in grupo
+                         if getattr(overrides.get((jid, t.codigo)), "estado", None)
+                         == Estado.EXTRA}
+                quedan = {f: pr for f, pr in franjas_de.get(jid, {}).items()
+                          if f in extra - suyas}
+                if suyas <= extra and quedan:
+                    franjas_de[jid], max_franjas[jid] = quedan, len(quedan)
+                    fuera_del_motor.discard(jid)
+            players = [p for p in players if p.id not in fuera_del_motor]
 
             def presentes_en(turno, jugadores):
                 return {p.id for p in jugadores} | fijos_en[turno.id]
@@ -3066,7 +3128,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                         reglas, atados_t, cubiertas_res.get(t.id), pairs_hard_dia, puntos)
                     if res:
                         franjas_res[t.id] = res
-            # Regenerar = rehacer el bloque desde cero, menos lo puesto a mano.
+            # Regenerar = rehacer el bloque desde cero, menos las pistas fijadas.
             Asignacion.objects.filter(
                 semana=semana, dia=dia, turno__in=grupo
             ).exclude(id__in=[a.id for a in fijas]).delete()

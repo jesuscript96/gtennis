@@ -95,13 +95,21 @@ class SatelitesDeRescateTests(TestCase):
 
     def test_primero_se_fuerza_en_el_resort(self):
         chimo = self.jugador("Chimo", 3)
+        nik = self.jugador("Nik", 9)
+        rep = generate(self.semana, dias=[0], bloques=["MANANA"])
+        self.assertEqual((self.de(chimo).pista, self.de(nik).pista), (self.resort, self.resort))
+        self.assertFalse(rep.get("satelites"))
+
+    def test_en_una_pista_fijada_a_mano_no_entra_y_abre_otra(self):
+        # 15/12/2026: la pista con 📌 está cerrada, aunque le quede un hueco.
+        chimo = self.jugador("Chimo", 3)
         Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
                                   pista=self.resort, jugador=chimo,
                                   entrenador=self.pablo, manual=True)
         nik = self.jugador("Nik", 9)
-        rep = generate(self.semana, dias=[0], bloques=["MANANA"])
-        self.assertEqual(self.de(nik).pista, self.resort)
-        self.assertFalse(rep.get("satelites"))
+        generate(self.semana, dias=[0], bloques=["MANANA"])
+        self.assertEqual(self.de(chimo).pista, self.resort)
+        self.assertEqual(self.de(nik).pista, self.sat[0])
 
     def test_se_juntan_los_compatibles_y_el_otro_abre_pista(self):
         self.resort_lleno()
@@ -542,7 +550,7 @@ class TrioQuePuedeEntrenarJuntoTests(SatelitesDeRescateTests):
     def test_no_se_toca_lo_puesto_a_mano(self):
         r5, r6 = self.jugador("R5", 5), self.jugador("R6", 6)
         self.fila(self.resort, self.pablo, r5, manual=True)
-        self.fila(self.resort, self.pablo, r6, manual=True)
+        self.fila(self.resort, self.pablo, r6)  # un 📌 fija a los dos
         self.fila(self.sat[0], self.marta, self.jugador("D8", 8))
         self.fila(self.sat[0], self.marta, self.jugador("D9", 9))
         self.fila(self.sat[1], self.marta, self.jugador("D6", 6))

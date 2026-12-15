@@ -502,13 +502,20 @@ class RespetaLoHechoAManoTests(TestCase):
         fila.entrenador = self.b
         fila.save()
         antes = (fila.turno_id, fila.pista_id, fila.entrenador_id)
+
+        def en_su_pista():
+            return set(Asignacion.objects.filter(
+                semana=self.semana, dia=0, turno_id=antes[0], pista_id=antes[1],
+            ).values_list("jugador_id", flat=True))
+
+        con_el = en_su_pista()
+        self.assertEqual(len(con_el), 2)
         generate(self.semana, dias=[0], bloques=["MANANA"])
         despues = self._fila(self.jugadores[0])
         self.assertEqual((despues.turno_id, despues.pista_id, despues.entrenador_id), antes)
         self.assertTrue(despues.manual)
-        # Nadie más entra en esa pista a esa hora.
-        self.assertEqual(Asignacion.objects.filter(
-            semana=self.semana, dia=0, turno_id=antes[0], pista_id=antes[1]).count(), 1)
+        # Su compañero se queda con él (15/12/2026) y nadie más entra.
+        self.assertEqual(en_su_pista(), con_el)
 
     def test_el_quitado_a_mano_no_vuelve(self):
         from rest_framework.test import APIClient
@@ -1644,20 +1651,47 @@ class RellenoForzadoTests(TestCase):
 
         self.chimo = jugador("Chimo", 3, "CHICO", 16)
         self.nik = jugador("Nik", 9, "CHICA", 13)
-        # Chimo, puesto a mano solo con Pablo: la única pista abierta.
-        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
-                                  pista=self.pista, jugador=self.chimo,
-                                  entrenador=self.pablo, manual=True)
+        # Chimo, solo con Pablo: la única pista abierta.
+        self.de_chimo = Asignacion.objects.create(
+            semana=self.semana, dia=0, turno=self.m1, pista=self.pista,
+            jugador=self.chimo, entrenador=self.pablo)
+
+    def _rellenar(self):
+        """El relleno tal y como queda el día: Nik, en el banquillo."""
+        from collections import defaultdict
+
+        from engine.pairing import Court
+        from engine.service import _rellenar_huecos
+        from scheduling.models import ConfiguracionMotor
+
+        rep = {}
+        _rellenar_huecos(
+            self.semana, 0, [self.m1], [self.nik.id], {}, {self.nik.id: {self.m1.id: 1}},
+            ConfiguracionMotor.objects.first(), set(), defaultdict(set), {}, False, {},
+            {self.pista.id: Court(id=self.pista.id, venue_id=self.pista.sede_id, capacity=2,
+                                  normal_density=2, is_satellite=False, fill_rank=0,
+                                  surface="TIERRA", number=1)}, rep)
+        return rep
+
+    def test_en_una_pista_fijada_a_mano_no_entra(self):
+        # 15/12/2026: un 📌 cierra la pista, aunque quede hueco.
+        from scheduling.models import AvisoBanquillo
+
+        self.de_chimo.manual = True
+        self.de_chimo.save()
+        self.assertFalse(self._rellenar().get("forzadas"))
+        self.assertFalse(Asignacion.objects.filter(jugador=self.nik).exists())
+        self.assertIn("fijada a mano", AvisoBanquillo.objects.get(jugador=self.nik).motivo)
 
     def test_nik_entra_con_chimo_marcada_como_forzada(self):
-        rep = generate(self.semana, dias=[0], bloques=["MANANA"])
+        rep = self._rellenar()
         a = Asignacion.objects.get(semana=self.semana, dia=0, jugador=self.nik)
         self.assertEqual((a.pista, a.entrenador, a.forzada), (self.pista, self.pablo, True))
         self.assertIn("división D3–D9", a.motivo_forzado)
         self.assertIn("chico/chica", a.motivo_forzado)
         self.assertEqual(len(rep["forzadas"]), 1)
-        # Lo de Chimo, puesto a mano, sigue igual.
-        self.assertTrue(Asignacion.objects.get(jugador=self.chimo).manual)
+        # Lo de Chimo sigue igual.
+        self.assertFalse(Asignacion.objects.get(jugador=self.chimo).forzada)
 
     def test_una_rencilla_no_se_rompe_y_queda_aviso(self):
         from academy.models import Rencilla

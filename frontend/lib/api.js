@@ -128,7 +128,7 @@ export const getLatestSemana = async () => {
 };
 export const getCuadrante = (id, dia) => req(`/semanas/${id}/cuadrante/?dia=${dia}`);
 // Antes de rehacer, el servidor contesta 409 si hay algo que preguntar: que
-// hay cambios hechos a mano (mantenerlos o rehacer todo, 15/10/2026) o que el
+// hay pistas fijadas a mano (mantenerlas o rehacer todo, 15/10/2026) o que el
 // día ya está cerrado (pasado su corte de las 19:00).
 async function conConfirmacion(path, body) {
   try {
@@ -146,6 +146,7 @@ async function conConfirmacion(path, body) {
       titulo: `Hay ${n} cambio${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} a mano`,
       texto: (c.cerrado ? `${c.error} ` : "") +
         "¿Los mantengo y rehago el resto, o lo rehago todo desde cero? " +
+        (c.pistas_fijadas ? "Una pista fijada se queda entera, con su entrenador, y no entra nadie más. " : "") +
         "En los dos casos se puede deshacer después.",
       lista: c.detalle.concat(n > c.detalle.length ? [`… y ${n - c.detalle.length} más`] : []),
       opciones: [
@@ -167,7 +168,7 @@ export const publicarSemana = (id) =>
 export const despublicarSemana = (id) =>
   req(`/semanas/${id}/despublicar/`, { method: "POST", body: "{}" });
 
-// Deja de estar fijado a mano: el motor vuelve a decidir sobre él al rehacer.
+// Suelta la pista entera en la que está: el motor vuelve a decidir sobre ella.
 export const soltarAsignacion = (id) =>
   req(`/asignaciones/${id}/soltar/`, { method: "POST", body: "{}" });
 export const deshacerSemana = (id) =>

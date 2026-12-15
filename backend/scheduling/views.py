@@ -190,8 +190,9 @@ class AhoraView(APIView):
 def _pide_confirmar(semana, dias, request, bloques=None):
     """Antes de rehacer se pregunta (15/10/2026):
 
-    - si hay cambios a mano en lo que se rehace: mantenerlos o rehacer todo
-      desde cero (`manual` = "mantener" | "rehacer");
+    - si hay pistas fijadas a mano en lo que se rehace: mantenerlas o rehacer
+      todo desde cero (`manual` = "mantener" | "rehacer"). Van por pista, con
+      todos los que se quedan en ella (15/12/2026);
     - si el día ya está cerrado (pasado su corte): que se confirme.
 
     Devuelve la respuesta 409 con lo que hay que preguntar, o None si se puede
@@ -205,32 +206,44 @@ def _pide_confirmar(semana, dias, request, bloques=None):
     cerrados = [d for d in dias
                 if (semana.fecha_inicio + timedelta(days=d)) >= hoy
                 and cerrado(semana.fecha_inicio + timedelta(days=d))]
-    a_mano = Asignacion.objects.filter(semana=semana, dia__in=dias, manual=True)
+    en_pista = Asignacion.objects.filter(semana=semana, dia__in=dias)
     quitados = QuitadoAMano.objects.filter(semana=semana, dia__in=dias)
     if bloques:
-        a_mano = a_mano.filter(turno__bloque__in=bloques)
+        en_pista = en_pista.filter(turno__bloque__in=bloques)
         quitados = quitados.filter(turno__bloque__in=bloques)
-    a_mano = list(a_mano.select_related("turno", "pista", "jugador").order_by("dia", "turno__orden"))
+    por_pista = {}
+    for a in en_pista.select_related(
+            "turno", "pista__sede", "jugador", "entrenador").order_by(
+            "dia", "turno__orden", "pista__sede__es_satelite", "pista__numero", "pk"):
+        por_pista.setdefault((a.dia, a.turno_id, a.pista_id), []).append(a)
+    fijadas = [filas for filas in por_pista.values() if any(a.manual for a in filas)]
     quitados = list(quitados.select_related("turno", "jugador"))
     # `confirmar` sin más es la app de antes: mantener lo manual, como era.
     decidido = (request.data.get("manual") in ("mantener", "rehacer")
                 or bool(request.data.get("confirmar")))
-    pide_manual = (a_mano or quitados) and not decidido
+    pide_manual = (fijadas or quitados) and not decidido
     pide_cierre = cerrados and not decidido
     if not (pide_manual or pide_cierre):
         return None
-    detalle = [
-        f"{nombres_dia[a.dia][:3]} {a.turno.codigo} P{a.pista.numero}: {a.jugador.nombre}"
-        for a in a_mano[:8]
-    ] + [
+
+    def linea(filas):
+        a = filas[0]
+        coach = next((f.entrenador.nombre for f in filas if f.entrenador_id), None)
+        return (f"{nombres_dia[a.dia][:3]} {a.turno.codigo} "
+                + (f"{a.pista.sede.nombre} " if a.pista.sede.es_satelite else "")
+                + f"P{a.pista.numero}: " + ", ".join(f.jugador.nombre for f in filas)
+                + (f" · con {coach}" if coach else ""))
+
+    detalle = [linea(filas) for filas in fijadas[:8]] + [
         f"{nombres_dia[q.dia][:3]} {q.turno.codigo}: {q.jugador.nombre} (al banquillo)"
         for q in quitados[:4]
     ]
     nombres = " y ".join(nombres_dia[d].lower() for d in cerrados)
     return Response({
         "cerrado": bool(cerrados), "dias": cerrados,
-        "pregunta_manual": bool(a_mano or quitados),
-        "manuales": len(a_mano) + len(quitados),
+        "pregunta_manual": bool(fijadas or quitados),
+        "manuales": len(fijadas) + len(quitados),
+        "pistas_fijadas": len(fijadas),
         "detalle": detalle,
         "error": (f"El cuadrante del {nombres} ya está cerrado." if cerrados
                   else "Hay cambios hechos a mano."),
@@ -788,14 +801,18 @@ class AsignacionViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def soltar(self, request, pk=None):
-        """Deja de estar fijado a mano: la próxima vez que se rehaga, el motor
-        vuelve a decidir sobre él (15/10/2026)."""
+        """Suelta la pista entera en la que está: la próxima vez que se rehaga,
+        el motor vuelve a decidir sobre ella (15/10/2026). Un solo 📌 fija toda
+        la pista, así que se quitan todos a la vez (15/12/2026)."""
         from .historial import registrar
 
         a = self.get_object()
-        registrar(a.semana_id, f"Soltar a {a.jugador}", request.user, request)
-        a.manual = False
-        a.save(update_fields=["manual"])
+        registrar(a.semana_id, f"Soltar la pista {a.pista.numero} "
+                  f"({a.turno.codigo}, {DIAS_TXT[a.dia]})", request.user, request)
+        Asignacion.objects.filter(
+            semana_id=a.semana_id, dia=a.dia, turno_id=a.turno_id, pista_id=a.pista_id,
+        ).update(manual=False)
+        a.refresh_from_db()
         return Response(AsignacionSerializer(a).data)
 
     def perform_destroy(self, instance):

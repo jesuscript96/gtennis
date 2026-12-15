@@ -355,7 +355,9 @@ class Asignacion(models.Model):
     estado = models.CharField(
         max_length=20, choices=Estado.choices, default=Estado.DISPONIBLE
     )
-    # True if a Super Admin overrode the engine for this cell.
+    # Puesto a mano. Basta uno para fijar su pista entera —compañeros y
+    # entrenador— en esa franja: al rehacer se queda como está y no entra nadie
+    # más (15/12/2026, `engine.service._pistas_fijadas`).
     manual = models.BooleanField(default=False)
     # Puesto por el motor en un hueco que quedaba, saltándose reglas base
     # (división, chico/chica, edad) para que nadie se quede sin entrenar

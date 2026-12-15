@@ -472,6 +472,7 @@ function Inner() {
                       <span className="surf-dot" title={SUPERFICIE_LABEL[p.superficie]}
                         style={{ background: SUPERFICIE_COLOR[p.superficie] }} />
                     )}
+                    <Fijada items={items} onSoltar={editable ? (id) => op(() => soltarAsignacion(id)) : null} />
                     {sel && <span className="mcell-place">Colocar aquí →</span>}
                   </div>
                   {(items || []).map((a) => {
@@ -484,7 +485,6 @@ function Inner() {
                         <i className="dot" style={{ background: ESTADO_COLOR[a.estado] }} />
                         <span className="nombre-jug">{a.jugador_nombre}{a.division_nivel ? ` · D${a.division_nivel}` : ""}</span>
                         {a.forzada && <span className="aviso-forzada" title={a.motivo_forzado}>⚠ forzada</span>}
-                        <Fijado a={a} onSoltar={editable ? (id) => op(() => soltarAsignacion(id)) : null} />
                         {a.falta && <span className="falta-tag">{a.falta.motivo}</span>}
                       </div>
                     );
@@ -841,14 +841,19 @@ function Inner() {
   );
 }
 
-// Puesto a mano: se queda al rehacer. Tocar el 📌 lo suelta.
-function Fijado({ a, onSoltar }) {
-  if (!a.manual) return null;
-  if (!onSoltar) return <span className="fijado" title="Puesto a mano: se mantiene al rehacer.">📌</span>;
+// Pista fijada: basta un jugador puesto a mano para que se quede entera al
+// rehacer, con su entrenador y sin que entre nadie más (15/12/2026). Por eso hay
+// un solo 📌 por pista; tocarlo la suelta entera.
+const FIJADA = "Pista fijada a mano: al rehacer se queda como está, con su entrenador, y no entra nadie más.";
+function Fijada({ items, onSoltar }) {
+  const a = (items || []).find((x) => x.manual);
+  if (!a) return null;
+  if (!onSoltar) return <span className="fijada" title={FIJADA}>📌 fijada</span>;
   return (
-    <button type="button" className="fijado" title="Puesto a mano: se mantiene al rehacer. Toca para soltarlo y que lo decida el motor."
+    <button type="button" className="fijada" title={`${FIJADA} Toca para soltarla y que la decida el motor.`}
+      aria-label="Soltar la pista fijada"
       onClick={(e) => { e.stopPropagation(); onSoltar(a.id); }}
-      onPointerDown={(e) => e.stopPropagation()} draggable={false}>📌</button>
+      onPointerDown={(e) => e.stopPropagation()} draggable={false}>📌 fijada</button>
   );
 }
 
@@ -868,7 +873,6 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
           <i className="dot" style={{ background: ESTADO_COLOR[a.estado] }} />
           <span className="nombre-jug">{a.jugador_nombre}</span>
           {a.forzada && <span className="aviso-forzada" title={a.motivo_forzado}>⚠ forzada</span>}
-          <Fijado a={a} onSoltar={onSoltar} />
           {a.division_nivel ? <span className="div">D{a.division_nivel}</span> : null}
           {a.falta && <span className="falta-tag">{a.falta.motivo}</span>}
         </div>
@@ -881,8 +885,9 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
           title={editable ? "Arrastra para intercambiar entrenador" : undefined}>
           <Avatar nombre={items[0].entrenador_nombre} fotoUrl={items[0].entrenador_foto} kind="coach" />
           {items[0].entrenador_nombre}
+          <Fijada items={items} onSoltar={onSoltar} />
         </div>
-      ) : null}
+      ) : <Fijada items={items} onSoltar={onSoltar} />}
       {empty ? <span className="cell-empty-hint">—</span> : editable ? (
         <span className="cell-grip dnd" draggable
           onDragStart={(e) => setDrag(e, { k: "pista", pista: ctx.pista, turno: ctx.turno, dia: ctx.dia })}
