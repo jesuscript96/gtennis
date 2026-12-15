@@ -140,6 +140,28 @@ def _sin_dias(faltas, desde, hasta):
     return quedan
 
 
+def _juntar(faltas):
+    """Dos faltas iguales en T1 y en T2 se dicen «solo por la tarde»."""
+    for a, b, las_dos in (("M1", "M2", "MANANA"), ("T1", "T2", "TARDE")):
+        for f in [x for x in faltas if x.rato == a]:
+            otra = next((x for x in faltas if x.rato == b and x.hasta == f.hasta and x.motivo == f.motivo
+                         and (x.hora_desde, x.hora_hasta) == (f.hora_desde, f.hora_hasta)), None)
+            if otra:
+                faltas = [x for x in faltas if x is not f and x is not otra] + [replace(f, rato=las_dos)]
+    return faltas
+
+
+def se_entrena(fecha, rato):
+    """¿Hay entreno ese día a esa hora? El miércoles por la tarde, no."""
+    from engine.service import FRANJA_CERRADA, hay_entrenamiento
+
+    dia = fecha.weekday()
+    if rato in ("DIA", "JP"):
+        return True
+    bloque = {"M": "MANANA", "T": "TARDE"}[rato[0]]
+    return hay_entrenamiento(dia, bloque) and (dia, rato) not in FRANJA_CERRADA
+
+
 def _de_cambio(c):
     return Falta(date.fromisoformat(c["desde"]), date.fromisoformat(c["hasta"]), c["rato"], _a_hora(c["hora_desde"]),
                  _a_hora(c["hora_hasta"]), c["motivo"], c["nota"])
@@ -147,8 +169,10 @@ def _de_cambio(c):
 
 def sus_jugadores(entrenador):
     """Los de su columna de Grupos (los gestiona o comparte la gestión). Ni los
-    de Competición de tardes, que no salen en el cuadrante, ni los invitados."""
+    de Competición de tardes, que no salen en el cuadrante, ni los invitados, ni
+    quien ya se ha ido."""
     return (Jugador.objects.filter(activo=True)
+            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=timezone.localdate()))
             .filter(Q(entrenador_responsable=entrenador) | Q(cogestores=entrenador))
             .exclude(escuela__solo_informes=True).filter(invitaciones__isnull=True).distinct().order_by("nombre"))
 
@@ -188,16 +212,30 @@ class Situacion:
         desde, hasta = desde or self.fecha, hasta or desde or self.fecha
         return [f for f in self._faltas.get(jugador, []) if f.desde <= hasta and f.hasta >= desde]
 
+    def ese_dia(self, jugador):
+        """Las que le quitan entreno ese día: una de tarde, en miércoles, no."""
+        return _juntar([f for f in self.faltas(jugador) if se_entrena(self.fecha, f.rato)])
+
     @property
     def faltan(self):
-        return [j for j in self.les_toca if self.faltas(j.pk)]
+        return [j for j in self.les_toca if self.ese_dia(j.pk)]
 
     @property
     def resto(self):
-        return [j for j in self.les_toca if not self.faltas(j.pk)]
+        return [j for j in self.les_toca if not self.ese_dia(j.pk)]
+
+    @property
+    def por_saber(self):
+        """El resto, menos los que ya ha dicho que sí vienen."""
+        dicho = {c["jugador"] for c in self.parte.guardado if c["accion"] == "viene"
+                 and c["desde"] <= self.fecha.isoformat() <= c["hasta"]}
+        return [j for j in self.resto if j.pk not in dicho]
+
+    def detalle(self, j):
+        return "; ".join(dict.fromkeys(x for x in (f.resumen(self.fecha) for f in self.ese_dia(j.pk)) if x))
 
     def nombre(self, j):
-        detalle = "; ".join(dict.fromkeys(x for x in (f.resumen(self.fecha) for f in self.faltas(j.pk)) if x))
+        detalle = self.detalle(j)
         return f"{j.nombre} ({detalle})" if detalle else j.nombre
 
 
@@ -248,12 +286,16 @@ class Charla:
         return {"abrir": "Elegir jugador", "lista": [
             {"id": self._id(f"j{j.pk}"),
              "titulo": j.nombre if len(j.nombre) <= FILA else f"{j.nombre[:FILA - 1].rstrip()}…",
-             "detalle": "; ".join(f.resumen(self.parte.fecha) for f in self.sit.faltas(j.pk))[:72]}
+             "detalle": self.sit.detalle(j)[:72]}
             for j in jugadores[:TOPE_LISTA]]}
 
     def _pasar(self, paso, propuesta=None, antes=""):
-        """Cambia de paso y hace su pregunta."""
-        self.parte.paso, self.parte.propuesta = paso, propuesta or {}
+        """Cambia de paso y hace su pregunta. Si ya había contado el día entero,
+        un cambio posterior no vuelve a preguntar por los demás (`contado`)."""
+        propuesta = dict(propuesta or {})
+        if self.parte.paso == P.HECHO or self.parte.propuesta.get("contado"):
+            propuesta["contado"] = True
+        self.parte.paso, self.parte.propuesta = paso, propuesta
         self.parte.cerrado_en = self.ahora if paso == P.HECHO else None
         self._preguntar(antes)
 
@@ -268,7 +310,7 @@ class Charla:
                 "¿Es correcto?", self._botones(("si", "Sí, es correcto"), ("no", "Hay que corregir")))
 
     def _p_resto(self):
-        faltan, resto = self.sit.faltan, self.sit.resto
+        faltan, resto = self.sit.faltan, self.sit.por_saber
         nombres = _lista(j.nombre for j in resto)
         if len(resto) == 1:
             pregunta = f"¿Y {nombres}? ¿Viene?" if faltan else f"¿Viene {nombres} {self.dia}?"
@@ -380,7 +422,7 @@ class Charla:
 
     def _si(self):
         paso = self.parte.paso
-        if paso == P.CONFIRMAR and self.sit.resto:
+        if paso == P.CONFIRMAR and self.sit.por_saber:
             self._pasar(P.RESTO, antes="Vale.")
         elif paso in (P.CONFIRMAR, P.RESTO):
             self._pasar(P.HECHO)
@@ -393,8 +435,8 @@ class Charla:
         paso = self.parte.paso
         if paso == P.CONFIRMAR:
             self._pasar(P.DIME, {"modo": "viene"})
-        elif paso == P.RESTO and len(self.sit.resto) == 1:
-            self._elegido(self.sit.resto[0].pk)
+        elif paso == P.RESTO and len(self.sit.por_saber) == 1:
+            self._elegido(self.sit.por_saber[0].pk)
         elif paso == P.GUARDAR:
             self._pasar(P.DIME, {"modo": self.parte.propuesta.get("modo", "falta")}, antes="No guardo nada.")
         else:
@@ -422,8 +464,8 @@ class Charla:
         from .servicio import _clave
 
         clave, paso = _clave(texto), self.parte.paso
-        if paso == P.HECHO and clave in ADIOS:
-            return
+        if paso == P.HECHO and (clave in ADIOS or "GRACIAS" in (palabras := clave.split()) and len(palabras) <= 4):
+            return  # a un «gracias» no se contesta
         if clave in SI and paso in (P.CONFIRMAR, P.RESTO, P.GUARDAR):
             return self._si()
         if clave in NO and paso in (P.CONFIRMAR, P.RESTO, P.GUARDAR):
@@ -530,6 +572,9 @@ class Charla:
         if (f.hora_desde or f.hora_hasta) and (f.hasta > f.desde or (f.hora_desde and f.hora_hasta
                                                                     and f.hora_hasta <= f.hora_desde)):
             raise ValueError(f"No me cuadran las horas de {j.nombre}.")
+        if c.get("accion") != "viene" and f.desde == f.hasta and not se_entrena(f.desde, f.rato):
+            raise ValueError(f"{_dia(f.desde, self.hoy).capitalize()}, no hay entreno a esa hora: no hace falta "
+                             f"apuntar lo de {j.nombre}.")
         if c.get("accion") != "viene" and any(
                 g.desde <= f.desde and g.hasta >= f.hasta and (g.rato, g.hora_desde, g.hora_hasta)
                 == (f.rato, f.hora_desde, f.hora_hasta) and f.motivo in (g.motivo, "SIN_MOTIVO") and f.nota in (g.nota, "")
@@ -540,14 +585,15 @@ class Charla:
                 "hora_desde": _hora(f.hora_desde), "hora_hasta": _hora(f.hora_hasta), "motivo": f.motivo, "nota": f.nota}
 
     def _guardar(self):
-        cambios, resto = self.parte.propuesta["cambios"], self.parte.propuesta.get("resto")
+        cambios = self.parte.propuesta["cambios"]
+        resto = self.parte.propuesta.get("resto") or self.parte.propuesta.get("contado")
         cambios = [c for c in cambios if c["jugador"] in self.sit.suyos]
         if not self.parte.ensayo:
             for c in cambios:
                 _apuntar(c, self.parte.entrenador, self.sit.suyos[c["jugador"]])
         self.parte.guardado = [*self.parte.guardado, *cambios]
         self.sit = Situacion(self.parte)
-        self._pasar(P.HECHO if resto or not self.sit.resto else P.RESTO, antes="Guardado.")
+        self._pasar(P.HECHO if resto or not self.sit.por_saber else P.RESTO, antes="Guardado.")
 
 
 def _apuntar(c, entrenador, jugador):

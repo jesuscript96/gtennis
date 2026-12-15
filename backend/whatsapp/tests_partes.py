@@ -249,6 +249,44 @@ class ConversacionTests(Base):
         self.toca("Falta alguno")
         self.assertIn("Hugo Lara falta mañana, miércoles 16.", self.toca("Hugo Lara"))
 
+    def test_una_de_tarde_en_miercoles_no_es_una_falta(self):
+        """T1 y T2 apuntadas hasta el viernes: el miércoles solo hay mañana y viene."""
+        for franja in ("T1", "T2"):
+            self.falta(self.luis, MIE, VIE, ambito=franja, subtipo="LESION")
+        self.ahora = momento(date(2026, 12, 15), 17, 30)
+        self.preguntar()
+        self.assertIn("no tienes apuntada ninguna falta", self.ultimo().texto)
+        t = self.escribe("Hugo no viene por la tarde", lee("cambios", cambio(self.hugo, desde="2026-12-16", rato="TARDE")))
+        self.assertIn("Mañana, miércoles 16, no hay entreno a esa hora: no hace falta apuntar lo de Hugo Lara.", t)
+
+    def test_t1_y_t2_se_dicen_de_una_vez(self):
+        for franja in ("T1", "T2"):
+            self.falta(self.luis, MIE, VIE, ambito=franja)
+        self.preguntar()
+        self.assertIn("estas faltas: Luis Gil (solo por la tarde, hasta el 18/12).", self.ultimo().texto)
+
+    def test_quien_ya_se_ha_ido_no_cuenta(self):
+        Jugador.objects.filter(pk=self.hugo.pk).update(fecha_baja=date(2026, 12, 15))
+        Jugador.objects.filter(pk=self.eva.pk).update(fecha_baja=MIE)  # hoy es su último día
+        self.preguntar()
+        self.assertIn("Les toca entrenar a: Ana Pérez, Luis Gil, Marco Sanz y Pablo Rey.", self.ultimo().texto)
+        self.assertEqual(partes.sus_jugadores(self.ent).count(), 5)
+
+    def test_tras_contarlo_todo_un_cambio_no_vuelve_a_preguntar(self):
+        self.preguntar()
+        self.toca("Vienen todos")
+        self.escribe("Eva se va de vacaciones el 22", lee("cambios", cambio(self.eva, desde="2026-12-22")))
+        t = self.toca("Sí, guárdalo")
+        self.assertEqual(t, "Guardado. Perfecto, Patricio: mañana, jueves 17, vienen todos. Si cambia algo, "
+                            "escríbemelo por aquí.")
+        self.escribe("y Hugo mañana tampoco", lee("cambios", cambio(self.hugo)))
+        self.toca("No")
+        self.escribe("Hugo no viene", lee("cambios", cambio(self.hugo)))
+        self.assertIn("falta Hugo Lara", self.toca("Sí, guárdalo"))
+        n = Mensaje.objects.count()
+        self.escribe("gracias crack")
+        self.assertEqual(Mensaje.objects.count(), n)
+
     def test_decir_que_no_no_guarda(self):
         self.preguntar()
         self.escribe("Eva no viene", lee("cambios", cambio(self.eva)))
@@ -264,7 +302,8 @@ class ConversacionTests(Base):
         self.assertEqual([o["titulo"] for o in self.ultimo().opciones["lista"]], ["Ana Pérez", "Luis Gil"])
         t = self.toca("Luis Gil")
         self.assertIn("Luis Gil sí viene desde mañana, jueves 17: le quito la falta que tenía hasta el domingo 20.", t)
-        self.assertIn("¿Y los demás: Eva Ruiz, Hugo Lara, Luis Gil", self.toca("Sí, guárdalo"))
+        t = self.toca("Sí, guárdalo")  # por Luis ya no pregunta
+        self.assertIn("¿Y los demás: Eva Ruiz, Hugo Lara, Marco Sanz y Pablo Rey?", t)
         (f,) = self.de(self.luis)
         self.assertEqual((f.fecha_inicio, f.fecha_fin, f.estado), (MIE, MIE, "EN_TORNEO"))
 
@@ -656,7 +695,7 @@ class PantallaTests(Base):
         self.lecturas = [lee("cambios", cambio(self.eva), cambio(self.ana, "viene"))]
         lineas = dice(texto="Eva no viene y Ana al final sí")
         lineas = dice(boton=boton(lineas, "Sí, guárdalo"))
-        self.assertIn("¿Y los demás: Ana Pérez, Hugo Lara", lineas[-1]["texto"])  # lo recuerda
+        self.assertIn("¿Y los demás: Hugo Lara", lineas[-1]["texto"])  # lo recuerda
         self.assertIn("falta Eva Ruiz", dice(texto="sí")[-1]["texto"])
         self.assertEqual((self.enviados(), self.de(self.eva), len(self.de(self.ana))), ([], [], 1))
         self.assertEqual(api.get("/api/whatsapp/mensajes/").json()["mensajes"], [])
