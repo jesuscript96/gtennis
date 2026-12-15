@@ -1,10 +1,13 @@
 """WhatsApp a las familias (15/12/2026): los informes aprobados y el calendario
 de torneos, además del correo. Va por la API oficial de Meta (Cloud API).
 
-Aquí se guarda a quién se puede escribir (`Contacto`, con su permiso), cada
-mensaje que sale y hasta dónde ha llegado (`Mensaje`) y lo que contestan
-(`Recibido`). Nada sale de verdad a las familias hasta que dirección pone el
-modo «Activo» (`Ajustes`)."""
+Y la conversación de cada tarde con los entrenadores, sobre quién falta al día
+siguiente (`Parte`, ver `partes.py`).
+
+Aquí se guarda a quién se puede escribir (`Contacto` y `ContactoEntrenador`, con
+su permiso), cada mensaje que sale y hasta dónde ha llegado (`Mensaje`) y lo que
+contestan (`Recibido`). Nada sale de verdad hasta que dirección pone el modo
+«Activo» (`Ajustes`)."""
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -22,6 +25,11 @@ class Ajustes(models.Model):
 
     modo = models.CharField(max_length=10, choices=Modo.choices, default=Modo.SIMULACION)
     telefonos_prueba = models.JSONField(default=list, blank=True)
+    # La pregunta de cada tarde a los entrenadores: apagada hasta que dirección
+    # la encienda. Sale estos minutos antes del cierre de cada día (19:00; el
+    # viernes, 16:30 para el sábado), para que dé tiempo a contestar.
+    parte_activo = models.BooleanField(default=False)
+    parte_antelacion = models.PositiveSmallIntegerField(default=90)
     cambiado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
                                      blank=True, related_name="+")
     cambiado_en = models.DateTimeField(auto_now=True)
@@ -69,12 +77,79 @@ class Contacto(models.Model):
         return self.acepta and self.baja_en is None
 
 
+class ContactoEntrenador(models.Model):
+    """El móvil de un entrenador y su permiso para preguntarle por las faltas."""
+
+    entrenador = models.OneToOneField("academy.Entrenador", on_delete=models.CASCADE, related_name="whatsapp")
+    telefono = models.CharField(max_length=15, unique=True)
+    acepta = models.BooleanField(default=False)
+    acepta_en = models.DateTimeField(null=True, blank=True)
+    anotado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                    blank=True, related_name="+")
+    baja_en = models.DateTimeField(null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "WhatsApp de un entrenador"
+        verbose_name_plural = "WhatsApp de los entrenadores"
+        ordering = ["entrenador__nombre"]
+
+    def __str__(self):
+        return f"{self.entrenador} · {bonito(self.telefono)}"
+
+    @property
+    def recibe(self):
+        return self.acepta and self.baja_en is None
+
+
+class Parte(models.Model):
+    """La conversación con un entrenador sobre quién falta un día. Las faltas
+    se guardan donde siempre (`AusenciaJugador`); aquí, por dónde va la charla."""
+
+    class Paso(models.TextChoices):
+        CONFIRMAR = "CONFIRMAR", "¿Son correctas las faltas apuntadas?"
+        RESTO = "RESTO", "¿Vienen los demás?"
+        DIME = "DIME", "Esperando a que diga quién"
+        RATO = "RATO", "Esperando a que diga cuánto rato"
+        GUARDAR = "GUARDAR", "Esperando su «sí» para guardar"
+        HECHO = "HECHO", "Contestado"
+
+    entrenador = models.ForeignKey("academy.Entrenador", on_delete=models.CASCADE, related_name="partes_whatsapp")
+    fecha = models.DateField()
+    paso = models.CharField(max_length=10, choices=Paso.choices, default=Paso.RESTO)
+    # Sube con cada pregunta: los botones de una anterior ya no valen.
+    vuelta = models.PositiveIntegerField(default=0)
+    # Lo que ha dicho y aún no ha confirmado: {"cambios": [...], "resto": bool}.
+    propuesta = models.JSONField(default=dict, blank=True)
+    guardado = models.JSONField(default=list, blank=True)  # los cambios que ya dijo que sí
+    # Cuándo le preguntó la aplicación. Vacío si ha escrito él por su cuenta.
+    preguntado_en = models.DateTimeField(null=True, blank=True)
+    contestado_en = models.DateTimeField(null=True, blank=True)
+    cerrado_en = models.DateTimeField(null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    # Desde la pantalla, haciendo de entrenador: ni sale nada ni se apunta ninguna falta.
+    ensayo = models.BooleanField(default=False)
+    ensayado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+                                     related_name="+")
+
+    class Meta:
+        verbose_name = "Parte de faltas por WhatsApp"
+        verbose_name_plural = "Partes de faltas por WhatsApp"
+        ordering = ["-fecha", "entrenador__nombre"]
+        constraints = [models.UniqueConstraint(fields=["entrenador", "fecha"], condition=models.Q(ensayo=False),
+                                               name="whatsapp_un_parte_por_dia")]
+
+    def __str__(self):
+        return f"{self.entrenador} · {self.fecha:%d/%m/%Y} · {self.get_paso_display()}"
+
+
 class Mensaje(models.Model):
     """Un mensaje de la aplicación y hasta dónde ha llegado."""
 
     class Tipo(models.TextChoices):
         INFORME = "INFORME", "Informe"
         CALENDARIO = "CALENDARIO", "Calendario de torneos"
+        PARTE = "PARTE", "Faltas de un entrenador"
         RESPUESTA = "RESPUESTA", "Respuesta automática"
         PRUEBA = "PRUEBA", "Prueba"
 
@@ -92,7 +167,8 @@ class Mensaje(models.Model):
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.CASCADE, null=True, blank=True,
                                 related_name="mensajes_whatsapp")
-    telefono = models.CharField(max_length=15, db_index=True)
+    parte = models.ForeignKey(Parte, on_delete=models.CASCADE, null=True, blank=True, related_name="mensajes")
+    telefono = models.CharField(max_length=15, blank=True, db_index=True)
     quien = models.CharField(max_length=40, blank=True)
     # Vacía en las respuestas: dentro de las 24 h siguientes a un mensaje de la
     # familia se puede contestar con texto libre, sin plantilla aprobada.
@@ -100,6 +176,9 @@ class Mensaje(models.Model):
     idioma = models.CharField(max_length=2, default="ES")
     variables = models.JSONField(default=list, blank=True)
     texto = models.TextField(blank=True)  # tal y como se lee
+    # Lo que se puede tocar debajo: {"botones": [{id, titulo}]} (hasta tres) o
+    # {"lista": [{id, titulo, detalle}], "abrir": "Elegir"} (hasta diez).
+    opciones = models.JSONField(default=dict, blank=True)
     # El PDF se hace al salir, de aquí:
     informe = models.ForeignKey("evaluaciones.Informe", on_delete=models.CASCADE, null=True, blank=True,
                                 related_name="mensajes_whatsapp")
@@ -132,8 +211,9 @@ class Mensaje(models.Model):
 
 
 class Recibido(models.Model):
-    """Lo que contesta una familia. Se le reenvía por correo a gestion@ y a su
-    head coach, como cuando responden a un correo."""
+    """Lo que contesta una familia —se le reenvía por correo a gestion@ y a su
+    head coach, como cuando responden a un correo— o un entrenador, que lo
+    atiende la conversación del día (`partes.py`)."""
 
     wamid = models.CharField(max_length=200, unique=True)
     telefono = models.CharField(max_length=15, blank=True, db_index=True)
@@ -144,14 +224,22 @@ class Recibido(models.Model):
     texto = models.TextField(blank=True)
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name="+")
+    entrenador = models.ForeignKey("academy.Entrenador", on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    parte = models.ForeignKey(Parte, on_delete=models.CASCADE, null=True, blank=True, related_name="recibidos")
+    boton = models.CharField(max_length=200, blank=True)  # el identificador del que ha tocado
     respuesta_a = models.ForeignKey(Mensaje, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name="respuestas")
     recibido_en = models.DateTimeField(default=timezone.now)
+    # Lo de un entrenador que aún no se ha contestado.
+    atender = models.BooleanField(default=False)
+    atender_intentos = models.PositiveSmallIntegerField(default=0)
     reenviar = models.BooleanField(default=False)
     reenviado_en = models.DateTimeField(null=True, blank=True)
     reenvio_intentos = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
+        indexes = [models.Index(fields=["atender"], name="whatsapp_por_atender", condition=models.Q(atender=True))]
         verbose_name = "Respuesta por WhatsApp"
         verbose_name_plural = "Respuestas por WhatsApp"
         ordering = ["-recibido_en", "-pk"]

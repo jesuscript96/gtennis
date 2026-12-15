@@ -114,8 +114,9 @@ def _enviar(telefono, cuerpo):
         raise MetaError("Meta ha contestado sin identificador del mensaje.", dudoso=True) from e
 
 
-def enviar_plantilla(telefono, plantilla, idioma, variables, pdf=None):
-    """`pdf`: (identificador, nombre del fichero). Devuelve el id del mensaje."""
+def enviar_plantilla(telefono, plantilla, idioma, variables, pdf=None, botones=()):
+    """`pdf`: (identificador, nombre del fichero). `botones`: lo que devuelve cada
+    uno al tocarlo, en el orden de la plantilla. Devuelve el id del mensaje."""
     partes = []
     if pdf:
         partes.append({"type": "header", "parameters": [
@@ -124,12 +125,27 @@ def enviar_plantilla(telefono, plantilla, idioma, variables, pdf=None):
         partes.append({"type": "body", "parameters": [
             # Meta rechaza saltos de línea, tabuladores y más de 4 espacios seguidos.
             {"type": "text", "text": " ".join(str(v).split())} for v in variables]})
+    partes += [{"type": "button", "sub_type": "quick_reply", "index": str(i),
+                "parameters": [{"type": "payload", "payload": b}]} for i, b in enumerate(botones)]
     return _enviar(telefono, {"type": "template", "template": {
         "name": plantilla, "language": {"code": idioma}, "components": partes}})
 
 
 def enviar_texto(telefono, texto):
     return _enviar(telefono, {"type": "text", "text": {"body": texto, "preview_url": False}})
+
+
+def enviar_opciones(telefono, texto, opciones):
+    """Texto con botones o con una lista debajo. Como el texto libre, solo en las
+    24 h siguientes a que haya escrito."""
+    if opciones.get("lista"):
+        que = {"type": "list", "action": {"button": opciones["abrir"], "sections": [{"rows": [
+            {"id": o["id"], "title": o["titulo"], **({"description": o["detalle"]} if o.get("detalle") else {})}
+            for o in opciones["lista"]]}]}}
+    else:
+        que = {"type": "button", "action": {"buttons": [
+            {"type": "reply", "reply": {"id": o["id"], "title": o["titulo"]}} for o in opciones["botones"]]}}
+    return _enviar(telefono, {"type": "interactive", "interactive": {**que, "body": {"text": texto}}})
 
 
 # ---------------------------------------------------------------- plantillas

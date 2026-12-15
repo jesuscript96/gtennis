@@ -643,24 +643,10 @@ class DisponibilidadViewSet(viewsets.ModelViewSet):
         return qs.filter(semana=semana) if semana else qs
 
     def _tras_guardar(self, fila):
-        """Pasado el corte de su día, la falta no entra en la generación:
-        queda marcada como tardía y se avisa si había que mover a alguien."""
-        from .avisos_corte import avisar, rango_de
-        from .corte import cerrado
+        """Ver `scheduling.faltas`: lo mismo que cuando se apunta por WhatsApp."""
+        from .faltas import tras_guardar
 
-        desde, hasta = rango_de(fila)
-        tardia = cerrado(desde)
-        if fila.tardia != tardia:
-            fila.tardia = tardia
-            fila.save(update_fields=["tardia"])
-        if fila.estado in ESTADOS_EXCLUYENTES:
-            accion = "falta"
-        elif fila.estado == Estado.EXTRA:
-            accion = "viene"
-        else:
-            return
-        avisar(fila.jugador, desde, hasta, fila.ambito, accion,
-               self.request.user, fila.nota)
+        tras_guardar(fila, self.request.user)
 
     def _tras_quitar(self, fila):
         from .avisos_corte import avisar, rango_de
@@ -1227,25 +1213,14 @@ class AusenciaJugadorViewSet(DisponibilidadViewSet):
     def quitar_dias(self, request, pk=None):
         """Quitar solo unos días de la falta: «ha vuelto del torneo el
         miércoles». Sin `hasta`, desde `desde` hasta el final."""
-        from .avisos_corte import avisar
-        from .corte import corte
-        from .recorte import fechas_a_quitar, quitar_dias
+        from .faltas import quitar
+        from .recorte import fechas_a_quitar
 
         fila = self.get_object()
         self._assert_puede(fila.jugador)
         desde, hasta = fechas_a_quitar(request.data, fila.fecha_fin)
-        jugador, ambito, estado = fila.jugador, fila.ambito, fila.estado
         try:
-            quedan = quitar_dias(fila, desde, hasta)
+            quedan = quitar(fila, desde, hasta, request.user)
         except ValueError as e:
             return Response({"error": str(e)}, status=400)
-        # Tardía es «llegó después del corte de su primer día»: al moverse el
-        # primer día puede dejar de serlo.
-        for f in quedan:
-            tardia = f.created_at >= corte(f.fecha_inicio)
-            if f.tardia != tardia:
-                f.tardia = tardia
-                f.save(update_fields=["tardia"])
-        if estado in ESTADOS_EXCLUYENTES:
-            avisar(jugador, desde, hasta, ambito, "quita_falta", request.user)
         return Response({"quedan": self.get_serializer(quedan, many=True).data})

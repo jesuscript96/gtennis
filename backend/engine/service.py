@@ -139,7 +139,8 @@ def _overrides(semana: Semana, dia: int) -> dict[tuple[int, str], object]:
     )
     for a in filas:
         out[(a.jugador_id, a.ambito)] = a
-    for d in Disponibilidad.objects.filter(semana=semana, dia=dia):
+    # Una semana que aún no se ha creado no tiene parte (15/12/2026).
+    for d in Disponibilidad.objects.filter(semana=semana, dia=dia) if semana.pk else ():
         out[(d.jugador_id, d.ambito)] = d
     return out
 

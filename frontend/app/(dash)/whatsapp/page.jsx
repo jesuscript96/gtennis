@@ -1,12 +1,14 @@
 "use client";
 
-// WhatsApp a las familias (15/12/2026): sus móviles y el permiso que han dado,
-// lo que ha salido y cómo ha llegado, lo que contestan y los ajustes. Los
-// informes y los calendarios salen solos cuando se envían por correo.
+// WhatsApp (15/12/2026). A las familias: sus móviles y el permiso que han dado,
+// lo que ha salido y cómo ha llegado, lo que contestan y los ajustes; los
+// informes y los calendarios salen solos cuando se envían por correo. A los
+// entrenadores: cada tarde se les pregunta quién falta al día siguiente.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getFamiliasWhatsApp, getMensajesWhatsApp, getPlantillasWhatsApp, getWhatsApp, guardarAjustesWhatsApp,
+  decirEnEnsayoWhatsApp, ensayarWhatsApp, getEntrenadoresWhatsApp, getFamiliasWhatsApp, getMensajesWhatsApp,
+  getParteWhatsApp, getPlantillasWhatsApp, getWhatsApp, guardarAjustesWhatsApp, guardarEntrenadorWhatsApp,
   guardarFamiliaWhatsApp, probarWhatsApp, reintentarWhatsApp,
 } from "../../../lib/api";
 import { PildoraWa, horaWa } from "../../../components/EstadoWhatsApp";
@@ -21,8 +23,8 @@ const FILTROS = [
 ];
 const MODO_AYUDA = {
   SIMULACION: "No sale nada: cada mensaje se apunta en «Mensajes» para ver qué saldría y a quién.",
-  PRUEBA: "Sale de verdad solo a los teléfonos de prueba. A las familias, nada: se apunta como simulado.",
-  ACTIVO: "Sale a todas las familias que han dado permiso.",
+  PRUEBA: "Sale de verdad solo a los teléfonos de prueba. A los demás, nada: se apunta como simulado.",
+  ACTIVO: "Sale a todas las familias y a los entrenadores que han dado permiso.",
 };
 const META_ESTADO = { APPROVED: ["ok", "Aprobada"], PENDING: ["pend", "En revisión"], REJECTED: ["no", "Rechazada"],
   PAUSED: ["no", "Parada por Meta"], DISABLED: ["no", "Desactivada"], IN_APPEAL: ["pend", "Recurrida"] };
@@ -221,7 +223,8 @@ function Ajustes({ a, setA }) {
   function cambiaModo(m) {
     if (m.v === a.modo) return;
     if (m.v === "ACTIVO" && !window.confirm(
-      "Desde ahora, cada informe y cada calendario que se envíe saldrá también por WhatsApp a las familias con permiso. ¿Activarlo?")) return;
+      "Desde ahora, cada informe y cada calendario que se envíe saldrá también por WhatsApp a las familias con permiso"
+      + `${a.parte_activo ? ", y cada tarde se preguntará a los entrenadores quién falta" : ""}. ¿Activarlo?`)) return;
     guardar({ modo: m.v });
   }
   async function probar() {
@@ -287,7 +290,7 @@ function Ajustes({ a, setA }) {
       )}
       <div className="card wa-caja">
         <h2>Los mensajes</h2>
-        <p className="muted">Meta tiene que aprobar cada texto antes de usarlo. Van con el PDF del informe o del calendario.</p>
+        <p className="muted">Meta tiene que aprobar cada texto antes de usarlo. Los de las familias van con el PDF del informe o del calendario.</p>
         {meta?.error && <p className="err">No se ha podido preguntar a Meta: {meta.error}</p>}
         <div className="wa-plantillas">
           {a.plantillas.map((p) => {
@@ -296,7 +299,8 @@ function Ajustes({ a, setA }) {
               <div key={`${p.nombre}:${p.idioma}`} className="wa-plantilla">
                 <div className="wa-plantilla-cab"><b>{p.para_que}</b> <span className="muted">{p.idioma === "EN" ? "Inglés" : "Español"}</span>
                   <span className={`pill ${clase}`}>{texto}</span></div>
-                <div className="wa-globo"><div className="wa-pdf">📄 PDF</div>{p.texto}<div className="wa-globo-pie">{p.pie}</div></div>
+                <div className="wa-globo">{p.lleva_pdf && <div className="wa-pdf">📄 PDF</div>}{p.texto}<div className="wa-globo-pie">{p.pie}</div></div>
+                {p.botones.length > 0 && <div className="wa-botones">{p.botones.map((b) => <span key={b} className="wa-boton">{b}</span>)}</div>}
               </div>
             );
           })}
@@ -306,7 +310,188 @@ function Ajustes({ a, setA }) {
   );
 }
 
-const PESTAÑAS = [["familias", "Familias"], ["mensajes", "Mensajes"], ["ajustes", "Ajustes"]];
+const dia = (iso) => new Date(`${iso}T12:00`).toLocaleDateString("es-ES", { weekday: "long", day: "numeric" });
+const hora = (iso) => new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+
+/** Una conversación con un entrenador. Las de verdad se leen; en un ensayo se
+    contesta como si uno fuera él, y ni sale nada ni se apunta ninguna falta. */
+function Charla({ inicial, ia, onCerrar }) {
+  const [c, setC] = useState(inicial);
+  const [texto, setTexto] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const fin = useRef(null);
+  useEffect(() => { fin.current?.scrollIntoView({ block: "nearest" }); }, [c, ocupado]);
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onCerrar();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onCerrar]);
+
+  async function haz(fn) {
+    setOcupado(true); setError("");
+    try { setC(await fn()); setTexto(""); }
+    catch (e) { setError(e.message); }
+    finally { setOcupado(false); }
+  }
+  const di = (datos) => haz(() => decirEnEnsayoWhatsApp(c.id, datos));
+  const ultima = c.lineas.length - 1;
+
+  return (
+    <div className="overlay" onClick={onCerrar}>
+      <div className="modal wa-charla" role="dialog" aria-modal="true" aria-label={`Conversación con ${c.entrenador_nombre}`}
+        onClick={(e) => e.stopPropagation()}>
+        <div className="wa-charla-cab">
+          <div><h2>{c.entrenador_nombre}</h2>
+            <div className="muted">{c.ensayo ? `Ensayo para el ${dia(c.fecha)}: contestas tú haciendo de ${c.entrenador_nombre}. No sale ningún mensaje ni se apunta ninguna falta.`
+              : `Sobre el ${dia(c.fecha)} · ${c.paso_display}`}</div></div>
+          <button type="button" className="btn sm ghost" onClick={onCerrar}>Cerrar</button>
+        </div>
+        <div className="wa-hilo">
+          {c.lineas.map((l, i) => {
+            const viva = c.ensayo && i === ultima && !ocupado;
+            return (
+              <div key={l.id} className={`wa-dicho ${l.de}`}>
+                <div className="wa-globo">{l.texto || "(sin texto)"}
+                  {!c.ensayo && <div className="wa-globo-pie">{hora(l.cuando)}{l.de === "app" && ` · ${l.estado_display}`}</div>}
+                </div>
+                {l.error && <div className="wa-error">{l.error}</div>}
+                {l.opciones?.botones && (
+                  <div className="wa-botones">{l.opciones.botones.map((b) => (
+                    <button key={b.id} type="button" className="wa-boton" disabled={!viva} onClick={() => di({ boton: b.id })}>{b.titulo}</button>
+                  ))}</div>
+                )}
+                {l.opciones?.lista && (
+                  <div className="wa-botones lista">{l.opciones.lista.map((b) => (
+                    <button key={b.id} type="button" className="wa-boton" disabled={!viva} onClick={() => di({ boton: b.id })}>
+                      {b.titulo}{b.detalle && <span className="muted"> · {b.detalle}</span>}</button>
+                  ))}</div>
+                )}
+              </div>
+            );
+          })}
+          {ocupado && <p className="muted">Escribiendo…</p>}
+          <div ref={fin} />
+        </div>
+        {error && <p className="err">{error}</p>}
+        {c.ensayo && (
+          <form className="wa-linea" onSubmit={(e) => { e.preventDefault(); if (texto.trim() && !ocupado) di({ texto }); }}>
+            <input aria-label="Contestar" maxLength={1500} value={texto} onChange={(e) => setTexto(e.target.value)} disabled={ocupado}
+              placeholder={ia ? "Escribe como si fueras el entrenador: «Eva tiene médico, llega a las 11»" : "Escribe «sí» o «no», o usa los botones"} />
+            <button className="btn" disabled={ocupado || !texto.trim()}>Enviar</button>
+            <button type="button" className="btn ghost" disabled={ocupado} onClick={() => haz(() => ensayarWhatsApp(c.entrenador))}>Empezar otra vez</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Cómo va la última conversación: [clase de la píldora, texto]. */
+function comoVa(p) {
+  if (["FALLIDO", "ANULADO"].includes(p.estado) && !p.contestado_en) return ["no", "No le ha llegado"];
+  if (p.paso === "HECHO") return ["ok", p.guardados ? `Contestado · ${p.guardados} ${p.guardados === 1 ? "cambio" : "cambios"}` : "Contestado"];
+  if (p.contestado_en) return ["pend", "A medias"];
+  return p.estado === "SIMULADO" ? ["gris", "Simulado"] : ["pend", "Sin contestar"];
+}
+
+function Entrenador({ e, onGuardado, onAbrir }) {
+  const [telefono, setTelefono] = useState(e.telefono);
+  const [acepta, setAcepta] = useState(e.acepta);
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const cambiado = telefono !== e.telefono || acepta !== e.acepta;
+
+  async function haz(fn) {
+    setOcupado(true); setError("");
+    try { await fn(); }
+    catch (x) { setError(x.message); }
+    finally { setOcupado(false); }
+  }
+  const guardar = () => haz(async () => {
+    const n = (await guardarEntrenadorWhatsApp(e.id, { telefono, acepta })) || { ...e, telefono: "", acepta: false, baja_en: null };
+    setTelefono(n.telefono); setAcepta(n.acepta); onGuardado(n);
+  });
+  const [clase, estado] = e.parte ? comoVa(e.parte) : [];
+
+  return (
+    <div className="wa-familia">
+      <div className="wa-quien"><b>{e.nombre}</b><div className="muted">{e.jugadores} {e.jugadores === 1 ? "jugador" : "jugadores"}</div></div>
+      <div className="wa-moviles">
+        <div className="wa-movil">
+          <input type="tel" inputMode="tel" placeholder="Móvil" value={telefono} aria-label={`Móvil de ${e.nombre}`}
+            onChange={(x) => { setError(""); setTelefono(x.target.value); if (x.target.value !== e.telefono) setAcepta(false); }} />
+          <label className="check" title="Ha dicho que quiere que se le pregunte por WhatsApp">
+            <input type="checkbox" checked={acepta} disabled={!telefono.trim()} onChange={(x) => setAcepta(x.target.checked)} /> Ha dado permiso
+          </label>
+          {e.baja_en && acepta && <span className="pill no" title="Para volver a escribirle: quita la marca, guarda y vuelve a ponerla cuando lo pida">Se dio de baja el {horaWa(e.baja_en)}</span>}
+          {cambiado && <button type="button" className="btn sm" disabled={ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar"}</button>}
+        </div>
+        <div className="wa-pie">
+          {e.parte && <span><span className="muted">Para el {dia(e.parte.fecha)}:</span> <span className={`pill wa ${clase}`} title={e.parte.error || e.parte.paso_display}>{estado}</span>{" "}
+            <button type="button" className="link-mas" disabled={ocupado} onClick={() => haz(async () => onAbrir(await getParteWhatsApp(e.parte.id)))}>Leer</button></span>}
+          {e.jugadores > 0 && <button type="button" className="link-mas" disabled={ocupado} onClick={() => haz(async () => onAbrir(await ensayarWhatsApp(e.id)))}>Probar la conversación</button>}
+          {error && <span className="wa-error">{error}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const ANTES = (m) => (m < 60 ? `${m} minutos antes` : m % 60 ? `${Math.floor(m / 60)} h y ${m % 60} min antes` : `${m / 60} h antes`);
+
+function Entrenadores({ a, setA }) {
+  const [d, setD] = useState(null);
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [charla, setCharla] = useState(null);
+  const cargar = useCallback(() => getEntrenadoresWhatsApp().then(setD).catch((e) => setError(e.message)), []);
+  useEffect(() => { cargar(); }, [cargar]);
+  const cerrar = useCallback(() => setCharla(null), []);
+
+  async function ajusta(datos) {
+    setOcupado(true); setError("");
+    try { setA(await guardarAjustesWhatsApp(datos)); await cargar(); }
+    catch (e) { setError(e.message); }
+    finally { setOcupado(false); }
+  }
+  if (!d) return error ? <p className="err">{error}</p> : <p className="msg">Cargando…</p>;
+  const reciben = d.entrenadores.filter((e) => e.recibe && e.jugadores).length;
+  return (
+    <>
+      {error && <p className="err">{error}</p>}
+      <div className="card wa-caja wa-preguntar">
+        <h2>Preguntar cada tarde quién falta</h2>
+        <p className="muted">A cada entrenador, por los jugadores de su columna de Grupos: primero si están bien las faltas
+          apuntadas y después si vienen los demás. Contesta con botones o escribiendo, y no se apunta nada hasta que dice que sí.</p>
+        <div className="wa-linea">
+          <label className="check"><input type="checkbox" checked={a.parte_activo} disabled={ocupado || !a.puede_cambiar}
+            onChange={(e) => ajusta({ parte_activo: e.target.checked })} /> Preguntar</label>
+          <select aria-label="Cuándo se pregunta" value={a.parte_antelacion} disabled={ocupado || !a.puede_cambiar}
+            onChange={(e) => ajusta({ parte_antelacion: Number(e.target.value) })}>
+            {d.antelaciones.map((m) => <option key={m} value={m}>{ANTES(m)} del cierre</option>)}
+          </select>
+        </div>
+        <p className="wa-cuando">
+          {a.parte_activo
+            ? <>Sobre el {dia(d.fecha)} se pregunta a las <b>{hora(d.sale_en)}</b> (ese día se cierra a las {hora(d.cierre)}), a {reciben} de {d.entrenadores.length} entrenadores.
+              {a.modo_efectivo !== "ACTIVO" && " Con el modo actual no les llega: se apunta como simulado."}</>
+            : <>Apagado: no se pregunta a nadie. Con esta antelación, sobre el {dia(d.fecha)} se preguntaría a las {hora(d.sale_en)}.</>}
+        </p>
+      </div>
+      <div className="card">
+        {d.entrenadores.map((e) => (
+          <Entrenador key={e.id} e={e} onAbrir={setCharla}
+            onGuardado={(n) => setD((v) => ({ ...v, entrenadores: v.entrenadores.map((x) => (x.id === n.id ? n : x)) }))} />
+        ))}
+        {!d.entrenadores.length && <p className="msg">Ningún entrenador tiene jugadores en Grupos.</p>}
+      </div>
+      {charla && <Charla key={charla.id} inicial={charla} ia={d.ia} onCerrar={cerrar} />}
+    </>
+  );
+}
+
+const PESTAÑAS = [["familias", "Familias"], ["entrenadores", "Entrenadores"], ["mensajes", "Mensajes"], ["ajustes", "Ajustes"]];
 
 export default function WhatsAppPage() {
   const [a, setA] = useState(null);
@@ -319,7 +504,7 @@ export default function WhatsAppPage() {
   return (
     <div>
       <div className="page-head">
-        <h1>WhatsApp a las familias</h1>
+        <h1>WhatsApp</h1>
         <span className={`pill ${a.modo_efectivo === "ACTIVO" ? "ok" : "pend"}`} title={MODO_AYUDA[a.modo_efectivo]}>{modo.nombre}</span>
       </div>
       <div className="tabs-inv" role="tablist">
@@ -329,6 +514,7 @@ export default function WhatsAppPage() {
         ))}
       </div>
       {vista === "familias" && <Familias />}
+      {vista === "entrenadores" && <Entrenadores a={a} setA={setA} />}
       {vista === "mensajes" && <Mensajes />}
       {vista === "ajustes" && <Ajustes a={a} setA={setA} />}
     </div>

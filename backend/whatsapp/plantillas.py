@@ -27,6 +27,7 @@ class Plantilla:
     documento: bool = True
     categoria: str = "UTILITY"
     pie: dict = field(default_factory=lambda: PIE)
+    botones: tuple = ()  # respuestas rápidas, hasta 25 letras cada una
 
     def texto(self, idioma, variables):
         """El cuerpo tal y como se lee en el móvil."""
@@ -89,7 +90,30 @@ CALENDARIO_ACTUALIZADO = Plantilla(
     ejemplo={"ES": ["Ana Pérez", "enero y febrero"], "EN": ["Ana Pérez", "January and February"]},
 )
 
-TODAS = {p.nombre: p for p in (INFORME, CALENDARIO, CALENDARIO_ACTUALIZADO)}
+# A los entrenadores, cada tarde. Con esta empieza la charla; lo que sigue va con
+# texto libre (`partes.py`).
+PARTE = Plantilla(
+    nombre="parte_faltas_v1",
+    para_que="Cada tarde, al entrenador que tiene faltas apuntadas para mañana.",
+    cuerpo={"ES": ("Hola, {{1}}. Para mañana, {{2}}, tienes apuntadas estas faltas: {{3}}.\n\n¿Es correcto?")},
+    ejemplo={"ES": ["Santi", "miércoles 16", "Ana Pérez (hasta el 18/12) y Luis Gil (torneo)"]},
+    documento=False,
+    botones=("Sí, es correcto", "Hay que corregir"),
+)
+
+PARTE_SIN_FALTAS = Plantilla(
+    nombre="parte_sin_faltas_v1",
+    para_que="Cada tarde, al entrenador que no tiene ninguna falta apuntada para mañana.",
+    cuerpo={"ES": ("Hola, {{1}}. Para mañana, {{2}}, no tienes apuntada ninguna falta. Les toca entrenar a: {{3}}.\n\n"
+                   "¿Vienen todos?")},
+    ejemplo={"ES": ["Santi", "miércoles 16", "Ana Pérez, Luis Gil y Eva Ruiz"]},
+    documento=False,
+    botones=("Vienen todos", "Falta alguno"),
+)
+
+A_FAMILIAS = (INFORME, CALENDARIO, CALENDARIO_ACTUALIZADO)
+A_ENTRENADORES = (PARTE, PARTE_SIN_FALTAS)
+TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES}
 
 # Cómo llama Meta a cada idioma.
 IDIOMA_META = {"ES": "es", "EN": "en"}
@@ -116,6 +140,11 @@ RESPUESTAS = {
         "ES": "Hecho: volverás a recibir por aquí los informes y los calendarios de G Tennis.",
         "EN": "Done: you will receive G Tennis reports and calendars here again.",
     },
+    "baja_entrenador": {
+        "ES": ("Hecho: no te preguntaré más por las faltas. Acuérdate de apuntarlas en la aplicación. "
+               "Si cambias de idea, responde ALTA."),
+    },
+    "alta_entrenador": {"ES": "Hecho: volveré a preguntarte cada tarde por las faltas del día siguiente."},
 }
 
 
@@ -130,4 +159,6 @@ def componentes(plantilla, idioma, ejemplo_pdf=None):
     out.append({"type": "BODY", "text": plantilla.cuerpo[idioma],
                 "example": {"body_text": [plantilla.ejemplo[idioma]]}})
     out.append({"type": "FOOTER", "text": plantilla.pie[idioma]})
+    if plantilla.botones:
+        out.append({"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": b} for b in plantilla.botones]})
     return out

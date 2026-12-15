@@ -1,4 +1,5 @@
-"""Qué sale por WhatsApp, a quién y cuándo (15/12/2026).
+"""Qué sale por WhatsApp, a quién y cuándo (15/12/2026). La conversación con los
+entrenadores va en `partes`.
 
 El informe y el calendario salen por WhatsApp cuando salen por correo, con el
 mismo PDF y a quien haya dado permiso: se apuntan en la cola y el programador
@@ -13,8 +14,10 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from scheduling.corte import cerrado
+
 from . import meta, plantillas
-from .models import Ajustes, Contacto, Mensaje, Recibido
+from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Recibido
 from .telefonos import bonito
 
 log = logging.getLogger(__name__)
@@ -162,6 +165,12 @@ def despachar(m, subidos=None):
             jugador=m.jugador, telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
         # Se dio de baja o se quitó el móvil mientras esperaba.
         return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if m.tipo == T.PARTE and m.plantilla and not ContactoEntrenador.objects.filter(
+            telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
+        return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if m.tipo == T.PARTE and m.plantilla and cerrado(m.parte.fecha):
+        # Se quedó esperando a un reintento: «para mañana» ya no sería verdad.
+        return _cerrar(m, E.ANULADO, "No pudo salir antes del cierre del día.")
     if not sale_de_verdad(m.telefono):
         return _cerrar(m, E.SIMULADO)
     try:
@@ -174,7 +183,10 @@ def despachar(m, subidos=None):
                     nombre, contenido = _pdf(m)
                     subidos[clave] = (meta.subir_pdf(nombre, contenido), nombre)
                 pdf = subidos[clave]
-            wamid = meta.enviar_plantilla(m.telefono, m.plantilla, plantillas.IDIOMA_META[m.idioma], m.variables, pdf)
+            wamid = meta.enviar_plantilla(m.telefono, m.plantilla, plantillas.IDIOMA_META[m.idioma], m.variables, pdf,
+                                          [b["id"] for b in m.opciones.get("botones", [])])
+        elif m.opciones:
+            wamid = meta.enviar_opciones(m.telefono, m.texto, m.opciones)
         else:
             wamid = meta.enviar_texto(m.telefono, m.texto)
     except YaNoToca as e:
@@ -184,7 +196,7 @@ def despachar(m, subidos=None):
             m.estado = E.PENDIENTE
             m.error, m.codigo_error = str(e)[:300], e.codigo[:20]
             m.salir_desde = timezone.now() + timedelta(minutes=ESPERAS[m.intentos - 1])
-            if m.tipo != T.RESPUESTA:
+            if m.tipo not in (T.RESPUESTA, T.PARTE):
                 m.salir_desde = cuando_toca(m.salir_desde)
             m.save(update_fields=["estado", "error", "codigo_error", "salir_desde"])
             return m
@@ -342,11 +354,51 @@ def _texto_de(m):
     return f"[Ha mandado {que}; la aplicación no lo guarda]{f' {pie}' if pie else ''}" if que else ""
 
 
+def _boton_de(m):
+    """El identificador del botón o de la fila que ha tocado."""
+    if m.get("type") == "button":
+        return str((m.get("button") or {}).get("payload") or "")[:200]
+    i = (m.get("interactive") or {}) if m.get("type") == "interactive" else {}
+    return str((i.get("button_reply") or i.get("list_reply") or {}).get("id") or "")[:200]
+
+
+def _entrenador_de(telefono, previo):
+    """El entrenador que escribe, o None si es una familia. Un móvil puede ser
+    las dos cosas: manda a qué contesta y, si no, lo último que se le mandó."""
+    c = ContactoEntrenador.objects.filter(telefono=telefono).select_related("entrenador").first() if telefono else None
+    if c is None:
+        return None
+    if previo is None or not (previo.jugador_id or previo.parte_id):
+        previo = (Mensaje.objects.filter(telefono=telefono, tipo__in=[T.INFORME, T.CALENDARIO, T.PARTE])
+                  .order_by("-pk").first())
+    return None if previo is not None and previo.jugador_id else c.entrenador
+
+
+def _recibir_de_entrenador(r):
+    """Si no es una baja, sigue en la conversación del día."""
+    from . import partes
+
+    clave = _clave(r.texto) if r.tipo == "text" else ""
+    if clave in BAJAS | ALTAS:
+        ContactoEntrenador.objects.filter(telefono=r.telefono).update(
+            baja_en=timezone.now() if clave in BAJAS else None)
+        if clave in BAJAS:
+            Mensaje.objects.filter(telefono=r.telefono, estado=E.PENDIENTE, tipo=T.PARTE).update(
+                estado=E.ANULADO, error="Ha pedido la baja.")
+        _contestar(r, "baja_entrenador" if clave in BAJAS else "alta_entrenador", "ES")
+        return r
+    r.atender = True
+    r.save(update_fields=["atender"])
+    partes.en_segundo_plano(r.pk)
+    return r
+
+
 def recibir(m, perfil=""):
-    """Guarda un mensaje de una familia y decide qué hacer con él. Meta puede
-    repetir el mismo: se atiende una vez."""
+    """Guarda lo que ha mandado una familia o un entrenador y decide qué hacer
+    con ello. Meta puede repetir el mismo: se atiende una vez."""
     telefono = re.sub(r"\D", "", m.get("from") or "")[:15]
     previo = Mensaje.objects.filter(wamid=(m.get("context") or {}).get("id") or "-").select_related("jugador").first()
+    ent = _entrenador_de(telefono, previo)
     contacto = Contacto.objects.filter(telefono=telefono).order_by("-acepta", "pk").first() if telefono else None
     ultimo = (Mensaje.objects.filter(telefono=telefono, jugador__isnull=False).order_by("-creado_en").first()
               if telefono else None)
@@ -355,9 +407,11 @@ def recibir(m, perfil=""):
     r, nuevo = Recibido.objects.get_or_create(wamid=(m.get("id") or "")[:200], defaults={
         "telefono": telefono, "usuario_meta": str(m.get("from_user_id") or "")[:80],
         "nombre_perfil": str(perfil or "")[:80], "tipo": (m.get("type") or "")[:20], "texto": _texto_de(m),
-        "jugador": jugador, "respuesta_a": previo, "recibido_en": _hora(m.get("timestamp"))})
+        "jugador": None if ent else jugador, "entrenador": ent, "boton": _boton_de(m), "respuesta_a": previo, "recibido_en": _hora(m.get("timestamp"))})
     if not nuevo or r.tipo in ("reaction", "system", "unsupported"):
         return r
+    if ent is not None:
+        return _recibir_de_entrenador(r)
     clave = _clave(r.texto) if r.tipo in ("text", "button", "interactive") else ""
     idioma = (previo or ultimo).idioma if (previo or ultimo) else "ES"
     if clave in BAJAS and telefono:

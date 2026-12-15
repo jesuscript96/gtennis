@@ -142,6 +142,16 @@ class Command(BaseCommand):
                     self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} informes enviados por correo: {n}")
             except Exception:  # noqa: BLE001
                 self.stdout.write(traceback.format_exc()[-2000:])
+            # WhatsApp a los entrenadores (15/12/2026): antes del cierre de cada
+            # día se les pregunta quién falta, y lo que se quedó a medias.
+            try:
+                from whatsapp.partes import atender_pendientes, preguntar
+                n = preguntar()
+                if n:
+                    self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} entrenadores a los que se pregunta por las faltas: {n}")
+                atender_pendientes()
+            except Exception:  # noqa: BLE001
+                self.stdout.write(traceback.format_exc()[-2000:])
             # WhatsApp (15/12/2026): lo que acaba de salir por correo y, por
             # correo, lo que han contestado las familias.
             try:

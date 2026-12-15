@@ -1,6 +1,8 @@
 """Pantalla de WhatsApp (15/12/2026): los móviles de las familias y su permiso,
 lo que ha salido, lo que contestan y los ajustes. Dirección y Administración;
 activar el envío de verdad, solo dirección."""
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
@@ -11,12 +13,17 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
-from academy.models import Jugador
+from academy.models import Entrenador, Jugador
 from academy.permissions import es_administracion, es_direccion
 
-from . import meta, plantillas, servicio
-from .models import Ajustes, Contacto, Mensaje, Recibido
+from scheduling.corte import DOMINGO, corte
+
+from . import meta, partes, plantillas, servicio
+from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Parte, Recibido
 from .telefonos import TelefonoMalo, bonito, normalizar, sugerido
+
+
+ANTELACIONES = (45, 60, 90, 120, 180)  # minutos antes del cierre del día
 
 
 class DireccionOAdministracion(BasePermission):
@@ -99,12 +106,57 @@ def guardar_contactos(jugador, filas, usuario):
             c.save()
 
 
+def _parte(p):
+    if p is None:
+        return None
+    ultimo = max(p.mensajes.all(), key=lambda m: m.pk, default=None)
+    return {
+        "id": p.id, "fecha": p.fecha, "paso": p.paso, "paso_display": p.get_paso_display(),
+        "preguntado_en": p.preguntado_en, "contestado_en": p.contestado_en, "cerrado_en": p.cerrado_en,
+        "guardados": len(p.guardado), "estado": ultimo.estado if ultimo else "",
+        "estado_display": ultimo.get_estado_display() if ultimo else "", "error": ultimo.error if ultimo else "",
+    }
+
+
+def _conversacion(p):
+    return {**_parte(p), "entrenador": p.entrenador_id, "entrenador_nombre": p.entrenador.nombre, "ensayo": p.ensayo,
+            "lineas": partes.conversacion(p)}
+
+
+def guardar_entrenador(ent, datos, usuario):
+    """Su móvil y si ha dado permiso. Sin móvil, se borra. Cambiar de número o
+    quitar la marca obliga a pedirle el permiso otra vez."""
+    c = ContactoEntrenador.objects.filter(entrenador=ent).first()
+    if not str(datos.get("telefono") or "").strip():
+        if c:
+            c.delete()
+        return
+    try:
+        telefono = normalizar(datos["telefono"])
+    except TelefonoMalo as e:
+        raise ValidationError({"detail": str(e)})
+    otro = ContactoEntrenador.objects.filter(telefono=telefono).exclude(entrenador=ent).select_related("entrenador").first()
+    if otro:
+        raise ValidationError({"detail": f"Ese móvil ya es el de {otro.entrenador.nombre}."})
+    c = c or ContactoEntrenador(entrenador=ent)
+    if c.telefono != telefono:
+        c.telefono, c.acepta = telefono, False
+    acepta = bool(datos.get("acepta"))
+    if acepta and not c.acepta:
+        c.acepta_en, c.baja_en, c.anotado_por = timezone.now(), None, usuario
+    elif not acepta:
+        c.acepta_en, c.baja_en = None, None
+    c.acepta = acepta
+    c.save()
+
+
 def _fila(m):
     return {
         "id": m.id, "tipo": m.tipo, "tipo_display": m.get_tipo_display(), "estado": m.estado,
         "estado_display": m.get_estado_display(), "jugador": m.jugador_id,
         "jugador_nombre": m.jugador.nombre if m.jugador else None, "telefono": bonito(m.telefono),
-        "quien": m.quien, "idioma": m.idioma, "texto": m.texto, "lleva_pdf": bool(m.plantilla), "error": m.error,
+        "quien": m.quien, "idioma": m.idioma, "texto": m.texto, "error": m.error,
+        "lleva_pdf": bool(m.plantilla) and plantillas.TODAS[m.plantilla].documento,
         "salir_desde": m.salir_desde, "creado_en": m.creado_en, "enviado_en": m.enviado_en,
         "entregado_en": m.entregado_en, "leido_en": m.leido_en, "creado_por_nombre": _nombre(m.creado_por),
     }
@@ -129,9 +181,10 @@ class WhatsAppViewSet(viewsets.ViewSet):
             "respuestas_configuradas": bool(settings.WHATSAPP_APP_SECRET and settings.WHATSAPP_VERIFY_TOKEN),
             "puede_cambiar": es_direccion(request.user),
             "cambiado_por_nombre": _nombre(a.cambiado_por), "cambiado_en": a.cambiado_en if a.pk else None,
+            "parte_activo": a.parte_activo, "parte_antelacion": a.parte_antelacion,
             "plantillas": [{
                 "nombre": p.nombre, "para_que": p.para_que, "idioma": i, "pie": p.pie[i],
-                "texto": p.texto(i, p.ejemplo[i]),
+                "texto": p.texto(i, p.ejemplo[i]), "lleva_pdf": p.documento, "botones": list(p.botones),
             } for p in plantillas.TODAS.values() for i in p.cuerpo],
         })
 
@@ -155,6 +208,12 @@ class WhatsAppViewSet(viewsets.ViewSet):
                 raise ValidationError({"detail": "Aún no está puesta la clave de WhatsApp en el servidor: de momento "
                                                  "solo puede ir en simulación."})
             a.modo = modo
+        if "parte_activo" in request.data:
+            a.parte_activo = bool(request.data["parte_activo"])
+        if "parte_antelacion" in request.data:
+            if request.data["parte_antelacion"] not in ANTELACIONES:
+                raise ValidationError({"detail": "Elige con cuánta antelación se pregunta."})
+            a.parte_antelacion = request.data["parte_antelacion"]
         a.cambiado_por = request.user
         a.save()
         return self.list(request)
@@ -195,13 +254,87 @@ class WhatsAppViewSet(viewsets.ViewSet):
         guardar_contactos(j, request.data.get("contactos"), request.user)
         return Response(_familia(jugadores_con_familia().get(pk=j.pk)))
 
+    # ---------------------------------------------------------- entrenadores
+
+    def _entrenadores(self):
+        """Los que llevan a alguien en Grupos: sus móviles y cómo va la
+        conversación sobre el próximo día de entreno."""
+        hoy = timezone.localdate()
+        # La de mañana si ya ha empezado; si no, la última que hubo.
+        ultimos = {}
+        for p in (Parte.objects.filter(ensayo=False, fecha__gte=hoy - timedelta(days=7))
+                  .prefetch_related("mensajes").order_by("fecha")):
+            ultimos[p.entrenador_id] = p
+        out = []
+        for e in Entrenador.objects.filter(activo=True).select_related("whatsapp").order_by("nombre"):
+            suyos = partes.sus_jugadores(e).count()
+            c = getattr(e, "whatsapp", None)
+            if not suyos and c is None:
+                continue
+            out.append({
+                "id": e.id, "nombre": e.nombre, "jugadores": suyos, "telefono": bonito(c.telefono) if c else "",
+                "acepta": bool(c and c.acepta), "baja_en": c.baja_en if c else None, "recibe": bool(c and c.recibe),
+                "parte": _parte(ultimos.get(e.id)),
+            })
+        return out
+
+    @action(detail=False)
+    def entrenadores(self, request):
+        manana = timezone.localdate() + timedelta(days=1)
+        fecha = manana if manana.weekday() != DOMINGO else manana + timedelta(days=1)
+        return Response({
+            "entrenadores": self._entrenadores(), "fecha": fecha, "sale_en": partes.hora_de_preguntar(fecha),
+            "cierre": corte(fecha), "antelaciones": ANTELACIONES, "ia": bool(settings.ANTHROPIC_API_KEY),
+        })
+
+    def _entrenador(self, pk):
+        ent = Entrenador.objects.filter(pk=pk, activo=True).first()
+        if ent is None:
+            raise NotFound("Ese entrenador no existe.")
+        return ent
+
+    @action(detail=False, methods=["put"], url_path=r"entrenadores/(?P<entrenador>\d+)")
+    def entrenador(self, request, entrenador=None):
+        ent = self._entrenador(entrenador)
+        guardar_entrenador(ent, request.data, request.user)
+        return Response(next((e for e in self._entrenadores() if e["id"] == ent.id), None))
+
+    @action(detail=False, methods=["post"], url_path=r"entrenadores/(?P<entrenador>\d+)/ensayo")
+    def ensayo(self, request, entrenador=None):
+        """Haciendo de ese entrenador: ni sale nada ni se apunta ninguna falta."""
+        return Response(_conversacion(partes.ensayar(self._entrenador(entrenador), request.user)))
+
+    @action(detail=False, url_path=r"partes/(?P<parte>\d+)")
+    def parte(self, request, parte=None):
+        p = (Parte.objects.filter(pk=parte).filter(Q(ensayo=False) | Q(ensayado_por=request.user))
+             .select_related("entrenador").prefetch_related("mensajes", "recibidos").first())
+        if p is None:
+            raise NotFound("Esa conversación no existe.")
+        return Response(_conversacion(p))
+
+    @action(detail=False, methods=["post"], url_path=r"partes/(?P<parte>\d+)/decir")
+    def decir(self, request, parte=None):
+        """Contestar en un ensayo. En una de verdad solo contesta el entrenador."""
+        p = Parte.objects.filter(pk=parte, ensayo=True, ensayado_por=request.user).first()
+        if p is None:
+            raise NotFound("Ese ensayo ya no existe: empieza otro.")
+        texto, boton = str(request.data.get("texto") or "").strip(), str(request.data.get("boton") or "")
+        if not texto and not boton:
+            raise ValidationError({"detail": "Escribe algo."})
+        try:
+            return Response(_conversacion(partes.decir_en_ensayo(p, texto, boton)))
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)})
+
     # ---------------------------------------------------------- mensajes
 
     @action(detail=False)
     def mensajes(self, request):
-        """Los últimos 300 y lo que han contestado."""
-        qs = Mensaje.objects.select_related("jugador", "creado_por")
-        recibidos = Recibido.objects.select_related("jugador").exclude(tipo__in=["system", "unsupported"])
+        """Los últimos 300 y lo que han contestado las familias. Lo de los
+        entrenadores, varios por persona cada tarde, se lee en su conversación."""
+        qs = Mensaje.objects.exclude(tipo=Mensaje.Tipo.PARTE).select_related("jugador", "creado_por")
+        recibidos = (Recibido.objects.filter(entrenador__isnull=True).select_related("jugador")
+                     .exclude(tipo__in=["system", "unsupported"]))
         return Response({
             "mensajes": [_fila(m) for m in qs[:300]],
             "recibidos": [{

@@ -586,3 +586,11 @@ export const guardarFamiliaWhatsApp = (jugador, contactos) =>
   req(`/whatsapp/familias/${jugador}/`, { method: "PUT", body: JSON.stringify({ contactos }) });
 export const getMensajesWhatsApp = () => req("/whatsapp/mensajes/");
 export const reintentarWhatsApp = (id) => req(`/whatsapp/mensajes/${id}/reintentar/`, { method: "POST", body: "{}" });
+// La conversación con los entrenadores sobre quién falta (y su ensayo).
+export const getEntrenadoresWhatsApp = () => req("/whatsapp/entrenadores/");
+export const guardarEntrenadorWhatsApp = (id, datos) =>
+  req(`/whatsapp/entrenadores/${id}/`, { method: "PUT", body: JSON.stringify(datos) });
+export const ensayarWhatsApp = (entrenador) => req(`/whatsapp/entrenadores/${entrenador}/ensayo/`, { method: "POST", body: "{}" });
+export const getParteWhatsApp = (id) => req(`/whatsapp/partes/${id}/`);
+export const decirEnEnsayoWhatsApp = (id, datos) =>
+  req(`/whatsapp/partes/${id}/decir/`, { method: "POST", body: JSON.stringify(datos) });
