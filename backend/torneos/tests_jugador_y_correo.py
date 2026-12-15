@@ -460,7 +460,7 @@ class NivelSuperficieYColorTests(Base):
         Coach.objects.create(nombre="Dani", user=u_dani, color="amarillo")
         self.u_pablo.username = "pablo.gil"
         self.u_pablo.save()
-        self.u_santi.username = "santi.panzarassa"
+        self.u_santi.username = "santi.panzarasa"
         self.u_santi.save()
         alta = lambda u, n: self.api(u).post(  # noqa: E731
             "/api/torneos/", {"nombre": n, "fecha_inicio": "2027-03-01", "fecha_fin": "2027-03-07"}, format="json")

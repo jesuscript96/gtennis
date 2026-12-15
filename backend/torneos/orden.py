@@ -18,7 +18,7 @@ import re
 # Los suyos, siempre en amarillo.
 EN_AMARILLO = "daniel.gimeno"
 # Detrás de los amarillos, en este orden.
-ORDEN_CREADORES = ("pablo.gil", "santi.panzarassa")
+ORDEN_CREADORES = ("pablo.gil", "santi.panzarasa")
 
 # «ITF M», «ITF W», «ITF M y W», «Challenger», «ATP», «WTA». No «ITF Junior»
 # ni «MARCA».

@@ -6,7 +6,7 @@ fusionar, así que este comando solo provisiona (aditivo, sin borrar):
 
   1. Crea un usuario (rol ENTRENADOR) por cada entrenador del organigrama.
   2. Crea los 3 coaches con usuario y les asigna su equipo.
-  3. Coach con jugadores propios (Pablo Gil, Santi Panzarassa): su propia ficha
+  3. Coach con jugadores propios (Pablo Gil, Santi Panzarasa): su propia ficha
      de entrenador entra en su equipo, así sigue viendo/gestionando a esos
      jugadores. Coach sin jugadores (Daniel Gimeno): su ficha se desactiva.
   4. Normaliza `admin` a SUPERADMIN.
@@ -29,7 +29,7 @@ from users.models import User
 ORGANIGRAMA = {
     "Daniel Gimeno": ["Victor Redondo", "Sergio Gallego", "Javier Gimenez", "Emilio Sorio"],
     "Pablo Gil": ["Blas Gallego", "Mario Muniesa", "Jorge Ibañez", "Salva Barcala"],
-    "Santi Panzarassa": ["Patricio Rodriguez", "Nacho Calvo"],
+    "Santi Panzarasa": ["Patricio Rodriguez", "Nacho Calvo"],
 }
 PASSWORD_DEFAULT = "gtennis2026"
 

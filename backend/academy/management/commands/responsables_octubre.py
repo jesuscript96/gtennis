@@ -27,7 +27,7 @@ GRUPOS = {
                       "Blas Gallego", "Javi Gimenez", "Emilio Sorio"]),
     "pablo.gil": ("Pablo Gil", ["Pablo Gil", "Mario Muniesa", "Jorge Ibañez",
                   "Salva Barcala"]),
-    "santi.panzarassa": ("Santi Panzarasa", ["Santi Panzarasa",
+    "santi.panzarasa": ("Santi Panzarasa", ["Santi Panzarasa",
                          "Patricio rodriguez", "Nacho Calvo"]),
 }
 A_SANTI = ["Xu Guilin (Yu) Nik", "Huaqi Li (Yu)", "Valentina Andrea"]

@@ -61,7 +61,7 @@ COLORES = {
             "Amparo Gil", "Natalia Botea", "Rodrigo López", "Manuel Mendez",
             "Barbara Peñaranda"]),
     ]),
-    "naranja": ("santi.panzarassa", [
+    "naranja": ("santi.panzarasa", [
         (["Patricio rodriguez"], [
             "Dani Martins", "Eugenia Álvarez", "Victoria Schneider",
             "Haode Chen"]),
