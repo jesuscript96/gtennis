@@ -142,6 +142,16 @@ class Command(BaseCommand):
                     self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} informes enviados por correo: {n}")
             except Exception:  # noqa: BLE001
                 self.stdout.write(traceback.format_exc()[-2000:])
+            # WhatsApp (15/12/2026): lo que acaba de salir por correo y, por
+            # correo, lo que han contestado las familias.
+            try:
+                from whatsapp.servicio import despachar_pendientes, reenviar_recibidos
+                n = despachar_pendientes()
+                if n:
+                    self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} mensajes de WhatsApp enviados: {n}")
+                reenviar_recibidos()
+            except Exception:  # noqa: BLE001
+                self.stdout.write(traceback.format_exc()[-2000:])
             fecha = dia_a_generar()
             if fecha is not None:
                 fila = generar_dia(fecha)

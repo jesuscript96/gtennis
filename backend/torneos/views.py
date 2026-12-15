@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenador
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
+from whatsapp.servicio import resumen as whatsapp_de
 
 from . import categorias as cats
 from . import calendarios, circuito, grupos, historial, mensual, por_jugador
@@ -915,6 +916,8 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "enviado_en": c.enviado_en, "envio_error": c.envio_error,
             "puede_validar": mensual.puede_validar(self.request.user, c),
             "de_grupo": c.envio_id is not None,
+            # A quién le llega además por WhatsApp y cómo ha ido (15/12/2026).
+            "whatsapp": whatsapp_de(c.mensajes_whatsapp.all(), c.jugador.contactos_whatsapp.all()),
         }
 
     def _responder(self, fn, *args):
@@ -929,7 +932,8 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
         mes = _mes(request.query_params.get("mes"))
         qs = (mensual.visibles(request.user).filter(mes=mes, envio__isnull=True)
               .select_related("jugador__entrenador_responsable", "validado_por__entrenador")
-              .prefetch_related("jugador__cogestores").order_by("jugador__nombre"))
+              .prefetch_related("jugador__cogestores", "jugador__contactos_whatsapp", "mensajes_whatsapp")
+              .order_by("jugador__nombre"))
         normas = NormasTorneos.actuales()
         return Response({
             "mes": mes, "correo_activo": correo_configurado(),
@@ -1020,7 +1024,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
                       .select_related("creado_por").order_by("-creado_en")[:cuantos])
         por = {e.id: [] for e in envios}
         for c in (visibles.filter(envio__in=envios).select_related("jugador__entrenador_responsable")
-                  .order_by("jugador__nombre")):
+                  .prefetch_related("jugador__contactos_whatsapp", "mensajes_whatsapp").order_by("jugador__nombre")):
             por[c.envio_id].append(self._fila(c))
         out = []
         for e in envios:

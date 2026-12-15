@@ -680,6 +680,9 @@ def enviar(inf, usuario):
     inf.enviado_sin_reunion = inf.enviado_sin_reunion or sin_reunion
     inf.save(update_fields=["enviado_en", "enviado_por", "envio_error", "envio_programado",
                             "envio_programado_por", "enviado_sin_reunion", "actualizado"])
+    # Y por WhatsApp a quien haya dado permiso, en el minuto siguiente (15/12/2026).
+    from whatsapp.servicio import informe_enviado
+    informe_enviado(inf, usuario)
     return inf
 
 

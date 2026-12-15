@@ -8,6 +8,7 @@ import {
   getInforme, getUser, guardarInformeEnDrive, reabrirInforme,
 } from "../../../../lib/api";
 import FotoJugador from "../../../../components/FotoJugador";
+import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
 import ReunionInforme from "../../../../components/ReunionInforme";
 import { ESTADO_INFORME, abrirParte, textoParte } from "../../../../lib/informes";
 import { fmtLarga } from "../../../../lib/torneos";
@@ -267,6 +268,7 @@ function Enviado({ inf, onCambio }) {
         )}
       </p>
       {inf.envio_error && !inf.enviado_en && <p className="err">Último intento de envío: {inf.envio_error}</p>}
+      <EstadoWhatsApp w={inf.whatsapp} enviado={inf.enviado_en} />
       {puede && <Respuestas inf={inf} />}
       {inf.puede_enviar && (editando || !para) && (
         <CorreoFamilia inf={inf} onCambio={onCambio} onCerrar={() => setEditando(false)} cancelable={!!para} />

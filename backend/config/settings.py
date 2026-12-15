@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "integrations",
     "torneos",
     "evaluaciones",
+    "whatsapp",
 ]
 
 MIDDLEWARE = [
@@ -203,3 +204,16 @@ elif DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 else:
     EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+# --- WhatsApp a las familias (15/12/2026) ------------------------------------
+# API oficial de Meta (Cloud API), aplicación «G Tennis Avisos». Sin la clave o
+# el número, los mensajes solo se apuntan como simulados. El secreto de la
+# aplicación firma lo que manda Meta (entregado, leído, respuestas): sin él no
+# se acepta nada. Los pone quien administra el servidor (`flyctl secrets set`).
+WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN", "")
+WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID", "")
+WHATSAPP_CUENTA_ID = os.environ.get("WHATSAPP_CUENTA_ID", "")
+WHATSAPP_APP_ID = os.environ.get("WHATSAPP_APP_ID", "")
+WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
+WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
+WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v25.0")

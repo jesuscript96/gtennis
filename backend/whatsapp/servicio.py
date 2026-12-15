@@ -1,0 +1,444 @@
+"""Qué sale por WhatsApp, a quién y cuándo (15/12/2026).
+
+El informe y el calendario salen por WhatsApp cuando salen por correo, con el
+mismo PDF y a quien haya dado permiso: se apuntan en la cola y el programador
+los manda en el minuto siguiente, nunca entre las 22:00 y las 8:00. Que
+WhatsApp falle no afecta al correo, que ya ha salido."""
+import logging
+import re
+import unicodedata
+from datetime import datetime, time, timedelta
+
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from . import meta, plantillas
+from .models import Ajustes, Contacto, Mensaje, Recibido
+from .telefonos import bonito
+
+log = logging.getLogger(__name__)
+
+SILENCIO_DESDE, SILENCIO_HASTA = time(22, 0), time(8, 0)
+ESPERAS = [1, 5, 20, 60]        # minutos antes de cada reintento
+ATASCADO = timedelta(minutes=10)
+REPETIDO = timedelta(minutes=2)  # un segundo clic no lo manda dos veces
+VENTANA = timedelta(hours=24)
+POR_MINUTO = 40
+E, T = Mensaje.Estado, Mensaje.Tipo
+
+
+class WhatsAppError(Exception):
+    """Algo que el usuario tiene que saber (se devuelve como 400)."""
+
+
+# ---------------------------------------------------------------- a quién y cuándo
+
+def modo():
+    """El modo que vale de verdad: sin la clave de Meta, todo es simulación."""
+    return Ajustes.actuales().modo if meta.configurado() else Ajustes.Modo.SIMULACION
+
+
+def sale_de_verdad(telefono, ajustes=None):
+    ajustes = ajustes or Ajustes.actuales()
+    if not meta.configurado():
+        return False
+    if ajustes.modo == Ajustes.Modo.ACTIVO:
+        return True
+    return ajustes.modo == Ajustes.Modo.PRUEBA and telefono in (ajustes.telefonos_prueba or [])
+
+
+def contactos_de(jugador):
+    return [c for c in jugador.contactos_whatsapp.all() if c.recibe]
+
+
+def cuando_toca(ahora=None):
+    """Ahora mismo o, de noche, a las 8:00."""
+    local = timezone.localtime(ahora or timezone.now())
+    if SILENCIO_HASTA <= local.time() < SILENCIO_DESDE:
+        return local
+    dia = local.date() + timedelta(days=1 if local.time() >= SILENCIO_DESDE else 0)
+    return timezone.make_aware(datetime.combine(dia, SILENCIO_HASTA))
+
+
+def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, **origen):
+    """Un mensaje por cada móvil con permiso. Devuelve los creados."""
+    nuevos = []
+    for c in contactos_de(jugador):
+        ya = Mensaje.objects.filter(tipo=tipo, telefono=c.telefono, **origen).exclude(estado__in=[E.FALLIDO, E.ANULADO])
+        if ya.filter(creado_en__gte=timezone.now() - REPETIDO).exists():
+            continue
+        nuevos.append(Mensaje.objects.create(
+            tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.quien, plantilla=plantilla.nombre,
+            idioma=idioma, variables=variables, texto=plantilla.texto(idioma, variables),
+            salir_desde=cuando_toca(), creado_por=usuario, **origen))
+    for x in origen.values():
+        # Venía precargado de antes de enviarlo: que la pantalla vea estos.
+        getattr(x, "_prefetched_objects_cache", {}).pop("mensajes_whatsapp", None)
+    return nuevos
+
+
+def _sin_romper(fn):
+    """Lo de WhatsApp va detrás del correo: si falla, se apunta en el registro
+    del servidor y el envío del correo sigue su curso."""
+    def envuelta(*args, **kw):
+        try:
+            with transaction.atomic():
+                return fn(*args, **kw)
+        except Exception:  # noqa: BLE001
+            log.exception("WhatsApp: no se ha podido apuntar el mensaje")
+            return []
+    return envuelta
+
+
+@_sin_romper
+def informe_enviado(inf, usuario):
+    """Acaba de salir por correo el informe `inf`."""
+    from evaluaciones.informes import idioma_pdf
+
+    return _encolar(T.INFORME, plantillas.INFORME, inf.jugador, idioma_pdf(inf), [inf.jugador.nombre], usuario,
+                    informe=inf)
+
+
+@_sin_romper
+def calendario_enviado(correo):
+    """Acaba de salir por correo el calendario de torneos `correo`."""
+    from torneos import mensual
+
+    c = mensual.contenido(correo)
+    idioma = c.get("idioma") or "ES"
+    plantilla = plantillas.CALENDARIO_ACTUALIZADO if c.get("actualizacion") else plantillas.CALENDARIO
+    return _encolar(T.CALENDARIO, plantilla, correo.jugador, idioma,
+                    [c["jugador"]["nombre"], mensual._meses(c, idioma)], correo.validado_por, correo_torneos=correo)
+
+
+# ---------------------------------------------------------------- salir
+
+class YaNoToca(Exception):
+    pass
+
+
+def _pdf(m):
+    """(nombre, contenido) del PDF que lleva el mensaje."""
+    if m.informe_id:
+        from evaluaciones import informes
+        from evaluaciones.models import Informe
+
+        if m.informe.estado != Informe.Estado.VALIDADO:
+            raise YaNoToca("El informe se ha vuelto a abrir antes de que saliera.")
+        return informes.pdf_de(m.informe, m.idioma)
+    if m.correo_torneos_id:
+        from torneos import mensual
+
+        return mensual.pdf_de(m.correo_torneos)
+    return pdf_de_muestra()
+
+
+def pdf_de_muestra():
+    """Un PDF sin datos de nadie, para las pruebas y la revisión de Meta."""
+    from weasyprint import HTML
+
+    html = ("<meta charset='utf-8'><style>body{font-family:sans-serif;padding:2cm;color:#1a2b3c}h1{font-size:22pt}"
+            "</style><h1>G Tennis</h1><p>Documento de ejemplo. Aquí va el informe o el calendario de torneos "
+            "de cada jugador.</p><p>Sample document.</p>")
+    return "G Tennis - ejemplo.pdf", HTML(string=html).write_pdf()
+
+
+def _coger(m):
+    """Lo marca como «saliendo» y confirma que nadie más lo tiene."""
+    ahora = timezone.now()
+    return bool(Mensaje.objects.filter(pk=m.pk, estado=E.PENDIENTE)
+                .update(estado=E.ENVIANDO, cogido_en=ahora, intentos=F("intentos") + 1))
+
+
+def despachar(m, subidos=None):
+    """Manda un mensaje de la cola (o lo deja como simulado). `subidos`: los PDF
+    ya subidos en esta tanda, para no subir dos veces el de padre y madre."""
+    subidos = {} if subidos is None else subidos
+    if not _coger(m):
+        return m
+    m.refresh_from_db()
+    if m.tipo in (T.INFORME, T.CALENDARIO) and not Contacto.objects.filter(
+            jugador=m.jugador, telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
+        # Se dio de baja o se quitó el móvil mientras esperaba.
+        return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if not sale_de_verdad(m.telefono):
+        return _cerrar(m, E.SIMULADO)
+    try:
+        if m.plantilla:
+            p = plantillas.TODAS[m.plantilla]
+            pdf = None
+            if p.documento:
+                clave = (m.informe_id, m.correo_torneos_id, m.idioma)
+                if clave not in subidos:
+                    nombre, contenido = _pdf(m)
+                    subidos[clave] = (meta.subir_pdf(nombre, contenido), nombre)
+                pdf = subidos[clave]
+            wamid = meta.enviar_plantilla(m.telefono, m.plantilla, plantillas.IDIOMA_META[m.idioma], m.variables, pdf)
+        else:
+            wamid = meta.enviar_texto(m.telefono, m.texto)
+    except YaNoToca as e:
+        return _cerrar(m, E.ANULADO, str(e))
+    except meta.MetaError as e:
+        if e.reintentar and m.intentos <= len(ESPERAS):
+            m.estado = E.PENDIENTE
+            m.error, m.codigo_error = str(e)[:300], e.codigo[:20]
+            m.salir_desde = timezone.now() + timedelta(minutes=ESPERAS[m.intentos - 1])
+            if m.tipo != T.RESPUESTA:
+                m.salir_desde = cuando_toca(m.salir_desde)
+            m.save(update_fields=["estado", "error", "codigo_error", "salir_desde"])
+            return m
+        texto = str(e) + (" Puede que sí le haya llegado: no se repite solo." if e.dudoso else "")
+        return _fallo(m, texto, e.codigo)
+    except Exception as e:  # noqa: BLE001 — un PDF que no se puede hacer, por ejemplo
+        log.exception("WhatsApp: no sale el mensaje %s", m.pk)
+        return _fallo(m, f"No se ha podido preparar: {e}")
+    m.wamid, m.enviado_en, m.error, m.codigo_error = wamid, timezone.now(), "", ""
+    m.estado = E.ENVIADO
+    m.save(update_fields=["wamid", "enviado_en", "error", "codigo_error", "estado"])
+    return m
+
+
+def _cerrar(m, estado, error=""):
+    m.estado, m.error = estado, error[:300]
+    m.save(update_fields=["estado", "error"])
+    return m
+
+
+def _fallo(m, texto, codigo=""):
+    m.estado, m.error, m.codigo_error = E.FALLIDO, texto[:300], str(codigo)[:20]
+    m.save(update_fields=["estado", "error", "codigo_error"])
+    _avisar_fallo(m)
+    return m
+
+
+def _avisar_fallo(m):
+    """A quien lo mandó. El correo ya salió, así que es para que lo sepa."""
+    if m.creado_por_id is None or m.tipo not in (T.INFORME, T.CALENDARIO):
+        return
+    from academy.models import Aviso
+
+    que = "el informe" if m.tipo == T.INFORME else "el calendario de torneos"
+    Aviso.objects.create(
+        usuario=m.creado_por, tipo=Aviso.Tipo.GENERAL,
+        titulo=f"No ha llegado el WhatsApp de {m.jugador.nombre}"[:160],
+        mensaje=f"Era {que}, para {m.quien or 'la familia'} ({bonito(m.telefono)}). {m.error} "
+                "Por correo sí ha salido.")
+
+
+def despachar_pendientes(ahora=None):
+    """Lo llama el programador cada minuto."""
+    ahora = ahora or timezone.now()
+    for m in Mensaje.objects.filter(estado=E.ENVIANDO, cogido_en__lt=ahora - ATASCADO).select_related("jugador", "creado_por"):
+        _fallo(m, "El servidor se paró mientras salía. Puede que sí le haya llegado: no se repite solo.")
+    subidos, n = {}, 0
+    cola = (Mensaje.objects.filter(estado=E.PENDIENTE, salir_desde__lte=ahora)
+            .select_related("jugador", "informe__jugador", "informe__tenis", "correo_torneos__jugador", "creado_por")
+            .order_by("salir_desde", "pk")[:POR_MINUTO])
+    for m in cola:
+        if despachar(m, subidos).estado == E.ENVIADO:
+            n += 1
+    return n
+
+
+def reintentar(m):
+    if m.estado not in (E.FALLIDO, E.SIMULADO):
+        raise WhatsAppError("Solo se repite uno que no ha llegado o que fue simulado.")
+    if m.tipo not in (T.INFORME, T.CALENDARIO):
+        raise WhatsAppError("Este no se repite.")
+    if not sale_de_verdad(m.telefono):
+        raise WhatsAppError("WhatsApp está en simulación para ese número: no saldría nada.")
+    m.estado, m.error, m.codigo_error, m.intentos = E.PENDIENTE, "", "", 0
+    m.wamid, m.enviado_en, m.entregado_en, m.leido_en = None, None, None, None
+    m.salir_desde = cuando_toca()
+    m.save()
+    return m
+
+
+def enviar_prueba(telefono, plantilla, idioma, usuario):
+    """Una plantilla con datos de ejemplo, ya mismo, a un teléfono de prueba."""
+    ajustes = Ajustes.actuales()
+    if telefono not in (ajustes.telefonos_prueba or []):
+        raise WhatsAppError("Las pruebas solo van a los teléfonos de prueba: añádelo antes a la lista.")
+    p = plantillas.TODAS.get(plantilla)
+    if p is None or idioma not in p.cuerpo:
+        raise WhatsAppError("Elige el mensaje que quieres probar.")
+    variables = p.ejemplo[idioma]
+    m = Mensaje.objects.create(tipo=T.PRUEBA, telefono=telefono, quien="Prueba", plantilla=p.nombre, idioma=idioma,
+                               variables=variables, texto=p.texto(idioma, variables), creado_por=usuario)
+    return despachar(m)
+
+
+# ---------------------------------------------------------------- lo que cuenta Meta después
+
+ORDEN = {E.ENVIANDO: 0, E.ENVIADO: 1, E.ENTREGADO: 2, E.LEIDO: 3}
+ESTADO_META = {"sent": E.ENVIADO, "delivered": E.ENTREGADO, "read": E.LEIDO}
+
+
+def _hora(sello):
+    try:
+        return datetime.fromtimestamp(int(sello), tz=timezone.get_current_timezone())
+    except (TypeError, ValueError, OverflowError, OSError):
+        return timezone.now()
+
+
+def apuntar_estado(s):
+    """Un aviso de estado. Pueden llegar repetidos y desordenados: solo se avanza."""
+    with transaction.atomic():
+        m = Mensaje.objects.select_for_update().filter(wamid=s.get("id") or "-").first()
+        if m is None:
+            return None
+        cuando = _hora(s.get("timestamp"))
+        categoria = (s.get("pricing") or {}).get("category")
+        if categoria:
+            m.categoria = str(categoria)[:30]
+        if s.get("status") == "failed":
+            if m.estado in (E.ENTREGADO, E.LEIDO, E.FALLIDO):
+                return m
+            error = (s.get("errors") or [{}])[0]
+            detalle = (error.get("error_data") or {}).get("details") or error.get("title") or ""
+            m.save(update_fields=["categoria"])
+            return _fallo(m, meta.motivo(error.get("code"), detalle), error.get("code") or "")
+        nuevo = ESTADO_META.get(s.get("status"))
+        if nuevo is None:
+            return m
+        if nuevo in (E.ENTREGADO, E.LEIDO) and m.entregado_en is None:
+            m.entregado_en = cuando
+        if nuevo == E.LEIDO and m.leido_en is None:
+            m.leido_en = cuando
+        if m.estado not in ORDEN or ORDEN[nuevo] > ORDEN[m.estado]:
+            m.estado, m.error, m.codigo_error = nuevo, "", ""
+        m.save()
+        return m
+
+
+# ---------------------------------------------------------------- lo que contestan
+
+BAJAS = {"BAJA", "STOP", "UNSUBSCRIBE", "DAR DE BAJA", "DARME DE BAJA"}
+ALTAS = {"ALTA", "START"}
+ADJUNTOS = {"image": "una foto", "video": "un vídeo", "audio": "un audio", "voice": "un audio",
+            "document": "un documento", "sticker": "un sticker", "location": "una ubicación",
+            "contacts": "un contacto"}
+
+
+def _clave(texto):
+    t = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Z ]", "", t.upper()).strip()
+
+
+def _texto_de(m):
+    tipo = m.get("type") or ""
+    if tipo == "text":
+        return (m.get("text") or {}).get("body") or ""
+    if tipo == "button":
+        return (m.get("button") or {}).get("text") or ""
+    if tipo == "interactive":
+        i = m.get("interactive") or {}
+        return (i.get("button_reply") or i.get("list_reply") or {}).get("title") or ""
+    if tipo == "reaction":
+        return (m.get("reaction") or {}).get("emoji") or ""
+    pie = (m.get(tipo) or {}).get("caption") if isinstance(m.get(tipo), dict) else ""
+    que = ADJUNTOS.get(tipo)
+    return f"[Ha mandado {que}; la aplicación no lo guarda]{f' {pie}' if pie else ''}" if que else ""
+
+
+def recibir(m, perfil=""):
+    """Guarda un mensaje de una familia y decide qué hacer con él. Meta puede
+    repetir el mismo: se atiende una vez."""
+    telefono = re.sub(r"\D", "", m.get("from") or "")[:15]
+    previo = Mensaje.objects.filter(wamid=(m.get("context") or {}).get("id") or "-").select_related("jugador").first()
+    contacto = Contacto.objects.filter(telefono=telefono).order_by("-acepta", "pk").first() if telefono else None
+    ultimo = (Mensaje.objects.filter(telefono=telefono, jugador__isnull=False).order_by("-creado_en").first()
+              if telefono else None)
+    jugador = (previo.jugador if previo else None) or (ultimo.jugador if ultimo else None) or (
+        contacto.jugador if contacto else None)
+    r, nuevo = Recibido.objects.get_or_create(wamid=(m.get("id") or "")[:200], defaults={
+        "telefono": telefono, "usuario_meta": str(m.get("from_user_id") or "")[:80],
+        "nombre_perfil": str(perfil or "")[:80], "tipo": (m.get("type") or "")[:20], "texto": _texto_de(m),
+        "jugador": jugador, "respuesta_a": previo, "recibido_en": _hora(m.get("timestamp"))})
+    if not nuevo or r.tipo in ("reaction", "system", "unsupported"):
+        return r
+    clave = _clave(r.texto) if r.tipo in ("text", "button", "interactive") else ""
+    idioma = (previo or ultimo).idioma if (previo or ultimo) else "ES"
+    if clave in BAJAS and telefono:
+        # A todos los jugadores que tenga ese móvil (hermanos).
+        Contacto.objects.filter(telefono=telefono, baja_en__isnull=True).update(baja_en=timezone.now())
+        Mensaje.objects.filter(telefono=telefono, estado=E.PENDIENTE).exclude(tipo=T.RESPUESTA).update(
+            estado=E.ANULADO, error="Ha pedido la baja.")
+        _contestar(r, "baja", idioma)
+        r.reenviar = True
+    elif clave in ALTAS and telefono and Contacto.objects.filter(telefono=telefono, acepta=True).exists():
+        Contacto.objects.filter(telefono=telefono).update(baja_en=None)
+        _contestar(r, "alta", idioma)
+    else:
+        ya = Mensaje.objects.filter(telefono=telefono, tipo=T.RESPUESTA, creado_en__gte=timezone.now() - VENTANA)
+        if telefono and not ya.exists():
+            _contestar(r, "generica", idioma)
+        r.reenviar = True
+    r.save(update_fields=["reenviar"])
+    return r
+
+
+def _contestar(r, cual, idioma):
+    """Texto libre, dentro de las 24 h. Sale con el programador; de noche
+    también: acaba de escribir."""
+    textos = plantillas.RESPUESTAS[cual]
+    return Mensaje.objects.create(tipo=T.RESPUESTA, jugador=r.jugador, telefono=r.telefono, idioma=idioma,
+                                  texto=textos.get(idioma, textos["ES"]))
+
+
+def reenviar_recibidos():
+    """Manda por correo a gestion@ y al head coach lo que han contestado. Si el
+    correo falla, se prueba hasta cinco veces; en la pantalla sigue estando."""
+    from django.conf import settings
+    from django.core.mail import EmailMessage
+
+    from evaluaciones.informes import _correo_de_la_cuenta, correo_configurado
+    from torneos.mensual import responder_a
+
+    if not correo_configurado():
+        return 0
+    n = 0
+    for r in (Recibido.objects.filter(reenviar=True, reenviado_en__isnull=True, reenvio_intentos__lt=5)
+              .select_related("jugador__entrenador_responsable", "respuesta_a").order_by("pk")[:20]):
+        Recibido.objects.filter(pk=r.pk).update(reenvio_intentos=F("reenvio_intentos") + 1)
+        contacto = Contacto.objects.filter(telefono=r.telefono, jugador=r.jugador).first() if r.telefono else None
+        quien = (contacto.quien if contacto else "") or r.nombre_perfil or "Alguien"
+        de = f"{quien} (familia de {r.jugador.nombre})" if r.jugador else quien
+        lineas = [f"{de} ha contestado por WhatsApp:", "", r.texto or "(sin texto)", ""]
+        if r.respuesta_a and r.respuesta_a.texto:
+            lineas += [f"Contestaba a: {r.respuesta_a.get_tipo_display().lower()} del "
+                       f"{timezone.localtime(r.respuesta_a.creado_en):%d/%m/%Y}.", ""]
+        if r.telefono:
+            lineas += [f"Su móvil: {bonito(r.telefono)} (para abrir el chat desde tu WhatsApp: https://wa.me/{r.telefono}).", ""]
+        lineas.append("Si respondes a este correo, la familia no lo recibe: llámale o escríbele tú.")
+        para = responder_a(r.jugador) if r.jugador else [_correo_de_la_cuenta()]
+        try:
+            EmailMessage(f"WhatsApp de {de} · G Tenis"[:200].replace("\n", " "), "\n".join(lineas),
+                         settings.DEFAULT_FROM_EMAIL, para).send(fail_silently=False)
+        except Exception:  # noqa: BLE001
+            log.warning("No se ha podido reenviar la respuesta %s", r.pk, exc_info=True)
+            continue
+        Recibido.objects.filter(pk=r.pk).update(reenviado_en=timezone.now())
+        n += 1
+    return n
+
+
+# ---------------------------------------------------------------- para las pantallas
+
+def resumen(mensajes, contactos, con_telefono=True):
+    """Lo que se enseña junto a un informe o un calendario: a quién le llega
+    por WhatsApp y cómo ha ido. Con lo precargado, sin más consultas."""
+    ultimos = {}
+    for m in sorted(mensajes, key=lambda m: m.pk):
+        ultimos[m.telefono] = m
+    ver = bonito if con_telefono else (lambda t: "")
+    return {
+        "contactos": [{"quien": c.quien or "Familia", "telefono": ver(c.telefono)} for c in contactos if c.recibe],
+        "mensajes": [{
+            "id": m.pk, "quien": m.quien or "Familia", "telefono": ver(m.telefono), "estado": m.estado,
+            "estado_display": m.get_estado_display(), "error": m.error,
+            "sale_en": m.salir_desde if m.estado == E.PENDIENTE else None,
+            "cuando": m.leido_en or m.entregado_en or m.enviado_en or m.creado_en,
+        } for m in ultimos.values()],
+    }

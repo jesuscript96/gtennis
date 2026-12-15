@@ -575,3 +575,14 @@ export const terminarEvaluacionFisica = (id) =>
   req(`/evaluaciones-fisicas/${id}/terminar/`, { method: "POST", body: "{}" });
 export const formatearEvaluacionFisica = (id, texto) =>
   req(`/evaluaciones-fisicas/${id}/formatear/`, { method: "POST", body: JSON.stringify({ texto }) });
+
+// WhatsApp a las familias (15/12/2026): móviles y permiso, mensajes y ajustes.
+export const getWhatsApp = () => req("/whatsapp/");
+export const guardarAjustesWhatsApp = (datos) => req("/whatsapp/ajustes/", { method: "PUT", body: JSON.stringify(datos) });
+export const getPlantillasWhatsApp = () => req("/whatsapp/plantillas/");
+export const probarWhatsApp = (datos) => req("/whatsapp/prueba/", { method: "POST", body: JSON.stringify(datos) });
+export const getFamiliasWhatsApp = () => req("/whatsapp/familias/");
+export const guardarFamiliaWhatsApp = (jugador, contactos) =>
+  req(`/whatsapp/familias/${jugador}/`, { method: "PUT", body: JSON.stringify({ contactos }) });
+export const getMensajesWhatsApp = () => req("/whatsapp/mensajes/");
+export const reintentarWhatsApp = (id) => req(`/whatsapp/mensajes/${id}/reintentar/`, { method: "POST", body: "{}" });

@@ -487,6 +487,9 @@ def enviar(correo):
     correo.enviado_en = timezone.now()
     correo.envio_error = ""
     correo.save(update_fields=["estado", "enviado_en", "envio_error"])
+    # Y por WhatsApp a quien haya dado permiso (15/12/2026).
+    from whatsapp.servicio import calendario_enviado
+    calendario_enviado(correo)
     return correo
 
 

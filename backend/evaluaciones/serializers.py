@@ -276,6 +276,8 @@ class InformeSerializer(serializers.ModelSerializer):
     envio_programado_por_nombre = serializers.SerializerMethodField()
     reunion = serializers.SerializerMethodField()
     falta_reunion = serializers.BooleanField(read_only=True)
+    # A quién le llega además por WhatsApp y cómo ha ido (15/12/2026).
+    whatsapp = serializers.SerializerMethodField()
 
     class Meta:
         model = Informe
@@ -285,7 +287,14 @@ class InformeSerializer(serializers.ModelSerializer):
                   "destinatarios_propuestos", "para_familia", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
                   "responder_a", "sin_correo_head_coach", "envio_programado", "envio_programado_por_nombre",
-                  "reunion", "falta_reunion", "enviado_sin_reunion", "creado", "actualizado"]
+                  "reunion", "falta_reunion", "enviado_sin_reunion", "whatsapp", "creado", "actualizado"]
+
+    def get_whatsapp(self, inf):
+        from whatsapp.servicio import resumen
+
+        # El móvil de la familia solo lo ve quien se lo puede enviar.
+        return resumen(inf.mensajes_whatsapp.all(), inf.jugador.contactos_whatsapp.all(),
+                       con_telefono=self.get_puede_enviar(inf))
 
     def get_reunion(self, inf):
         """La reunión con el jugador (02/12/2026); None en los que no la llevan."""

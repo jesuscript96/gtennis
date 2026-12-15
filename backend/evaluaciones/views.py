@@ -697,7 +697,8 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         está en tardes (`ve_tardes`)."""
         u = self.request.user
         qs = Informe.objects.select_related("jugador", "jugador__escuela", "jugador__datos_informe", "tenis",
-                                            "fisica", "validado_por", "devuelto_por", "enviado_por")
+                                            "fisica", "validado_por", "devuelto_por", "enviado_por"
+                                            ).prefetch_related("mensajes_whatsapp", "jugador__contactos_whatsapp")
         if not (es_direccion(u) or envia_informes(u)):
             # Quien hizo la parte física de un informe de Alto rendimiento (Josep)
             # también lo ve, para saber dónde está su parte.

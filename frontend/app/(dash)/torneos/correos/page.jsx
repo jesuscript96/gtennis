@@ -13,6 +13,7 @@ import {
   accionCorreoTorneos, descargarPdfCorreoTorneos, generarCorreosTorneos, getCorreoTorneos, getCorreosTorneos,
   getEnvioGrupoTorneos, getNormasTorneos, guardarNormasTorneos, mandarCalendarioGrupo, validarCorreosTorneos,
 } from "../../../../lib/api";
+import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
 import { MESES, fmtCorta } from "../../../../lib/torneos";
 
 const ESTADO_CLASS = { PENDIENTE: "pend", VALIDADO: "pend2", ENVIADO: "ok", DESCARTADO: "gris" };
@@ -134,6 +135,7 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
               </p>
             )}
             {c.envio_error && <p className="err">No salió: {c.envio_error}</p>}
+            <EstadoWhatsApp w={c.whatsapp} enviado={c.enviado_en} />
             <iframe className="correo-html" title="Vista previa del correo" srcDoc={c.html} sandbox="" />
             {error && <p className="err">{error}</p>}
             <div className="actions">
@@ -376,12 +378,14 @@ export default function CorreosTorneosPage() {
                       : <span className="muted">—</span>}</td>
                     <td className="td-para" data-label="Para">{f.destinatarios.length
                       ? f.destinatarios.map((x) => x.email).join(", ")
-                      : <span className="pill no">sin correo</span>}{f.idioma === "EN" && <span className="pill gris">EN</span>}</td>
+                      : <span className="pill no">sin correo</span>}{f.idioma === "EN" && <span className="pill gris">EN</span>}
+                      {f.whatsapp?.contactos.length > 0 && <div className="muted correo-cuando">y WhatsApp de {f.whatsapp.contactos.map((x) => x.quien).join(" y ")}</div>}</td>
                     <td data-label="Estado">
                       <span className={`pill ${ESTADO_CLASS[f.estado]}`}>{f.estado === "VALIDADO" && f.envio_error ? "No salió" : f.estado_display}</span>
                       <div className="muted correo-cuando">
                         {f.estado === "ENVIADO" ? hora(f.enviado_en) : f.validado_por_nombre ? `${f.validado_por_nombre} · ${hora(f.validado_en)}` : ""}
                       </div>
+                      {f.whatsapp?.mensajes.map((m) => <div key={m.id} className="muted correo-cuando">WhatsApp {m.quien}: {m.estado_display.toLowerCase()}</div>)}
                     </td>
                     <td><button className="btn sm ghost" onClick={() => setViendo(f.id)}>{f.estado === "PENDIENTE" && f.puede_validar ? "Revisar" : "Ver"}</button></td>
                   </tr>
