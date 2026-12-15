@@ -88,7 +88,7 @@ export const RESOURCES = {
     fields: [
       { name: "nombre", label: "Nombre", type: "text", required: true },
       { name: "codigo_cliente", label: "Código de cliente (TPC/Drive)", type: "number" },
-      { name: "escuela", label: "Escuela", type: "fk", endpoint: "escuelas", optionLabel: (o) => o.nombre, help: "Alto Rendimiento, Junior Program o Escuela. Se puede cambiar en cualquier momento." },
+      { name: "escuela", label: "Escuela", type: "fk", endpoint: "escuelas", optionLabel: (o) => o.nombre, help: "Se puede cambiar en cualquier momento. Los de Competición de tardes solo tienen informes: no entran al cuadrante y su ficha queda sin «Activo». Si uno pasa a otra escuela, marca también «Activo»." },
       // La edad se calcula sola a partir de la fecha; no se teclea.
       { name: "fecha_nacimiento", label: "Fecha de nacimiento", type: "date", help: "La edad se calcula sola." },
       { name: "sexo", label: "Chico o chica", type: "select", options: [

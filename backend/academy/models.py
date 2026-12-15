@@ -596,6 +596,14 @@ class Jugador(models.Model):
             )
         if self.edad is not None:
             self.es_menor = self.edad < 18
+        # Competición de tardes (escuela «solo informes») no entrena en el
+        # cuadrante: su ficha está siempre inactiva, se guarde desde donde se
+        # guarde. «+ Nuevo» en Jugadores las creaba activas y el motor las
+        # colocaba (15/12/2026, Mateo Camacho).
+        if self.activo and self.escuela_id and self.escuela.solo_informes:
+            self.activo = False
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = sorted(set(kwargs["update_fields"]) | {"activo"})
         # Quien cambia de división entra el último de la nueva (o sin puesto si
         # esa división aún no tiene ranking).
         update_fields = kwargs.get("update_fields")

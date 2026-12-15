@@ -285,14 +285,19 @@ class JugadorViewSet(viewsets.ModelViewSet):
         pide_todos = self.request.query_params.get("todos") in (
             "1", "true", "si", "sí",
         )
+        escuela = self.request.query_params.get("escuela")
         if self.action == "list" and not pide_todos:
-            base = base.filter(activo=True)
+            # Los de Competición de tardes tienen la ficha inactiva (no entran
+            # al cuadrante) sin estar de baja: al elegir su escuela, salen.
+            ver = Q(activo=True)
+            if escuela:
+                ver |= Q(escuela__solo_informes=True)
+            base = base.filter(ver)
         # El invitado es un Jugador para que el motor lo coloque, pero no un
         # alumno del club: se lleva en «Invitados». Es opcional porque los
         # desplegables (faltas, rencillas…) sí tienen que seguir viéndolo.
         if self.action == "list" and self.request.query_params.get("sin_invitados"):
             base = base.filter(invitaciones__isnull=True)
-        escuela = self.request.query_params.get("escuela")
         if escuela == "sin":
             base = base.filter(escuela__isnull=True)
         elif escuela and escuela.isdigit():
@@ -1092,9 +1097,12 @@ def _aplicar_ficha(inv):
     entrenadores) queda exactamente como dice la ficha; los días que viene son
     sus visitas aprobadas (ver engine.service._dias_de_invitados)."""
     solicitante = inv.entrenador_solicitante
+    # Un invitado entra al cuadrante los días que se le aprueban: su ficha no
+    # puede ser de una escuela «solo informes», que no entra nunca.
+    propia = inv.escuela if inv.escuela_id and not inv.escuela.solo_informes else None
     campos = dict(
         activo=True,
-        escuela_id=inv.escuela_id or _escuela_por_defecto(solicitante),
+        escuela_id=propia.id if propia else _escuela_por_defecto(solicitante),
         entrenador_responsable=solicitante,
         division=inv.division,
         edad=inv.edad,
