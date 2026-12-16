@@ -3,11 +3,13 @@
 // La página de un jugador en Torneos (25/11/2026): los torneos que tiene por
 // delante, confirmados y por confirmar, cada uno con su fecha de inscripción
 // (destacada si sigue abierta), y el mismo contenido en un PDF para la familia.
+// Su head coach y dirección se lo mandan desde aquí por correo (16/12/2026).
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { descargarPdfTorneosJugador, getTorneosDeJugador } from "../../../../../lib/api";
+import MandarCalendario from "../../../../../components/MandarCalendario";
 import PeriodoPdf, { PERIODO_INICIAL } from "../../../../../components/PeriodoPdf";
 import {
   CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, MES3, MESES, diasHasta, fmtCorta, fmtRango,
@@ -60,7 +62,8 @@ export default function TorneosDeJugadorPage() {
   // Qué fechas lleva el PDF (10/12/2026): como el correo, la temporada o entre dos fechas.
   const [periodo, setPeriodo] = useState(PERIODO_INICIAL);
 
-  useEffect(() => { getTorneosDeJugador(id).then(setD).catch((e) => setError(e.message)); }, [id]);
+  const cargar = useCallback(() => { getTorneosDeJugador(id).then(setD).catch((e) => setError(e.message)); }, [id]);
+  useEffect(() => { cargar(); }, [cargar]);
 
   const meses = useMemo(() => {
     const out = [];
@@ -112,6 +115,7 @@ export default function TorneosDeJugadorPage() {
               {bajando === "EN" ? "Generando…" : "PDF en inglés"}
             </button>
           </div>
+          <MandarCalendario id={id} info={d.calendario} onCambio={cargar} />
         </div>
       </div>
       {error && <p className="err">{error}</p>}

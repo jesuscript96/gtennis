@@ -492,7 +492,7 @@ export default function TorneosPage() {
           Semana a semana: cada torneo sale en las semanas de sus fechas; la previa no cuenta y se indica en la fila. En «Acompaña»
           caben varios entrenadores («+ añadir otro entrenador…»); solo se ofrecen los que no están de vacaciones esas fechas
           (ir de torneo no cuenta como vacaciones). Debajo, <b>«+ Apuntar jugadores…»</b>: se marcan varios a la vez,
-          ordenados por grupos (el tuyo primero); «Ver también los de baja» trae a los que están fuera una temporada.
+          ordenados por grupos (el tuyo primero); los que ya no entrenan salen al escribir su nombre o con «Ver también los de baja».
           Los jugadores se pueden
           <b> arrastrar de un torneo a otro</b> (en el móvil: tocar el jugador y luego el torneo de destino).
           Los nombres en <span className="jug-chip dudoso">naranja</span> esperan al head coach (los ha apuntado un

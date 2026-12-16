@@ -25,7 +25,8 @@ export default function TorneosPorJugadorPage() {
   // Los filtros se quedan puestos al refrescar (15/12/2026).
   const [q, setQ] = useFiltro("torneos_jugadores_q", "");
   const [soloAcademia, setSoloAcademia] = useFiltro("torneos_jugadores_academia", false);
-  // Los dados de baja, escondidos salvo que se pidan (10/11/2026).
+  // Los dados de baja, escondidos salvo que se pidan (10/11/2026) o se busque
+  // su nombre (16/12/2026).
   const [verBajas, setVerBajas] = useFiltro("torneos_jugadores_bajas", false);
   const [abierto, setAbierto] = useState(null);
   // Por grupo de color (o Competición de tardes), y sus calendarios de una vez (10/12/2026).
@@ -38,8 +39,8 @@ export default function TorneosPorJugadorPage() {
   useEffect(() => { getTorneosPorJugador().then(setFilas).catch((e) => setError(e.message)); }, []);
 
   const vis = useMemo(() => (filas || []).filter((f) =>
-    (!soloAcademia || f.en_academia) && (verBajas || !f.de_baja) && (!grupo || f.grupo === grupo)
-    && f.nombre.toLowerCase().includes(q.toLowerCase())), [filas, q, soloAcademia, verBajas, grupo]);
+    (!soloAcademia || f.en_academia) && (verBajas || !f.de_baja || q.trim()) && (!grupo || f.grupo === grupo)
+    && f.nombre.toLowerCase().includes(q.trim().toLowerCase())), [filas, q, soloAcademia, verBajas, grupo]);
 
   const grupos = useMemo(() => {
     const por = new Map();
@@ -79,7 +80,8 @@ export default function TorneosPorJugadorPage() {
       <div className="page-head"><h1>Torneos por jugador</h1></div>
       <p className="help">
         Cuántos torneos tiene cada jugador en la temporada, cuál es el siguiente y cuándo cierra su inscripción.
-        Pulsa una fila para desplegar todos sus torneos, o su nombre para ver su calendario y sacarlo en PDF.
+        Pulsa una fila para desplegar todos sus torneos, o su nombre para ver su calendario, sacarlo en PDF y mandárselo a su familia.
+        Los dados de baja salen al buscarlos por su nombre.
       </p>
       <div className="toolbar">
         <input className="search" placeholder="Buscar jugador…" value={q} onChange={(e) => setQ(e.target.value)} />

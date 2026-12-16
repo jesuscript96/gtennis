@@ -408,6 +408,10 @@ export const getEnvioGrupoTorneos = (grupo) =>
   req(`/torneos-correos/grupo/${grupo ? `?grupo=${encodeURIComponent(grupo)}` : ""}`);
 export const mandarCalendarioGrupo = (grupo) =>
   req("/torneos-correos/grupo/", { method: "POST", body: JSON.stringify({ grupo }) });
+// A la familia de un solo jugador, también de baja (16/12/2026): cómo saldría, y mandarlo.
+export const getCalendarioJugador = (id) => req(`/torneos-correos/jugador/${id}/`);
+export const mandarCalendarioJugador = (id, destinatarios) =>
+  req(`/torneos-correos/jugador/${id}/`, { method: "POST", body: JSON.stringify({ destinatarios }) });
 export const guardarNormasTorneos = (texto, texto_en) =>
   req("/torneos-correos/normas/", { method: "PUT", body: JSON.stringify({ texto, texto_en }) });
 // A quién puede apuntar cada uno: los de su columna en Grupos (el head coach,

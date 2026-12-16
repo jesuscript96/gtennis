@@ -205,7 +205,7 @@ function MandarAlGrupo({ refresco, onVer }) {
     <div className="card normas-card mandar-grupo">
       <div className="normas-cab">
         <b>Mandar el calendario a un grupo</b>
-        <span className="muted">cuando haya cambios, sin esperar al día 1</span>
+        <span className="muted">cuando haya cambios, sin esperar al día 1; a un solo jugador, desde su página en «Por jugador»</span>
       </div>
       <p className="muted mg-ayuda">
         Cada familia recibe sus torneos de <b>{d.meses}</b> —en su idioma, con el PDF y las normas— en un correo que dice
@@ -236,7 +236,7 @@ function MandarAlGrupo({ refresco, onVer }) {
       {aviso && <p className="ok-msg">{aviso}</p>}
       {d.envios.length > 0 && (
         <div className="mg-envios">
-          <div className="mg-tit">Últimos envíos a un grupo</div>
+          <div className="mg-tit">Últimos envíos a un grupo o a un jugador</div>
           {d.envios.map((e) => (
             <div key={e.id} className="mg-envio">
               <button type="button" className="mg-resumen" onClick={() => setAbierto(abierto === e.id ? null : e.id)}>

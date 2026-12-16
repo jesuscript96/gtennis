@@ -11,7 +11,9 @@ minuto siguiente, con el PDF del jugador adjunto).
 
 Además, el head coach (o dirección) puede mandar cuando quiera el calendario a
 las familias de un grupo, por ejemplo tras un cambio (11/12/2026): un correo
-igual, que dice que es una actualización, ya validado (`mandar_al_grupo`).
+igual, que dice que es una actualización, ya validado (`mandar_al_grupo`). Y a
+una sola familia, desde la página del jugador, entrene ahora o esté de baja
+(16/12/2026, Iván; `mandar_al_jugador`).
 
 Destinatarios e idioma, los mismos que los informes: el correo de la ficha y
 el segundo de «Datos de la familia»; si la familia es de inglés, en inglés.
@@ -108,11 +110,17 @@ def jugadores_con_torneos(mes):
 def puede_validar(user, correo):
     """Su head coach (el de su grupo en torneos; en Competición de tardes,
     quien la coordina) o dirección."""
+    return puede_mandar_a(user, correo.jugador)
+
+
+def puede_mandar_a(user, jugador):
+    """Quién manda el calendario a la familia de `jugador`, esté o no de baja:
+    los mismos que validan su correo del día 1."""
     from .views import es_de_mi_grupo
 
     if es_direccion(user):
         return True
-    return circuito.hace_de_head_coach(user) and es_de_mi_grupo(user, correo.jugador)
+    return circuito.hace_de_head_coach(user) and es_de_mi_grupo(user, jugador)
 
 
 def visibles(user):
@@ -362,6 +370,30 @@ def revisar(ahora=None):
     return generar(ahora.date())
 
 
+def _para(jugador, destinatarios=None):
+    """A quién va: los correos de la ficha o, si se han escrito a mano
+    (`destinatarios`, lista de {email, quien}), esos, que se guardan en ella."""
+    if destinatarios is None:
+        return destinatarios_de(jugador)
+    from django.core.exceptions import ValidationError as ErrorDjango
+    from django.core.validators import validate_email
+
+    from evaluaciones.informes import guardar_correos_en_ficha
+
+    limpios = []
+    for d in destinatarios:
+        email = str(d.get("email") or "").strip()
+        if not email:
+            continue
+        try:
+            validate_email(email)
+        except ErrorDjango:
+            raise CorreoError(f"«{email}» no es un correo válido.")
+        limpios.append({"email": email, "quien": str(d.get("quien") or "Familia").strip()[:40]})
+    guardar_correos_en_ficha(jugador, limpios)
+    return limpios
+
+
 def validar(correo, usuario, destinatarios=None):
     """Lo deja listo para salir con lo que dice ahora mismo. `destinatarios`
     (lista de {email, quien}) sustituye a los de la ficha y se guarda en ella."""
@@ -369,27 +401,7 @@ def validar(correo, usuario, destinatarios=None):
         raise CorreoError(f"El correo de {correo.jugador.nombre} ya está {correo.get_estado_display().lower()}.")
     if not puede_validar(usuario, correo):
         raise CorreoError(f"{correo.jugador.nombre} no es de tu grupo: lo valida su head coach o dirección.")
-    if destinatarios is not None:
-        from django.core.exceptions import ValidationError as ErrorDjango
-        from django.core.validators import validate_email
-
-        from evaluaciones.informes import guardar_correos_en_ficha
-
-        limpios = []
-        for d in destinatarios:
-            email = str(d.get("email") or "").strip()
-            if not email:
-                continue
-            try:
-                validate_email(email)
-            except ErrorDjango:
-                raise CorreoError(f"«{email}» no es un correo válido.")
-            limpios.append({"email": email, "quien": str(d.get("quien") or "Familia").strip()[:40]})
-        destinatarios = limpios
-
-        guardar_correos_en_ficha(correo.jugador, destinatarios)
-    else:
-        destinatarios = destinatarios_de(correo.jugador)
+    destinatarios = _para(correo.jugador, destinatarios)
     if not destinatarios:
         raise CorreoError(f"{correo.jugador.nombre} no tiene correo de la familia: añádelo antes de validar.")
     c = contenido(correo)
@@ -610,3 +622,62 @@ def mandar_al_grupo(user, grupo):
                     f"{pdf.lista_meses(meses_del_tramo(desde, hasta))}. En Torneos › Correos a familias.",
         )
     return envio, len(nuevos), sin_correo
+
+
+# ---------------------------------------------------------------- a un solo jugador
+
+def grupo_de_uno(jugador):
+    """La clave de `EnvioGrupo` de un calendario mandado a un solo jugador."""
+    return f"jugador-{jugador.pk}"
+
+
+def mandados(jugador):
+    """Lo que ya se ha mandado (o está saliendo) a su familia, lo último
+    primero: el del día 1, el de un envío a su grupo o el suyo solo."""
+    return (CorreoTorneos.objects.filter(
+                jugador=jugador, estado__in=[CorreoTorneos.Estado.VALIDADO, CorreoTorneos.Estado.ENVIADO])
+            .select_related("validado_por__entrenador").order_by("-validado_en", "-id"))
+
+
+def correo_de_uno(jugador):
+    """El correo de `jugador` con su calendario de hoy, sin guardar. Dice que
+    es una actualización solo si la familia ya ha recibido alguno."""
+    mes, _, _ = tramo_de_hoy()
+    ya = CorreoTorneos.objects.filter(jugador=jugador, estado=CorreoTorneos.Estado.ENVIADO).exists()
+    c = _contenido(jugador, mes, actualizacion=ya)
+    return CorreoTorneos(jugador=jugador, mes=mes, estado=CorreoTorneos.Estado.VALIDADO, contenido=c,
+                         idioma=c["idioma"], destinatarios=destinatarios_de(jugador))
+
+
+def mandar_al_jugador(user, jugador, destinatarios=None):
+    """Manda su calendario de hoy (lo que queda del mes y los dos siguientes)
+    a la familia de un jugador, entrene ahora o esté de baja (16/12/2026, Iván:
+    «que todos los que han pasado por la app puedan recibirlo»). Queda ya
+    validado, en un envío de uno, y lo saca el programador en el minuto
+    siguiente. `destinatarios`, como en `validar`."""
+    if not puede_mandar_a(user, jugador):
+        raise CorreoError(f"{jugador.nombre} no es de tu grupo: el calendario se lo manda su head coach o dirección.")
+    _, desde, hasta = tramo_de_hoy()
+    correo = correo_de_uno(jugador)
+    if not correo.contenido["torneos"]:
+        raise CorreoError(f"{jugador.nombre} no tiene torneos en {pdf.lista_meses(meses_del_tramo(desde, hasta))}: "
+                          "apúntale antes a alguno.")
+    with transaction.atomic():
+        # Con la ficha cogida: dos personas a la vez no lo mandan dos veces.
+        Jugador.objects.select_for_update().get(pk=jugador.pk)
+        ahora = timezone.now()
+        reciente = mandados(jugador).filter(validado_en__gte=ahora - ESPERA_REPETIR, envio_error="").first()
+        if reciente is not None:
+            u = reciente.validado_por
+            quien = (u.get_full_name() or u.username) if u else "alguien"
+            raise CorreoError(f"El calendario de {jugador.nombre} acaba de salir (lo ha mandado {quien} a las "
+                              f"{timezone.localtime(reciente.validado_en):%H:%M}): espera un par de minutos para "
+                              "mandarlo otra vez.")
+        correo.destinatarios = _para(jugador, destinatarios)
+        if not correo.destinatarios:
+            raise CorreoError(f"{jugador.nombre} no tiene correo de la familia: escríbelo antes de mandarlo.")
+        correo.envio = EnvioGrupo.objects.create(grupo=grupo_de_uno(jugador), grupo_nombre=jugador.nombre[:120],
+                                                 desde=desde, hasta=hasta, creado_por=user)
+        correo.validado_por, correo.validado_en = user, ahora
+        correo.save()
+    return correo

@@ -85,7 +85,10 @@ export default function ApuntarJugadores({ torneoId, yaApuntados = [], onHecho, 
   const hayBajas = libres.some((j) => j.de_baja);
   const vistas = useMemo(() => {
     const t = sinTildes(q.trim());
-    return libres.filter((j) => (verBaja || !j.de_baja || marcados.includes(j.id))
+    // Al escribir su nombre salen también los de baja, sin marcar la casilla
+    // (16/12/2026: buscar «Arrow» decía «Nadie con Arrow»). Solo por el nombre:
+    // buscar un entrenador no trae a los que ya no entrenan con él.
+    return libres.filter((j) => (verBaja || !j.de_baja || marcados.includes(j.id) || (t && sinTildes(j.nombre).includes(t)))
       && (!t || sinTildes(`${j.nombre} ${j.columna} ${j.categoria || ""}`).includes(t)));
   }, [libres, q, verBaja, marcados]);
 

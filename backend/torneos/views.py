@@ -475,8 +475,22 @@ class TorneoViewSet(viewsets.ModelViewSet):
         j = get_object_or_404(Jugador, pk=jugador_id)
         desde = parse_date(request.query_params.get("desde") or "") or date.today()
         filas = por_jugador.torneos_de(j, desde=desde, con_cancelados=True)
+        # Mandar el calendario a su familia (16/12/2026): quien puede, con lo
+        # último que se le mandó, para no mandarlo dos veces.
+        calendario = None
+        if mensual.puede_mandar_a(request.user, j):
+            _, d, h = mensual.tramo_de_hoy()
+            ultimo = mensual.mandados(j).first()
+            calendario = {
+                "meses": pdf_mod.lista_meses(mensual.meses_del_tramo(d, h)),
+                "n_torneos": len(por_jugador.torneos_de(j, desde=d, hasta=h)),
+                "ultimo": ultimo and {
+                    "estado": ultimo.estado, "cuando": ultimo.enviado_en or ultimo.validado_en,
+                    "por": nombre_de(ultimo.validado_por), "envio_error": ultimo.envio_error,
+                },
+            }
         return Response({
-            "jugador": por_jugador.ficha(j), "desde": desde, "torneos": filas,
+            "jugador": por_jugador.ficha(j), "desde": desde, "torneos": filas, "calendario": calendario,
             "resumen": por_jugador.resumen([f for f in filas if not f["cancelado"]]),
             "jugados": Participante.objects.filter(jugador=j, torneo__fecha_fin__lt=desde)
             .exclude(torneo__estado=Torneo.Estado.CANCELADO).count(),
@@ -1014,6 +1028,37 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "grupos": [{"grupo": g["grupo"], "nombre": g["nombre"], "n": len(g["jugadores"])}
                        for g in sorted(grupos_.values(), key=lambda g: (g["orden"], g["nombre"]))],
             "elegido": elegido, "envios": self._envios(request.user),
+        })
+
+    @action(detail=False, methods=["get", "post"], url_path=r"jugador/(?P<jugador_id>\d+)")
+    def jugador(self, request, jugador_id=None):
+        """Mandar el calendario a la familia de un solo jugador, entrene ahora
+        o esté de baja (16/12/2026, Iván). GET: el correo tal como saldría.
+        POST {destinatarios}: lo manda (sale en el minuto siguiente)."""
+        from evaluaciones.informes import correo_configurado
+
+        j = get_object_or_404(Jugador.objects.select_related("entrenador_responsable", "escuela"), pk=jugador_id)
+        if not mensual.puede_mandar_a(request.user, j):
+            raise PermissionDenied(f"{j.nombre} no es de tu grupo: el calendario se lo manda su head coach o dirección.")
+        if request.method == "POST":
+            para = request.data.get("destinatarios")
+            if para is not None and not (isinstance(para, list) and all(isinstance(d, dict) for d in para)):
+                raise ValidationError({"destinatarios": "Indica a qué correos se manda."})
+            return Response(self._fila(self._responder(mensual.mandar_al_jugador, request.user, j, para)))
+        correo = mensual.correo_de_uno(j)
+        r = mensual.resumen_de(correo)
+        asunto, texto, html = mensual.mensaje(correo)
+        _, desde, hasta = mensual.tramo_de_hoy()
+        pendiente = CorreoTorneos.objects.filter(jugador=j, mes=correo.mes, envio__isnull=True,
+                                                 estado=CorreoTorneos.Estado.PENDIENTE).exists()
+        return Response({
+            "jugador": j.id, "nombre": j.nombre, "de_baja": de_baja(j), "asunto": asunto, "texto": texto, "html": html,
+            "meses": pdf_mod.lista_meses(mensual.meses_del_tramo(desde, hasta)),
+            "n_torneos": r["total"], "por_confirmar": r["por_confirmar"], "idioma": correo.idioma,
+            "destinatarios": correo.destinatarios, "responder_a": mensual.responder_a(j),
+            # El del día 1 de este mes sigue por validar: son dos correos distintos.
+            "mes_por_validar": correo.mes if pendiente else None,
+            "whatsapp": whatsapp_de([], j.contactos_whatsapp.all()), "correo_activo": correo_configurado(),
         })
 
     def _envios(self, user, cuantos=8):
