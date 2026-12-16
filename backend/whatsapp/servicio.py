@@ -2,7 +2,8 @@
 entrenadores va en `partes`.
 
 El informe y el calendario salen por WhatsApp cuando salen por correo, con el
-mismo PDF y a quien haya dado permiso: se apuntan en la cola y el programador
+mismo PDF y a quien haya dado permiso, si están encendidos (cada uno tiene su
+interruptor en los ajustes): se apuntan en la cola y el programador
 los manda en el minuto siguiente, nunca entre las 22:00 y las 8:00. Que
 WhatsApp falle no afecta al correo, que ya ha salido."""
 import logging
@@ -29,6 +30,7 @@ REPETIDO = timedelta(minutes=2)  # un segundo clic no lo manda dos veces
 VENTANA = timedelta(hours=24)
 POR_MINUTO = 40
 E, T = Mensaje.Estado, Mensaje.Tipo
+CON_CALENDARIO = {plantillas.CALENDARIO.nombre, plantillas.CALENDARIO_ACTUALIZADO.nombre}
 
 
 class WhatsAppError(Exception):
@@ -51,6 +53,12 @@ def sale_de_verdad(telefono, ajustes=None):
     return ajustes.modo == Ajustes.Modo.PRUEBA and telefono in (ajustes.telefonos_prueba or [])
 
 
+def salen(tipo):
+    """Si a las familias les llegan por WhatsApp los informes o los calendarios."""
+    a = Ajustes.actuales()
+    return a.envia_informes if tipo == T.INFORME else a.envia_calendarios
+
+
 def contactos_de(jugador):
     return [c for c in jugador.contactos_whatsapp.all() if c.recibe]
 
@@ -66,6 +74,8 @@ def cuando_toca(ahora=None):
 
 def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, **origen):
     """Un mensaje por cada móvil con permiso. Devuelve los creados."""
+    if not salen(tipo):
+        return []
     nuevos = []
     for c in contactos_de(jugador):
         ya = Mensaje.objects.filter(tipo=tipo, telefono=c.telefono, **origen).exclude(estado__in=[E.FALLIDO, E.ANULADO])
@@ -134,6 +144,8 @@ def _pdf(m):
         from torneos import mensual
 
         return mensual.pdf_de(m.correo_torneos)
+    if m.plantilla in CON_CALENDARIO:
+        return calendario_de_muestra(m.idioma)
     return pdf_de_muestra()
 
 
@@ -145,6 +157,37 @@ def pdf_de_muestra():
             "</style><h1>G Tennis</h1><p>Documento de ejemplo. Aquí va el informe o el calendario de torneos "
             "de cada jugador.</p><p>Sample document.</p>")
     return "G Tennis - ejemplo.pdf", HTML(string=html).write_pdf()
+
+
+def _meses_de_muestra(idioma):
+    from torneos import mensual, pdf
+
+    uno = mensual.mes_siguiente(timezone.localdate())
+    dos = mensual.mes_siguiente(uno)
+    return uno, dos, pdf.lista_meses([uno, dos], idioma)
+
+
+def calendario_de_muestra(idioma):
+    """El calendario con el diseño de verdad y torneos inventados: para enseñar
+    cómo llega sin usar los datos de un jugador."""
+    from torneos import mensual, pdf
+
+    uno, dos, meses = _meses_de_muestra(idioma)
+
+    def torneo(n, lugar, desde, dias, superficie, confirmado):
+        cierre = desde - timedelta(days=14)
+        return {"nombre": f"{'Sample tournament' if idioma == 'EN' else 'Torneo de ejemplo'} {n}", "lugar": lugar,
+                "fecha_inicio": desde, "fecha_fin": desde + timedelta(days=dias), "superficie": superficie,
+                "confirmado": confirmado, "cierre_inscripcion": cierre,
+                "inscripcion_abierta": cierre >= timezone.localdate()}
+
+    tierra, dura = ("Clay", "Hard") if idioma == "EN" else ("Tierra batida", "Dura")
+    torneos = [torneo(1, "Valencia", uno + timedelta(days=15), 5, tierra, True),
+               torneo(2, "Murcia", dos + timedelta(days=1), 6, dura, True),
+               torneo(3, "Barcelona", dos + timedelta(days=15), 6, tierra, False)]
+    return mensual.calendario_pdf({"nombre": plantillas.CALENDARIO.ejemplo[idioma][0]}, torneos,
+                                  pdf.textos(idioma)["meses_correo"].format(meses=meses), meses, idioma,
+                                  mensual.normas(idioma), "")
 
 
 def _coger(m):
@@ -165,6 +208,9 @@ def despachar(m, subidos=None):
             jugador=m.jugador, telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
         # Se dio de baja o se quitó el móvil mientras esperaba.
         return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if m.tipo in (T.INFORME, T.CALENDARIO) and not salen(m.tipo):
+        # Se apagó mientras esperaba.
+        return _cerrar(m, E.ANULADO, "Este tipo de mensaje está apagado en los ajustes de WhatsApp.")
     if m.tipo == T.PARTE and m.plantilla and not ContactoEntrenador.objects.filter(
             telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
         return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
@@ -178,7 +224,7 @@ def despachar(m, subidos=None):
             p = plantillas.TODAS[m.plantilla]
             pdf = None
             if p.documento:
-                clave = (m.informe_id, m.correo_torneos_id, m.idioma)
+                clave = (m.plantilla, m.informe_id, m.correo_torneos_id, m.idioma)
                 if clave not in subidos:
                     nombre, contenido = _pdf(m)
                     subidos[clave] = (meta.subir_pdf(nombre, contenido), nombre)
@@ -258,6 +304,9 @@ def reintentar(m):
         raise WhatsAppError("Solo se repite uno que no ha llegado o que fue simulado.")
     if m.tipo not in (T.INFORME, T.CALENDARIO):
         raise WhatsAppError("Este no se repite.")
+    if not salen(m.tipo):
+        raise WhatsAppError("Los informes por WhatsApp están apagados en los ajustes." if m.tipo == T.INFORME
+                            else "Los calendarios por WhatsApp están apagados en los ajustes.")
     if not sale_de_verdad(m.telefono):
         raise WhatsAppError("WhatsApp está en simulación para ese número: no saldría nada.")
     m.estado, m.error, m.codigo_error, m.intentos = E.PENDIENTE, "", "", 0
@@ -276,6 +325,8 @@ def enviar_prueba(telefono, plantilla, idioma, usuario):
     if p is None or idioma not in p.cuerpo:
         raise WhatsAppError("Elige el mensaje que quieres probar.")
     variables = p.ejemplo[idioma]
+    if p.nombre in CON_CALENDARIO:
+        variables = [variables[0], _meses_de_muestra(idioma)[2]]
     m = Mensaje.objects.create(tipo=T.PRUEBA, telefono=telefono, quien="Prueba", plantilla=p.nombre, idioma=idioma,
                                variables=variables, texto=p.texto(idioma, variables), creado_por=usuario)
     return despachar(m)
@@ -480,15 +531,17 @@ def reenviar_recibidos():
 
 # ---------------------------------------------------------------- para las pantallas
 
-def resumen(mensajes, contactos, con_telefono=True):
+def resumen(mensajes, contactos, con_telefono=True, encendido=True):
     """Lo que se enseña junto a un informe o un calendario: a quién le llega
-    por WhatsApp y cómo ha ido. Con lo precargado, sin más consultas."""
+    por WhatsApp y cómo ha ido. Con lo precargado, sin más consultas.
+    `encendido`: lo que dice `salen`; apagado, no le va a llegar a nadie."""
     ultimos = {}
     for m in sorted(mensajes, key=lambda m: m.pk):
         ultimos[m.telefono] = m
     ver = bonito if con_telefono else (lambda t: "")
     return {
-        "contactos": [{"quien": c.quien or "Familia", "telefono": ver(c.telefono)} for c in contactos if c.recibe],
+        "contactos": [{"quien": c.quien or "Familia", "telefono": ver(c.telefono)} for c in contactos
+                      if encendido and c.recibe],
         "mensajes": [{
             "id": m.pk, "quien": m.quien or "Familia", "telefono": ver(m.telefono), "estado": m.estado,
             "estado_display": m.get_estado_display(), "error": m.error,

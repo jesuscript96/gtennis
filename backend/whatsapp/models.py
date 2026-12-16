@@ -25,6 +25,9 @@ class Ajustes(models.Model):
 
     modo = models.CharField(max_length=10, choices=Modo.choices, default=Modo.SIMULACION)
     telefonos_prueba = models.JSONField(default=list, blank=True)
+    # Qué les llega a las familias. De momento, solo los calendarios (16/12/2026).
+    envia_calendarios = models.BooleanField(default=True)
+    envia_informes = models.BooleanField(default=False)
     # La pregunta de cada tarde a los entrenadores: apagada hasta que dirección
     # la encienda. Sale estos minutos antes del cierre de cada día (19:00; el
     # viernes, 16:30 para el sábado), para que dé tiempo a contestar.

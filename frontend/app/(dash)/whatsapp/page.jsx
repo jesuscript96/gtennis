@@ -211,7 +211,7 @@ function Ajustes({ a, setA }) {
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [meta, setMeta] = useState(null);
-  const [prueba, setPrueba] = useState({ telefono: "", plantilla: "", idioma: "ES" });
+  const [prueba, setPrueba] = useState({ telefono: "", plantilla: "" });
   useEffect(() => { if (a.configurado) getPlantillasWhatsApp().then(setMeta).catch(() => {}); }, [a.configurado]);
 
   async function guardar(datos) {
@@ -222,16 +222,20 @@ function Ajustes({ a, setA }) {
   }
   function cambiaModo(m) {
     if (m.v === a.modo) return;
+    const que = [a.envia_calendarios && "cada calendario", a.envia_informes && "cada informe"].filter(Boolean).join(" y ");
     if (m.v === "ACTIVO" && !window.confirm(
-      "Desde ahora, cada informe y cada calendario que se envíe saldrá también por WhatsApp a las familias con permiso"
+      `${que ? `Desde ahora, ${que} que se envíe por correo saldrá también por WhatsApp a las familias con permiso`
+        : "A las familias no les saldrá nada: están apagados los calendarios y los informes"}`
       + `${a.parte_activo ? ", y cada tarde se preguntará a los entrenadores quién falta" : ""}. ¿Activarlo?`)) return;
     guardar({ modo: m.v });
   }
+  const primera = a.plantillas.find((x) => x.nombre.startsWith("calendario")) || a.plantillas[0];
+  const elegida = a.plantillas.find((x) => `${x.nombre}:${x.idioma}` === prueba.plantilla) || primera;
   async function probar() {
     setOcupado(true); setError(""); setAviso("");
     try {
-      const p = a.plantillas.find((x) => `${x.nombre}:${x.idioma}` === prueba.plantilla) || a.plantillas[0];
-      const m = await probarWhatsApp({ telefono: prueba.telefono || a.telefonos_prueba[0], plantilla: p.nombre, idioma: p.idioma });
+      const m = await probarWhatsApp({ telefono: prueba.telefono || a.telefonos_prueba[0], plantilla: elegida.nombre,
+        idioma: elegida.idioma });
       if (m.estado === "FALLIDO") setError(`No ha salido: ${m.error}`);
       else setAviso(m.estado === "SIMULADO" ? "Simulado: con el modo actual no sale de verdad." : "Enviado. En «Mensajes» se ve si ha llegado.");
     } catch (e) { setError(e.message); }
@@ -259,6 +263,14 @@ function Ajustes({ a, setA }) {
             <span><b>{m.nombre}</b><br /><span className="muted">{MODO_AYUDA[m.v]}</span></span>
           </label>
         ))}
+        <h3>Qué les llega a las familias</h3>
+        <p className="muted wa-nota">Además del correo, que sale siempre.</p>
+        {[["envia_calendarios", "Los calendarios de torneos"], ["envia_informes", "Los informes"]].map(([campo, label]) => (
+          <label key={campo} className="check">
+            <input type="checkbox" checked={a[campo]} disabled={ocupado || !a.puede_cambiar}
+              onChange={(e) => guardar({ [campo]: e.target.checked })} /> {label}
+          </label>
+        ))}
         {a.cambiado_por_nombre && <p className="muted wa-cambiado">Último cambio: {a.cambiado_por_nombre}, {horaWa(a.cambiado_en)}</p>}
       </div>
       {a.puede_cambiar && (
@@ -277,7 +289,7 @@ function Ajustes({ a, setA }) {
           </form>
           {a.telefonos_prueba.length > 0 && (
             <div className="wa-linea">
-              <select aria-label="Mensaje de prueba" value={prueba.plantilla} onChange={(e) => setPrueba({ ...prueba, plantilla: e.target.value })}>
+              <select aria-label="Mensaje de prueba" value={`${elegida.nombre}:${elegida.idioma}`} onChange={(e) => setPrueba({ ...prueba, plantilla: e.target.value })}>
                 {a.plantillas.map((p) => <option key={`${p.nombre}:${p.idioma}`} value={`${p.nombre}:${p.idioma}`}>{p.para_que} ({p.idioma})</option>)}
               </select>
               <select aria-label="Teléfono de prueba" value={prueba.telefono} onChange={(e) => setPrueba({ ...prueba, telefono: e.target.value })}>

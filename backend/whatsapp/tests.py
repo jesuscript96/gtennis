@@ -90,7 +90,7 @@ class Base(TestCase):
         self.inf = Informe.objects.create(
             jugador=self.ana, tenis=Evaluacion.objects.create(jugador=self.ana, evaluador=self.u_dir, estado="TERMINADA"),
             estado="VALIDADO", validado_en=timezone.now(), destinatarios=[{"email": "familia@x.es", "quien": "Madre"}])
-        self.ajustes = Ajustes.objects.create(modo=Ajustes.Modo.ACTIVO)
+        self.ajustes = Ajustes.objects.create(modo=Ajustes.Modo.ACTIVO, envia_informes=True)
         self.peticiones, self.respuestas = [], []
         for p in (mock.patch.object(informes, "pdf_de", return_value=("Ana.pdf", b"%PDF")),
                   mock.patch.object(servicio, "cuando_toca", side_effect=lambda a=None: a or timezone.now()),
@@ -222,10 +222,14 @@ class ModosTests(Base):
         self.assertEqual([m.estado for m in self.enviar_informe()], ["SIMULADO"])
         self.assertEqual(self.peticiones, [])
 
-    def test_de_fabrica_va_en_simulacion(self):
+    def test_de_fabrica_va_en_simulacion_y_solo_los_calendarios(self):
         Ajustes.objects.all().delete()
         self.contacto()
-        self.assertEqual([m.estado for m in self.enviar_informe()], ["SIMULADO"])
+        self.assertEqual(servicio.modo(), "SIMULACION")
+        self.assertFalse(Ajustes.actuales().envia_informes)
+        self.assertTrue(Ajustes.actuales().envia_calendarios)
+        self.assertFalse(self.enviar_informe().exists())
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_sin_la_clave_todo_es_simulacion(self):
         self.contacto()
@@ -243,15 +247,58 @@ class ModosTests(Base):
 
     def test_una_prueba_con_datos_de_ejemplo(self):
         Ajustes.objects.update(modo="PRUEBA", telefonos_prueba=[PADRE])
-        with mock.patch.object(servicio, "pdf_de_muestra", return_value=("ejemplo.pdf", b"%PDF")):
+        with mock.patch("torneos.pdf.generar", return_value=b"%PDF") as generar:
             r = self.api(self.u_dir).post("/api/whatsapp/prueba/", {
                 "telefono": "611 22 33 44", "plantilla": "calendario_torneos_v1", "idioma": "EN"}, format="json")
         self.assertEqual((r.status_code, r.data["estado"]), (200, "ENVIADO"), r.data)
-        self.assertIn("January and February", r.data["texto"])
+        meses = servicio._meses_de_muestra("EN")[2]
+        self.assertIn(meses, r.data["texto"])
+        self.assertEqual(self.enviados()[0]["type"], "template")
+        self.assertEqual((generar.call_args.args[0]["nombre"], len(generar.call_args.args[1])), ("Ana Pérez", 3))
         r = self.api(self.u_dir).post("/api/whatsapp/prueba/", {
             "telefono": "600 11 22 33", "plantilla": "calendario_torneos_v1"}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertEqual(len(self.enviados()), 1)
+
+
+class MuestraTests(Base):
+    def test_el_calendario_inventado_se_puede_hacer(self):
+        for idioma in ("ES", "EN"):
+            nombre, contenido = servicio.calendario_de_muestra(idioma)
+            self.assertTrue(contenido.startswith(b"%PDF"))
+            self.assertIn("Ana Pérez", nombre)
+
+
+class ApagadosTests(Base):
+    """16/12/2026: de momento, solo los calendarios."""
+
+    def test_sin_informes_solo_sale_el_correo(self):
+        Ajustes.objects.update(envia_informes=False)
+        self.contacto()
+        self.assertFalse(self.enviar_informe().exists())
+        self.assertEqual((len(mail.outbox), self.peticiones), (1, []))
+        d = self.api(self.u_dir).get(f"/api/informes/{self.inf.pk}/").data
+        self.assertEqual(d["whatsapp"]["contactos"], [])
+
+    def test_lo_que_esperaba_no_sale_si_se_apaga(self):
+        self.contacto()
+        informes.enviar(self.inf, self.u_dir)
+        Ajustes.objects.update(envia_informes=False)
+        servicio.despachar_pendientes()
+        m = Mensaje.objects.get()
+        self.assertEqual((m.estado, self.peticiones), ("ANULADO", []))
+        Mensaje.objects.update(estado="SIMULADO")
+        r = self.api(self.u_dir).post(f"/api/whatsapp/mensajes/{m.pk}/reintentar/")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("apagados", str(r.data))
+
+    def test_se_encienden_y_apagan_en_los_ajustes(self):
+        url = "/api/whatsapp/ajustes/"
+        r = self.api(self.u_dir).put(url, {"envia_informes": False}, format="json")
+        self.assertEqual((r.data["envia_calendarios"], r.data["envia_informes"]), (True, False))
+        r = self.api(self.u_dir).put(url, {"envia_calendarios": False}, format="json")
+        self.assertEqual((r.data["envia_calendarios"], r.data["envia_informes"]), (False, False))
+        self.assertEqual(self.api(self.u_adm).put(url, {"envia_informes": True}, format="json").status_code, 403)
 
 
 class NocheTests(SimpleTestCase):
@@ -347,6 +394,16 @@ class CalendarioTests(Base):
         self.assertEqual((m.creado_por, m.correo_torneos), (self.u_santi, c))
         fila = self.api(self.u_santi).get("/api/torneos-correos/").data["filas"][0]
         self.assertEqual(fila["whatsapp"]["mensajes"][0]["estado"], "ENVIADO")
+
+    def test_apagados_no_salen(self):
+        Ajustes.objects.update(envia_calendarios=False)
+        self.contacto()
+        mensual.generar()
+        mensual.validar(CorreoTorneos.objects.get(jugador=self.ana), self.u_santi)
+        self.assertEqual(mensual.enviar_validados(), 1)
+        self.assertFalse(Mensaje.objects.exists())
+        fila = self.api(self.u_santi).get("/api/torneos-correos/").data["filas"][0]
+        self.assertEqual(fila["whatsapp"], {"contactos": [], "mensajes": []})
 
     def test_el_del_grupo_dice_que_hay_cambios(self):
         self.contacto()

@@ -290,11 +290,13 @@ class InformeSerializer(serializers.ModelSerializer):
                   "reunion", "falta_reunion", "enviado_sin_reunion", "whatsapp", "creado", "actualizado"]
 
     def get_whatsapp(self, inf):
-        from whatsapp.servicio import resumen
+        from whatsapp.servicio import resumen, salen
 
+        if "wa_informes" not in self.context:
+            self.context["wa_informes"] = salen("INFORME")  # una vez por petición
         # El móvil de la familia solo lo ve quien se lo puede enviar.
         return resumen(inf.mensajes_whatsapp.all(), inf.jugador.contactos_whatsapp.all(),
-                       con_telefono=self.get_puede_enviar(inf))
+                       con_telefono=self.get_puede_enviar(inf), encendido=self.context["wa_informes"])
 
     def get_reunion(self, inf):
         """La reunión con el jugador (02/12/2026); None en los que no la llevan."""

@@ -179,6 +179,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
             "telefonos_prueba": [bonito(t) for t in a.telefonos_prueba or []],
             "configurado": meta.configurado(), "faltan": meta.faltan(),
             "respuestas_configuradas": bool(settings.WHATSAPP_APP_SECRET and settings.WHATSAPP_VERIFY_TOKEN),
+            "envia_calendarios": a.envia_calendarios, "envia_informes": a.envia_informes,
             "puede_cambiar": es_direccion(request.user),
             "cambiado_por_nombre": _nombre(a.cambiado_por), "cambiado_en": a.cambiado_en if a.pk else None,
             "parte_activo": a.parte_activo, "parte_antelacion": a.parte_antelacion,
@@ -208,6 +209,9 @@ class WhatsAppViewSet(viewsets.ViewSet):
                 raise ValidationError({"detail": "Aún no está puesta la clave de WhatsApp en el servidor: de momento "
                                                  "solo puede ir en simulación."})
             a.modo = modo
+        for campo in ("envia_calendarios", "envia_informes"):
+            if campo in request.data:
+                setattr(a, campo, bool(request.data[campo]))
         if "parte_activo" in request.data:
             a.parte_activo = bool(request.data["parte_activo"])
         if "parte_antelacion" in request.data:

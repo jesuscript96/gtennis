@@ -2533,6 +2533,9 @@ table.res-tabla td.res-notas { white-space: normal; font-size: 12px; color: var(
 .wa-modo input { width: auto; margin-top: 3px; }
 .wa-modo .muted { font-size: 13px; }
 .wa-cambiado { font-size: 12px; margin: 10px 0 0; }
+.wa-caja h3 { font-size: 14px; margin: 18px 0 2px; }
+.wa-caja label.check { margin: 8px 0 0; font-size: 14px; }
+.wa-nota { font-size: 12.5px; margin: 4px 0 0; }
 .wa-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .wa-chips .pill.gris { margin: 0; font-size: 13px; }
 .wa-linea { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

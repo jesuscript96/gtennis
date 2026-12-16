@@ -6,6 +6,7 @@ from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
+from django.utils.functional import cached_property
 from django.utils.http import content_disposition_header
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -15,7 +16,7 @@ from rest_framework.response import Response
 
 from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenador
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
-from whatsapp.servicio import resumen as whatsapp_de
+from whatsapp.servicio import resumen as whatsapp_de, salen as salen_por_whatsapp
 
 from . import categorias as cats
 from . import calendarios, circuito, grupos, historial, mensual, por_jugador
@@ -915,6 +916,10 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             raise PermissionDenied("Ese correo no es de tu grupo.")
         return c
 
+    @cached_property
+    def _wa(self):
+        return salen_por_whatsapp("CALENDARIO")
+
     def _fila(self, c):
         r = mensual.resumen_de(c)
         pendiente = c.estado == CorreoTorneos.Estado.PENDIENTE
@@ -931,7 +936,8 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "puede_validar": mensual.puede_validar(self.request.user, c),
             "de_grupo": c.envio_id is not None,
             # A quién le llega además por WhatsApp y cómo ha ido (15/12/2026).
-            "whatsapp": whatsapp_de(c.mensajes_whatsapp.all(), c.jugador.contactos_whatsapp.all()),
+            "whatsapp": whatsapp_de(c.mensajes_whatsapp.all(), c.jugador.contactos_whatsapp.all(),
+                                    encendido=self._wa),
         }
 
     def _responder(self, fn, *args):
@@ -1058,7 +1064,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "destinatarios": correo.destinatarios, "responder_a": mensual.responder_a(j),
             # El del día 1 de este mes sigue por validar: son dos correos distintos.
             "mes_por_validar": correo.mes if pendiente else None,
-            "whatsapp": whatsapp_de([], j.contactos_whatsapp.all()), "correo_activo": correo_configurado(),
+            "whatsapp": whatsapp_de([], j.contactos_whatsapp.all(), encendido=self._wa), "correo_activo": correo_configurado(),
         })
 
     def _envios(self, user, cuantos=8):
