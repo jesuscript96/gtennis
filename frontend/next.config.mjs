@@ -13,6 +13,10 @@ const nextConfig = {
       { source: "/responsables", destination: "/jugadores", permanent: false },
       { source: "/semana", destination: "/cuadrante?vista=semana", permanent: false },
       { source: "/divisiones", destination: "/grupos?vista=division", permanent: false },
+      // La política de privacidad de la app está en la web del club (páginas 5743 y
+      // 5745 de WordPress, 16/12/2026): si cambia qué datos se guardan o con qué
+      // proveedor, hay que cambiarla allí, en los dos idiomas.
+      { source: "/privacidad", destination: "https://gtennis.com/privacidad-app/", permanent: false },
     ];
   },
 };

@@ -2571,14 +2571,3 @@ button.wa-boton:not(:disabled):hover { background: #f1f9ea; }
   .wa-movil input:not([type="checkbox"]) { width: calc(50% - 4px); font-size: 16px; }
   .wa-linea input, .wa-linea select { max-width: none; width: 100%; }
 }
-
-/* Política de privacidad (pública, sin menú) */
-.legal { max-width: 720px; margin: 0 auto; padding: 40px 20px 72px; line-height: 1.6; font-size: 16px; color: var(--text); }
-.legal h1 { font-family: var(--font-serif); font-size: 32px; line-height: 1.2; margin: 24px 0 8px; }
-.legal h2 { font-family: var(--font-serif); font-size: 20px; line-height: 1.3; margin: 32px 0 8px; }
-.legal p { margin: 0 0 12px; }
-.legal ul { margin: 0 0 12px; padding-left: 20px; }
-.legal li { margin-bottom: 8px; }
-.legal a { color: var(--accent-hover); text-decoration: underline; }
-.legal .legal-sub { color: var(--muted); margin-bottom: 24px; }
-.legal article + article { border-top: 1px solid var(--border); margin-top: 56px; padding-top: 24px; }
