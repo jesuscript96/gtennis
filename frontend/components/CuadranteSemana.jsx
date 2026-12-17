@@ -207,13 +207,15 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
               const list = filtered(sessions[d.idx] || {});
               const byTurno = {};
               for (const s of list) (byTurno[s.turno] ||= []).push(s);
-              const count = list.reduce((n, s) => n + s.players.length, 0);
+              // Jugadores distintos (17/12/2026): el de mañana y tarde cuenta una
+              // vez, y el tachado por falta no cuenta. Respeta los filtros.
+              const count = new Set(list.flatMap((s) => s.players.filter((p) => !p.falta).map((p) => p.id))).size;
               return (
                 <div className="week-col" key={d.idx}>
                   <div className="week-col-head">
                     <button type="button" className="wk-day link" title="Abrir este día"
                       onClick={() => onAbrirDia?.(d.idx)}>{d.nombre}</button>
-                    <span className="wk-count">{count}</span>
+                    <span className="wk-count" title={`${count} ${count === 1 ? "jugador entrena" : "jugadores entrenan"} el ${d.nombre.toLowerCase()} (cada uno contado una vez; sin contar a quien tiene falta${sede || coach || ql || turnosOff.size ? "; solo lo que dejan ver los filtros" : ""})`}>{count} jug.</span>
                   </div>
                   {list.length === 0 ? <div className="wk-empty">—</div> : (
                     data.turnos.filter((t) => byTurno[t.codigo]).map((t) => (

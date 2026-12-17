@@ -81,6 +81,9 @@ function benchPlayers(panel, faltas = false) {
 
 // El miércoles por la tarde y el sábado no hay tarde: no se ofrece rehacerla.
 const CON_TARDE = (dia) => dia !== 2 && dia !== 5;
+// Cuánta gente se espera que entrene cada día (17/12/2026): jugadores
+// distintos con pista; quien tiene falta todo el día no cuenta.
+const tituloJugadores = (n, d) => `${n} ${n === 1 ? "jugador entrena" : "jugadores entrenan"} el ${d.toLowerCase()} (cada uno contado una vez aunque esté en varias franjas; sin contar a quien tiene falta)`;
 const MESES_C = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const fechaCorta = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return `${d} ${MESES_C[m - 1]}`; };
 
@@ -286,6 +289,7 @@ function Inner() {
   const cellMap = {};
   for (const a of data.asignaciones) (cellMap[`${a.pista}_${a.turno}`] ||= []).push(a);
   const publicado = data.semana.estado === "PUBLICADO";
+  const porDia = Array.isArray(data.jugadores_por_dia) ? data.jugadores_por_dia : null;
   const cabecera = (
     <div className="page-head cuadrante-head">
       <h1>Cuadrante</h1>
@@ -326,7 +330,10 @@ function Inner() {
 
         <div className="controls mscroll">
           {DIAS.map((d, i) => (
-            <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}>{d.slice(0, 3)}</button>
+            <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}
+              title={porDia ? tituloJugadores(porDia[i], d) : undefined}>
+              {d.slice(0, 3)}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}
+            </button>
           ))}
         </div>
         <div className="controls mscroll">
@@ -575,7 +582,10 @@ function Inner() {
 
       <div className="controls">
         {vista === "dia" && DIAS.map((d, i) => (
-          <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}>{d}</button>
+          <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}
+            title={porDia ? tituloJugadores(porDia[i], d) : undefined}>
+            {d}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}
+          </button>
         ))}
         <span style={{ flex: 1 }} />
         {editable && <>

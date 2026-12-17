@@ -76,6 +76,22 @@ def _turnos_payload(dia=None):
     ]
 
 
+def _jugadores_por_dia(semana):
+    """Cuánta gente se espera que entrene cada día de la semana (17/12/2026):
+    los jugadores con pista, contados una vez aunque estén en varias franjas.
+    Quien tiene falta en todas sus franjas del día (sale tachado) no cuenta;
+    quien solo falta a una, sí, porque viene a la otra. Invitados incluidos."""
+    from .serializers import falta_de
+
+    cache = {}
+    por_dia = {i: set() for i, _ in DIAS}
+    for a in Asignacion.objects.filter(semana=semana).select_related("turno"):
+        a.semana = semana
+        if a.dia in por_dia and falta_de(a, cache) is None:
+            por_dia[a.dia].add(a.jugador_id)
+    return [len(por_dia[i]) for i, _ in DIAS]
+
+
 DIAS_TXT = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
 
 
@@ -393,6 +409,8 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 "turnos": _turnos_payload(dia),
                 "sedes": _sedes_payload(asignaciones),
                 "asignaciones": AsignacionSerializer(asignaciones, many=True).data,
+                # Para las pestañas de los días: jugadores distintos que entrenan.
+                "jugadores_por_dia": _jugadores_por_dia(semana),
             }
         )
 

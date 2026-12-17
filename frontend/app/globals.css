@@ -147,6 +147,9 @@ label.check input { width: auto; }
 .controls button { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
 .controls button:hover { background: #f3f1ec; }
 .controls button.active { background: #eae6dd; border-color: var(--border-strong); font-weight: 500; }
+/* Jugadores distintos que entrenan ese día, en la pestaña del día (17/12/2026). */
+.controls button .dia-jug { margin-left: 7px; font-size: 11px; font-weight: 400; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; }
+.controls button.active .dia-jug { color: var(--text); background: var(--surface); }
 .badge { font-size: 12px; padding: 5px 12px; border-radius: 999px; background: #fbf2e3; color: var(--st-calentamiento); }
 .badge.pub { background: #e6f4ec; color: var(--st-disponible); }
 table.grid { width: 100%; border-collapse: separate; border-spacing: 7px; }
