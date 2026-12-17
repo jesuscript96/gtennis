@@ -14,6 +14,7 @@ import DeshacerTorneos from "../../../../components/DeshacerTorneos";
 import {
   CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_AYUDA, ESTADO_CLASS, nombreSuperficie, puedeValidarCerteza, diasHasta, fmtLarga, fmtRango, hoyISO, nombreCategoria, sumaDias,
 } from "../../../../lib/torneos";
+import { confirmar } from "../../../../lib/preguntar";
 
 export default function TorneoDetallePage() {
   const { id } = useParams();
@@ -60,7 +61,7 @@ export default function TorneoDetallePage() {
     finally { setGuardando(false); }
   }
   async function borrar() {
-    if (!window.confirm(`¿Borrar «${t.nombre}» del calendario? Se quitan también sus ${t.participantes.length} jugadores apuntados.`)) return;
+    if (!await confirmar(`¿Borrar «${t.nombre}» del calendario? Se quitan también sus ${t.participantes.length} jugadores apuntados.`)) return;
     try { await borrarTorneo(id); router.push("/torneos"); } catch (e) { setError(e.message); }
   }
   // Alguien que no está en las fichas (solo head coaches y dirección).
@@ -82,7 +83,7 @@ export default function TorneoDetallePage() {
   async function fusionar() {
     const otro = vecinos.find((x) => String(x.id) === dup);
     if (!otro) return;
-    if (!window.confirm(`«${otro.nombre}» se fundirá en «${t.nombre}»: sus ${otro.n_jugadores} jugadores pasan aquí y esa fila desaparece. ¿Seguir?`)) return;
+    if (!await confirmar(`«${otro.nombre}» se fundirá en «${t.nombre}»: sus ${otro.n_jugadores} jugadores pasan aquí y esa fila desaparece. ¿Seguir?`)) return;
     try { setT(await fusionarTorneo(id, otro.id)); setDup(""); hecho(); }
     catch (e) { setError(e.message); }
   }

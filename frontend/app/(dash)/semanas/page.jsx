@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { resource, generarSemana, publicarSemana, despublicarSemana } from "../../../lib/api";
 import { puede } from "../../../lib/perms";
+import { confirmar } from "../../../lib/preguntar";
 
 const api = resource("semanas");
 
@@ -91,8 +92,8 @@ export default function SemanasPage() {
                       <button
                         className="btn ghost sm"
                         disabled={busy}
-                        onClick={() => {
-                          if (s.generado_at && !window.confirm(`¿Rehacer la semana del ${s.fecha_inicio}? Se recalculará el cuadrante con las ausencias y disponibilidades actuales.`)) return;
+                        onClick={async () => {
+                          if (s.generado_at && !await confirmar(`¿Rehacer la semana del ${s.fecha_inicio}? Se recalculará el cuadrante con las ausencias y disponibilidades actuales.`)) return;
                           run(s.id, "gen", () => generarSemana(s.id));
                         }}
                       >

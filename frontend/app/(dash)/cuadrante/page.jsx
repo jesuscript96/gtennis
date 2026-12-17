@@ -26,6 +26,7 @@ import {
 } from "../../../lib/api";
 import { puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
+import { confirmar } from "../../../lib/preguntar";
 
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 // Falta declarada después de colocarle: sale tachado y no se mueve a nadie.
@@ -169,7 +170,7 @@ function Inner() {
     const c = cambios[0];
     if (!c) return;
     const cuando = c.creado_at ? new Date(c.creado_at).toLocaleString("es-ES", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-    if (!window.confirm(`¿Deshacer «${c.descripcion}»?\n\n${[cuando, c.por ? `por ${c.por}` : ""].filter(Boolean).join(" · ")}\n\nEl cuadrante vuelve a como estaba justo antes de ese cambio.`)) return;
+    if (!await confirmar(`¿Deshacer «${c.descripcion}»?\n\n${[cuando, c.por ? `por ${c.por}` : ""].filter(Boolean).join(" · ")}\n\nEl cuadrante vuelve a como estaba justo antes de ese cambio.`)) return;
     await run("deshacer", () => deshacerSemana(semanaId));
   }
 
@@ -384,9 +385,9 @@ function Inner() {
                   <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
-                    onClick={() => {
+                    onClick={async () => {
                       setShowRehacerMenu(false);
-                      if (window.confirm("¿Rehacer toda la semana?")) run("gen-all", () => generarSemana(semanaId));
+                      if (await confirmar("¿Rehacer toda la semana?")) run("gen-all", () => generarSemana(semanaId));
                     }}
                   >
                     🔄 Toda la semana
@@ -395,9 +396,9 @@ function Inner() {
                     <button
                       className="btn ghost sm"
                       style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
-                      onClick={() => {
+                      onClick={async () => {
                         setShowRehacerMenu(false);
-                        if (window.confirm(`¿Rehacer desde el ${DIAS[dia]}?`)) run(`gen-desde-${dia}`, () => generarSemana(semanaId, { desde_dia: dia }));
+                        if (await confirmar(`¿Rehacer desde el ${DIAS[dia]}?`)) run(`gen-desde-${dia}`, () => generarSemana(semanaId, { desde_dia: dia }));
                       }}
                     >
                       ⏩ Desde {DIAS[dia]}
@@ -407,9 +408,9 @@ function Inner() {
                     <button
                       className="btn ghost sm"
                       style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
-                      onClick={() => {
+                      onClick={async () => {
                         setShowRehacerMenu(false);
-                        if (window.confirm(`¿Rehacer solo ${DIAS[dia]}?`)) run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
+                        if (await confirmar(`¿Rehacer solo ${DIAS[dia]}?`)) run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
                       }}
                     >
                       📅 Solo {DIAS[dia]}
@@ -636,9 +637,9 @@ function Inner() {
                 <button
                   className="btn ghost sm"
                   style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
-                  onClick={() => {
+                  onClick={async () => {
                     setShowRehacerMenu(false);
-                    if (window.confirm("¿Rehacer la semana completa (Lunes a Sábado)? Se recalcularán las asignaciones considerando todas las ausencias y disponibilidades actuales.")) {
+                    if (await confirmar("¿Rehacer la semana completa (Lunes a Sábado)? Se recalcularán las asignaciones considerando todas las ausencias y disponibilidades actuales.")) {
                       run("gen-all", () => generarSemana(semanaId));
                     }
                   }}
@@ -650,9 +651,9 @@ function Inner() {
                   <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
-                    onClick={() => {
+                    onClick={async () => {
                       setShowRehacerMenu(false);
-                      if (window.confirm(`¿Rehacer desde el ${DIAS[dia]} hasta el Sábado? Los días anteriores se mantendrán intactos.`)) {
+                      if (await confirmar(`¿Rehacer desde el ${DIAS[dia]} hasta el Sábado? Los días anteriores se mantendrán intactos.`)) {
                         run(`gen-desde-${dia}`, () => generarSemana(semanaId, { desde_dia: dia }));
                       }
                     }}
@@ -665,9 +666,9 @@ function Inner() {
                   <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
-                    onClick={() => {
+                    onClick={async () => {
                       setShowRehacerMenu(false);
-                      if (window.confirm(`¿Rehacer solo el ${DIAS[dia]} (mañana y tarde)?`)) {
+                      if (await confirmar(`¿Rehacer solo el ${DIAS[dia]} (mañana y tarde)?`)) {
                         run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
                       }
                     }}

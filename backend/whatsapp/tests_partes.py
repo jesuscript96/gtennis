@@ -311,6 +311,38 @@ class ConversacionTests(Base):
         (f,) = self.de(self.luis)
         self.assertEqual((f.fecha_inicio, f.fecha_fin, f.estado), (MIE, MIE, "EN_TORNEO"))
 
+    def test_si_viene_por_la_tarde_deja_la_de_la_manana(self):
+        """17/12: Natalia, de estudios por la mañana y con otra falta por la
+        tarde. Quitar la de la tarde no puede llevarse la de los estudios."""
+        self.falta(self.eva, ambito="MANANA", subtipo="ESTUDIOS")
+        self.falta(self.eva, ambito="TARDE")
+        self.preguntar()
+        t = self.escribe("Eva al final por la tarde sí viene", lee("cambios", cambio(self.eva, "viene", rato="TARDE")))
+        self.assertIn("Eva Ruiz sí viene mañana, jueves 17, por la tarde: le quito la falta.", t)
+        self.toca("Sí, guárdalo")
+        self.assertEqual([(f.ambito, f.subtipo) for f in self.de(self.eva)], [("MANANA", "ESTUDIOS")])
+
+    def test_una_de_tarde_no_borra_la_de_la_manana(self):
+        self.falta(self.eva, ambito="MANANA", subtipo="ESTUDIOS")
+        self.preguntar()
+        t = self.escribe("Eva tampoco viene por la tarde", lee("cambios", cambio(self.eva, rato="TARDE")))
+        self.assertIn("Eva Ruiz falta mañana, jueves 17, solo por la tarde.", t)  # no «cambia lo que tenía»
+        self.toca("Sí, guárdalo")
+        self.assertEqual(sorted(f.ambito for f in self.de(self.eva)), ["MANANA", "TARDE"])
+
+    def test_si_viene_por_la_tarde_con_falta_de_todo_el_dia(self):
+        self.falta(self.eva)
+        self.preguntar()
+        t = self.escribe("Eva sí viene por la tarde", lee("cambios", cambio(self.eva, "viene", rato="TARDE")))
+        self.assertIn("Eva Ruiz tiene apuntada una falta de más rato. ¿A qué parte del día sigue faltando?", t)
+        self.assertEqual([f.ambito for f in self.de(self.eva)], ["DIA"])
+
+    def test_si_viene_por_la_tarde_y_no_tenia_falta_de_tarde(self):
+        self.falta(self.eva, ambito="MANANA")
+        self.preguntar()
+        t = self.escribe("Eva sí viene por la tarde", lee("cambios", cambio(self.eva, "viene", rato="TARDE")))
+        self.assertIn("Eva Ruiz no tenía ninguna falta apuntada mañana, jueves 17, por la tarde.", t)
+
     def test_cambiar_el_rato_de_una_larga_solo_toca_ese_dia(self):
         self.falta(self.marco, MIE, VIE, subtipo="LESION")
         self.preguntar()

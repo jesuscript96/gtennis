@@ -1,4 +1,5 @@
 import { resource } from "./api";
+import { avisar, pedirTexto } from "./preguntar";
 
 const divLabel = (o) => o.nombre || `División ${o.nivel}`;
 
@@ -155,18 +156,20 @@ export const RESOURCES = {
         // el cambio de verdad.
         label: "Avisar",
         onClick: async (row) => {
-          const escuela = window.prompt(
+          const escuela = await pedirTexto(
             `¿En qué escuela o grupo has visto a ${row.nombre}?\n\n` +
             "Esto solo avisa a dirección; NO le cambia la escuela. Para " +
             "cambiársela, usa Editar."
           );
           if (escuela === null) return;
-          const nota = window.prompt("Nota (opcional):") || "";
+          // Cancelar aquí tampoco avisa (antes se mandaba igual, 16/12/2026).
+          const nota = await pedirTexto("Nota (opcional):");
+          if (nota === null) return;
           try {
             const r = await resource("jugadores").action(row.id, "reportar_movimiento", { escuela_observada: escuela, nota });
-            window.alert(`Aviso enviado a dirección (${r.avisos_creados} aviso/s). La escuela no ha cambiado.`);
+            avisar(`Aviso enviado a dirección (${r.avisos_creados} aviso/s). La escuela no ha cambiado.`);
           } catch (e) {
-            window.alert(String(e.message || e));
+            avisar(String(e.message || e));
           }
         },
       },

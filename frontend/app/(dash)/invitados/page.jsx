@@ -6,6 +6,7 @@ import {
   anadirDiasInvitado, borrarInvitado, editarVisita, quitarVisita, aprobarVisita,
   rechazarVisita, getUser, refrescarUsuario, resource,
 } from "../../../lib/api";
+import { avisar, confirmar } from "../../../lib/preguntar";
 
 /**
  * Invitados (14/10/2026): se proponen como un jugador nuevo. Lo que importa es
@@ -109,7 +110,7 @@ export default function InvitadosPage() {
 
   // Lo que se hace con un botón: si falla, se avisa; y siempre se recarga.
   const accion = async (fn) => {
-    try { await fn(); } catch (e) { alert(String(e.message || e)); }
+    try { await fn(); } catch (e) { avisar(String(e.message || e)); }
     await load();
   };
 
@@ -392,7 +393,7 @@ function ListaInvitados({ items, cat, esAdmin, user, accion, franjas, divNombre,
                         )}
                         {esAdmin && !i.jugador_creado && (
                           <button className="btn ghost sm" title="Borrar invitado"
-                            onClick={() => window.confirm(`¿Borrar a ${i.nombre}?`)
+                            onClick={async () => (await confirmar(`¿Borrar a ${i.nombre}?`))
                               && accion(() => borrarInvitado(i.id))}>🗑</button>
                         )}
                       </div>

@@ -6,6 +6,7 @@ import {
   grupoQuitar, resource,
 } from "../../../lib/api";
 import DivisionesRanking from "../../../components/DivisionesRanking";
+import { confirmar } from "../../../lib/preguntar";
 
 /**
  * El organigrama de la academia, como está en el Excel de dirección: cada
@@ -174,7 +175,7 @@ function PorEntrenador({ pestanas }) {
   }, [cargar]);
 
   // --- soltar: lo mismo para el arrastre y para el toque --------------------
-  const soltarEn = useCallback((zona, q) => {
+  const soltarEn = useCallback(async (zona, q) => {
     limpiar();
     if (!q || !zona) return;
     if (q.tipo === "jugador") {
@@ -201,7 +202,7 @@ function PorEntrenador({ pestanas }) {
       );
     }
     if (zona.quitar) {
-      if (!window.confirm(
+      if (!await confirmar(
         `¿Quitar a ${q.nombre} de la lista de grupos?\n\n` +
         "Deja de estar activo: no entra en el reparto ni sale aquí. Sus " +
         "alumnos se quedan sin responsable hasta que los lleves a otro grupo. " +

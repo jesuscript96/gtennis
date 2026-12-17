@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { resource, getUser } from "../../../lib/api";
+import { avisar, confirmar } from "../../../lib/preguntar";
 
 // Definicion de las 3 pestanas: mapean a uno o varios estados del backend.
 const TABS = [
@@ -103,15 +104,15 @@ export default function FeedbackPage() {
   }
 
   async function borrar(id) {
-    if (!confirm("¿Borrar este item de feedback?")) return;
+    if (!await confirmar("¿Borrar este item de feedback?")) return;
     try { await api.remove(id); await load(); }
-    catch (e) { alert(String(e.message || e)); }
+    catch (e) { avisar(String(e.message || e)); }
   }
 
   // Mover entre pestanas: cambia el estado y recarga.
   async function mover(it, nuevoEstado) {
     try { await api.update(it.id, { estado: nuevoEstado }); await load(); }
-    catch (e) { alert(String(e.message || e)); }
+    catch (e) { avisar(String(e.message || e)); }
   }
 
   if (error && !items) return <p className="err">{error}</p>;

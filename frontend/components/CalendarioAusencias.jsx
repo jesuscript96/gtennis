@@ -8,6 +8,7 @@ import {
 } from "../lib/api";
 import { roleRank } from "../lib/perms";
 import { ESTADO_COLOR, SUPERFICIE_COLOR } from "../lib/format";
+import { confirmar } from "../lib/preguntar";
 
 const MESES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -305,8 +306,11 @@ export default function CalendarioAusencias({ jugador, fuente, motivos, onCambio
   }
 
   async function borrar(a) {
-    if (!window.confirm(
-      `¿Quitar ${a.esSuperficie ? "la superficie" : "la falta"} ${cuando(a)}?`
+    // Con la parte del día: puede haber dos el mismo día (mañana y tarde).
+    const parte = !a.esSuperficie && a.ambito && a.ambito !== "DIA"
+      ? ` (${AMBITOS.find((x) => x.value === a.ambito)?.corto || a.ambito})` : "";
+    if (!await confirmar(
+      `¿Quitar ${a.esSuperficie ? "la superficie" : "la falta"} ${cuando(a)}${parte}?`
     )) return;
     setGuardando(true);
     try {
@@ -318,7 +322,7 @@ export default function CalendarioAusencias({ jugador, fuente, motivos, onCambio
   }
 
   async function quitarParte(a, rangos, pregunta) {
-    if (!window.confirm(pregunta)) return;
+    if (!await confirmar(pregunta)) return;
     setGuardando(true); setError("");
     try {
       // De atrás adelante: lo que queda delante sigue siendo la misma falta, y

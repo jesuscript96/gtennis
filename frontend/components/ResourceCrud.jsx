@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { resource } from "../lib/api";
 import { canWrite } from "../lib/perms";
 import { getUser } from "../lib/api";
+import { avisar, confirmar } from "../lib/preguntar";
 
 function emptyValue(fl) {
   if (fl.type === "bool") return false;
@@ -134,12 +135,12 @@ export default function ResourceCrud({ config }) {
   }
 
   async function remove(row) {
-    if (!confirm(`¿Eliminar este ${config.singular}?`)) return;
+    if (!await confirmar(`¿Eliminar este ${config.singular}?`)) return;
     try {
       await api.remove(row.id);
       await load();
     } catch (e) {
-      alert(String(e.message || e));
+      avisar(String(e.message || e));
     }
   }
 

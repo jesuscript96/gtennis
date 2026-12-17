@@ -11,6 +11,7 @@ import {
   borrarEvaluacion, cambiarIdiomaFamilia, descargarPdfEvaluacion, getCatalogoEvaluacion, getEvaluacion, guardarEvaluacionEnDrive,
 } from "../../../../lib/api";
 import { fmtLarga } from "../../../../lib/torneos";
+import { confirmar } from "../../../../lib/preguntar";
 
 function Informe({ ev, bloques }) {
   const com = (clave) => (ev.comentarios[clave] || {}).pulido;
@@ -90,7 +91,7 @@ export default function EvaluacionPage() {
   }
 
   async function borrar() {
-    if (!window.confirm(`¿Borrar la evaluación de ${ev.jugador_nombre} del ${fmtLarga(ev.fecha)}?`)) return;
+    if (!await confirmar(`¿Borrar la evaluación de ${ev.jugador_nombre} del ${fmtLarga(ev.fecha)}?`)) return;
     try { await borrarEvaluacion(id); router.push("/evaluaciones"); } catch (e) { setError(e.message); }
   }
 

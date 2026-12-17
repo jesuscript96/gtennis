@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getPersonal, guardarCorreoPersona, guardarFuncion, guardarPerfil } from "../../../lib/api";
+import { avisar, confirmar } from "../../../lib/preguntar";
 
 // Club → Personas y funciones (10/11/2026). Dirección asigna a cada persona su
 // perfil y las funciones que le tocan, sin tocar el programa. Dirección tiene
@@ -35,7 +36,7 @@ export default function FuncionesPage() {
   async function toggle(persona, codigo, activa) {
     setGuardando(`${persona.id}-${codigo}`);
     try { reemplaza(await guardarFuncion(persona.id, codigo, activa)); }
-    catch (e) { alert(String(e.message || e)); }
+    catch (e) { avisar(String(e.message || e)); }
     finally { setGuardando(null); }
   }
 
@@ -44,14 +45,14 @@ export default function FuncionesPage() {
     if ((persona.email || "") === email.trim()) return;
     setGuardando(`${persona.id}-email`);
     try { reemplaza(await guardarCorreoPersona(persona.id, email.trim())); }
-    catch (e) { alert(String(e.message || e)); }
+    catch (e) { avisar(String(e.message || e)); }
     finally { setGuardando(null); }
   }
 
   async function cambiaPerfil(persona, role) {
-    if (!confirm(`¿Cambiar el perfil de ${persona.nombre}?`)) return;
+    if (!await confirmar(`¿Cambiar el perfil de ${persona.nombre}?`)) return;
     try { reemplaza(await guardarPerfil(persona.id, role)); }
-    catch (e) { alert(String(e.message || e)); }
+    catch (e) { avisar(String(e.message || e)); }
   }
 
   if (error) return <p className="err">{error}</p>;

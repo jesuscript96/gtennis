@@ -15,6 +15,7 @@ import {
 } from "../../../../lib/api";
 import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
 import { MESES, fmtCorta } from "../../../../lib/torneos";
+import { confirmar } from "../../../../lib/preguntar";
 
 const ESTADO_CLASS = { PENDIENTE: "pend", VALIDADO: "pend2", ENVIADO: "ok", DESCARTADO: "gris" };
 const FILTROS = [
@@ -189,7 +190,7 @@ function MandarAlGrupo({ refresco, onVer }) {
   const familias = (n) => `${n} familia${n === 1 ? "" : "s"}`;
 
   async function mandar() {
-    if (!window.confirm(`Se manda ahora a ${familias(con.length)} de ${el.nombre} su calendario de torneos de ${d.meses}, `
+    if (!await confirmar(`Se manda ahora a ${familias(con.length)} de ${el.nombre} su calendario de torneos de ${d.meses}, `
       + "cada una en su idioma, con el PDF y las normas. ¿Mandarlo?")) return;
     setOcupado(true); setError(""); setAviso("");
     try {

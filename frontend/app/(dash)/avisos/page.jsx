@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { getAvisos, marcarAvisoLeido } from "../../../lib/api";
+import { avisar } from "../../../lib/preguntar";
 
 const TIPO_LABEL = {
   MOVIMIENTO: "Movimiento", INVITADO: "Invitado", MANTENIMIENTO: "Mantenimiento",
@@ -17,7 +18,7 @@ export default function AvisosPage() {
   useEffect(() => { load(); }, []);
 
   async function marcar(id) {
-    try { await marcarAvisoLeido(id); await load(); } catch (e) { alert(String(e.message || e)); }
+    try { await marcarAvisoLeido(id); await load(); } catch (e) { avisar(String(e.message || e)); }
   }
 
   if (error) return <p className="err">{error}</p>;

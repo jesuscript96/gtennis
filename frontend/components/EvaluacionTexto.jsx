@@ -6,6 +6,7 @@ import {
   terminarEvaluacion, terminarEvaluacionFisica,
 } from "../lib/api";
 import { fmtLarga } from "../lib/torneos";
+import { confirmar } from "../lib/preguntar";
 
 const API = {
   tenis: { guardar: guardarEvaluacion, formatear: formatearEvaluacion, terminar: terminarEvaluacion },
@@ -79,7 +80,7 @@ export default function EvaluacionTexto({ evaluacion, parte, ia, onCambio, onTer
   }
 
   async function pasarALimpio() {
-    if (hayLimpio && !window.confirm("Se vuelve a pasar a limpio tu texto y se sustituye lo de abajo, con los retoques que le hayas hecho. ¿Seguir?")) return;
+    if (hayLimpio && !await confirmar("Se vuelve a pasar a limpio tu texto y se sustituye lo de abajo, con los retoques que le hayas hecho. ¿Seguir?")) return;
     setOcupado("formatear"); setError(""); setAviso("");
     try {
       const { aviso: a, ...nuevo } = await enCola(() => api.formatear(ev.id, texto));

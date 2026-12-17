@@ -15,6 +15,7 @@ import {
   CERTEZA_AYUDA, CERTEZA_CLASS, CERTEZA_LABEL, ESTADO_AYUDA, ESTADO_CLASS, MESES, SUPERFICIES, diasHasta, fmtCorta, fmtRango, fmtSemana, hoyISO,
   inicioEfectivo, lunesDe, nombreCategoria, nombreSuperficie, semanasDe, semanasOcupadas, solapa,
 } from "../../../lib/torneos";
+import { confirmar } from "../../../lib/preguntar";
 
 // El año en curso y el siguiente: en otoño ya se apuntan torneos de enero
 // (03/11/2026: el calendario acababa el 31/12 y no salía uno de 2027).
@@ -113,9 +114,9 @@ function JugadoresCell({ t, sel, setSel, onMover, puedeEditar, pendPorId, onVali
           {j.puede_quitar && onQuitar && (
             <button type="button" className="jug-quitar" title={`Quitar a ${j.nombre} de este torneo`}
               aria-label={`Quitar a ${j.nombre} de este torneo`}
-              onClick={(e) => {
+              onClick={async (e) => {
                 e.stopPropagation();
-                if (window.confirm(`¿Quitar a ${j.nombre} de «${t.nombre}»? Se puede deshacer.`)) onQuitar(j.id);
+                if (await confirmar(`¿Quitar a ${j.nombre} de «${t.nombre}»? Se puede deshacer.`)) onQuitar(j.id);
               }}>×</button>
           )}
         </span>

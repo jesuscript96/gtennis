@@ -47,6 +47,10 @@ EN_ELLO = timedelta(minutes=15)
 
 RATO_TXT = {"MANANA": "solo por la mañana", "TARDE": "solo por la tarde", "JP": "solo el Junior Program",
             **{t: f"solo {t}" for t in ("M1", "M2", "T1", "T2")}}
+VIENE_TXT = {"MANANA": " por la mañana", "TARDE": " por la tarde", "JP": " al Junior Program",
+             **{t: f" a {t}" for t in ("M1", "M2", "T1", "T2")}}
+# A qué parte del día pertenece cada franja (el Junior Program es de mañana).
+FRANJAS = {"M1": "MANANA", "M2": "MANANA", "JP": "MANANA", "T1": "TARDE", "T2": "TARDE"}
 MOTIVO_TXT = {**{v: n.lower() for v, n in SubtipoAusencia.choices}, "ENFERMEDAD": "enfermedad", "TORNEO": "torneo"}
 
 
@@ -140,6 +144,17 @@ def _sin_dias(faltas, desde, hasta):
     return quedan
 
 
+def franjas(rato):
+    """Las franjas que toca un rato: todas, las de una parte del día o una sola."""
+    return {f for f, parte in FRANJAS.items() if rato in ("DIA", parte, f)}
+
+
+def se_pisan(a, b):
+    """Dos ratos que comparten alguna franja. Una falta de tarde no toca la de
+    la mañana por estudios del mismo día (17/12/2026)."""
+    return bool(franjas(a) & franjas(b))
+
+
 def _juntar(faltas):
     """Dos faltas iguales en T1 y en T2 se dicen «solo por la tarde»."""
     for a, b, las_dos in (("M1", "M2", "MANANA"), ("T1", "T2", "TARDE")):
@@ -210,12 +225,15 @@ class Situacion:
 
     def _ensayar(self, c):
         f = _de_cambio(c)
-        quedan = _sin_dias(self._faltas.get(c["jugador"], []), f.desde, f.hasta)
+        antes = self._faltas.get(c["jugador"], [])
+        otras = [g for g in antes if not se_pisan(g.rato, f.rato)]
+        quedan = otras + _sin_dias([g for g in antes if se_pisan(g.rato, f.rato)], f.desde, f.hasta)
         self._faltas[c["jugador"]] = quedan + ([f] if c["accion"] == "falta" else [])
 
-    def faltas(self, jugador, desde=None, hasta=None):
+    def faltas(self, jugador, desde=None, hasta=None, rato="DIA"):
         desde, hasta = desde or self.fecha, hasta or desde or self.fecha
-        return [f for f in self._faltas.get(jugador, []) if f.desde <= hasta and f.hasta >= desde]
+        return [f for f in self._faltas.get(jugador, [])
+                if f.desde <= hasta and f.hasta >= desde and se_pisan(f.rato, rato)]
 
     def ese_dia(self, jugador):
         """Las que le quitan entreno ese día: una de tarde, en miércoles, no."""
@@ -367,16 +385,18 @@ class Charla:
         nombre, f = self.sit.suyos[c["jugador"]].nombre, _de_cambio(c)
         varios = f.hasta > f.desde
         if c["accion"] == "viene":
+            parte = VIENE_TXT.get(f.rato, "")
             if varios:
-                return (f"{nombre} sí viene desde {_dia(f.desde, self.hoy)}: le quito la falta que tenía hasta "
+                return (f"{nombre} sí viene{parte} desde {_dia(f.desde, self.hoy)}: le quito la falta que tenía hasta "
                         f"{_dia(f.hasta, self.hoy)}.")
-            return f"{nombre} sí viene {_dia(f.desde, self.hoy)}: le quito la falta."
+            return f"{nombre} sí viene {_dia(f.desde, self.hoy)}{',' + parte if parte else ''}: le quito la falta."
         cuando = (f"desde {_dia(f.desde, self.hoy)}, hasta {_dia(f.hasta, self.hoy)}" if varios
                   else _dia(f.desde, self.hoy))
         motivo = [MOTIVO_TXT[f.motivo]] if f.motivo in MOTIVO_TXT else []
         detalle = ", ".join(motivo + ([f.nota] if f.nota else []))
         texto = f"{nombre} falta {cuando}" + (f", {f.cuanto()}" if f.cuanto() else "") + (f" ({detalle})" if detalle else "")
-        return texto + ("; cambia lo que tenía apuntado." if self.sit.faltas(c["jugador"], f.desde, f.hasta) else ".")
+        return texto + ("; cambia lo que tenía apuntado." if self.sit.faltas(c["jugador"], f.desde, f.hasta, f.rato)
+                        else ".")
 
     # ------------------------------------------------------------ empezar
 
@@ -566,12 +586,20 @@ class Charla:
         except ValueError:
             raise ValueError(f"No me ha quedado clara la fecha de {j.nombre}.")
         if c.get("accion") == "viene":
-            suyas = self.sit.faltas(j.pk, desde, hasta or desde)
+            # Solo la falta de esa parte del día: si dice que viene por la
+            # tarde, la de la mañana se queda (17/12/2026).
+            rato = c.get("rato") if c.get("rato") in RATOS else "DIA"
+            suyas = self.sit.faltas(j.pk, desde, hasta or desde, rato)
             if not suyas:
-                raise ValueError(f"{j.nombre} no tenía ninguna falta apuntada {_dia(desde, self.hoy)}.")
+                parte = VIENE_TXT.get(rato, "")
+                raise ValueError(f"{j.nombre} no tenía ninguna falta apuntada {_dia(desde, self.hoy)}"
+                                 f"{',' + parte if parte else ''}.")
+            if any(not franjas(g.rato) <= franjas(rato) for g in suyas):
+                raise ValueError(f"{j.nombre} tiene apuntada una falta de más rato. ¿A qué parte del día sigue "
+                                 "faltando?")
             hasta = min(hasta or date.max, max(f.hasta for f in suyas))
             desde = max(desde, self.hoy, min(f.desde for f in suyas))
-            f = Falta(desde, hasta)
+            f = Falta(desde, hasta, rato)
         else:
             hasta = hasta or desde
             f = Falta(desde, hasta, c.get("rato") if c.get("rato") in RATOS else "DIA", h_desde, h_hasta,
@@ -614,6 +642,8 @@ def _apuntar(c, entrenador, jugador):
     viene = c["accion"] == "viene"
     for fila in AusenciaJugador.objects.filter(jugador=jugador, estado__in=ESTADOS_EXCLUYENTES,
                                                fecha_inicio__lte=f.hasta, fecha_fin__gte=f.desde):
+        if not se_pisan(fila.ambito, f.rato):
+            continue  # otra parte del día: la falta de la mañana no se toca al hablar de la tarde
         # Si va a seguir faltando todo el día, quitar lo de antes no es «ya viene».
         registro.quitar(fila, max(f.desde, fila.fecha_inicio), min(f.hasta, fila.fecha_fin), entrenador.user,
                         avisando=viene or not f.todo_el_dia)

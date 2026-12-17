@@ -12,6 +12,7 @@ import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
 import ReunionInforme from "../../../../components/ReunionInforme";
 import { ESTADO_INFORME, abrirParte, textoParte } from "../../../../lib/informes";
 import { fmtLarga } from "../../../../lib/torneos";
+import { confirmar } from "../../../../lib/preguntar";
 
 const fecha = (iso) => (iso ? fmtLarga(iso.slice(0, 10)) : "");
 
@@ -246,7 +247,7 @@ function Enviado({ inf, onCambio }) {
   const espera = inf.falta_reunion && !inf.reunion?.puede_enviar_antes;
   const antes = inf.falta_reunion && inf.reunion?.puede_enviar_antes;
   const puede = inf.puede_enviar && inf.correo_activo && para && !espera;
-  const seguro = () => !antes || window.confirm(
+  const seguro = async () => !antes || await confirmar(
     `Aún no consta la reunión de ${inf.reunion.entrenador || "el entrenador"} con el jugador. ¿Enviarlo igualmente a la familia?`);
   return (
     <>
@@ -281,14 +282,14 @@ function Enviado({ inf, onCambio }) {
         )}
         {puede && !inf.envio_programado && (
           <button type="button" className={antes ? "btn ghost" : "btn"} disabled={ocupado}
-            onClick={() => seguro() && hacer(() => enviarInforme(inf.id, "manana"))}>
+            onClick={async () => (await seguro()) && hacer(() => enviarInforme(inf.id, "manana"))}>
             {inf.enviado_en ? "Volver a enviar mañana a las 8:30"
               : antes ? "Enviar sin esperar la reunión (mañana 8:30)" : "Enviar mañana a las 8:30"}
           </button>
         )}
         {puede && (
           <button type="button" className="btn ghost" disabled={ocupado}
-            onClick={() => seguro() && hacer(() => enviarInforme(inf.id, "ahora"))}>
+            onClick={async () => (await seguro()) && hacer(() => enviarInforme(inf.id, "ahora"))}>
             {inf.enviado_en ? "Volver a enviar ahora" : antes ? "Enviar sin esperar la reunión (ahora)" : "Enviar ahora"}
           </button>
         )}
@@ -299,7 +300,7 @@ function Enviado({ inf, onCambio }) {
         )}
         {inf.puede_validar && (
           <button type="button" className="btn ghost" disabled={ocupado}
-            onClick={() => window.confirm("¿Reabrir el informe para corregirlo? Después de corregir, vuelve a validar.") && hacer(() => reabrirInforme(inf.id))}>
+            onClick={async () => (await confirmar("¿Reabrir el informe para corregirlo?\n\nDespués de corregir, vuelve a validar.")) && hacer(() => reabrirInforme(inf.id))}>
             Reabrir para corregir
           </button>
         )}

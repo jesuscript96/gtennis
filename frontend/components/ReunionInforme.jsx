@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { reunionInforme } from "../lib/api";
 import { fmtLarga } from "../lib/torneos";
+import { confirmar } from "../lib/preguntar";
 
 /** «sáb 12 dic a las 18:00» a partir de la hora local que manda el servidor. */
 export function cuandoReunion(iso) {
@@ -56,7 +57,7 @@ export default function ReunionInforme({ informeId, reunion, onCambio, titulo = 
           {reunion.puede && (
             <div className="eval-acciones">
               <button type="button" className="btn ghost sm" disabled={ocupado}
-                onClick={() => window.confirm("¿Marcar la reunión como no hecha?") && hacer({ hecha: false })}>
+                onClick={async () => (await confirmar("¿Marcar la reunión como no hecha?")) && hacer({ hecha: false })}>
                 No se hizo: deshacer
               </button>
             </div>

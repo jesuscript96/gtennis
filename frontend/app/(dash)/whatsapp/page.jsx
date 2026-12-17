@@ -12,6 +12,7 @@ import {
   guardarFamiliaWhatsApp, probarWhatsApp, reintentarWhatsApp,
 } from "../../../lib/api";
 import { PildoraWa, horaWa } from "../../../components/EstadoWhatsApp";
+import { confirmar } from "../../../lib/preguntar";
 
 const CIRCUITO = { alto_rendimiento: "Alto rendimiento", tardes: "Competición de tardes", invitado: "Invitados" };
 const FILTROS = [
@@ -220,10 +221,10 @@ function Ajustes({ a, setA }) {
     catch (e) { setError(e.message); }
     finally { setOcupado(false); }
   }
-  function cambiaModo(m) {
+  async function cambiaModo(m) {
     if (m.v === a.modo) return;
     const que = [a.envia_calendarios && "cada calendario", a.envia_informes && "cada informe"].filter(Boolean).join(" y ");
-    if (m.v === "ACTIVO" && !window.confirm(
+    if (m.v === "ACTIVO" && !await confirmar(
       `${que ? `Desde ahora, ${que} que se envíe por correo saldrá también por WhatsApp a las familias con permiso`
         : "A las familias no les saldrá nada: están apagados los calendarios y los informes"}`
       + `${a.parte_activo ? ", y cada tarde se preguntará a los entrenadores quién falta" : ""}. ¿Activarlo?`)) return;

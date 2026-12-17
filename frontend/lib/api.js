@@ -137,7 +137,8 @@ async function conConfirmacion(path, body) {
     if (e.status !== 409 || !(e.cuerpo?.cerrado || e.cuerpo?.pregunta_manual)) throw e;
     const c = e.cuerpo;
     if (!c.pregunta_manual) {
-      if (!window.confirm(`${e.message} Rehacerlo puede mover a quien no está puesto a mano.\n\n¿Rehacerlo igualmente?`)) return null;
+      const { confirmar } = await import("./preguntar");
+      if (!await confirmar(`${e.message} Rehacerlo puede mover a quien no está puesto a mano.\n\n¿Rehacerlo igualmente?`)) return null;
       return req(path, { method: "POST", body: JSON.stringify({ ...body, confirmar: true }) });
     }
     const { preguntar } = await import("./preguntar");
