@@ -34,11 +34,21 @@ console_command = '/code/manage.py shell'
   min_machines_running = 1
   processes = ['app']
 
+# La web, con 2 GB: las notas de voz de WhatsApp se pasan a texto aquí
+# (Whisper ocupa casi 1 GB mientras escucha una).
+[[vm]]
+  memory = '2gb'
+  cpu_kind = 'shared'
+  cpus = 1
+  memory_mb = 2048
+  processes = ['app']
+
 [[vm]]
   memory = '1gb'
   cpu_kind = 'shared'
   cpus = 1
   memory_mb = 1024
+  processes = ['programador']
 
 [[statics]]
   guest_path = '/code/static'

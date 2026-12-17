@@ -21,7 +21,7 @@ from torneos import mensual
 from torneos.models import CorreoTorneos, Participante, Torneo
 from users.models import User
 
-from . import meta, plantillas, servicio
+from . import meta, plantillas, servicio, voz
 from .models import Ajustes, Contacto, Mensaje, Recibido
 from .telefonos import TelefonoMalo, bonito, normalizar, sugerido
 
@@ -422,6 +422,48 @@ class CalendarioTests(Base):
         self.assertEqual(CorreoTorneos.objects.get().estado, "ENVIADO")
 
 
+class EscucharTests(Base):
+    """La nota de voz se escucha en otro proceso, con el modelo de Whisper."""
+
+    def corre(self, salida="", codigo=0):
+        return mock.patch("whatsapp.voz.subprocess.run", return_value=mock.Mock(
+            returncode=codigo, stdout=salida, stderr="Traceback: algo"))
+
+    def test_lo_que_dice(self):
+        with self.corre('{"texto": " Eva no viene ", "segundos": 4.2}\n') as run, \
+                override_settings(WHISPER_MODELO="/modelos/whisper-small", WHISPER_PYTHON=""):
+            self.assertEqual(voz.escuchar(b"ogg", "es", ["Eva Ruiz", "Lucca Bianchi"]), "Eva no viene")
+        orden = run.call_args.args[0]
+        self.assertEqual(orden[1:3], ["-I", str(voz.SCRIPT)])
+        self.assertEqual(orden[4:], ["es", "/modelos/whisper-small", "G Tennis. Jugadores: Eva Ruiz, Lucca Bianchi."])
+
+    def test_si_falla(self):
+        with self.corre(codigo=-9), self.assertLogs("whatsapp", "ERROR"), self.assertRaises(voz.NoSeHaPodido) as e:
+            voz.escuchar(b"ogg")
+        self.assertFalse(e.exception.definitivo)
+        with self.corre("nada"), self.assertRaises(voz.NoSeHaPodido):
+            voz.escuchar(b"ogg")
+
+    def test_si_es_muy_largo(self):
+        with self.corre('{"largo": true, "segundos": 200}'), self.assertRaises(voz.NoSeHaPodido) as e:
+            voz.escuchar(b"ogg")
+        self.assertTrue(e.exception.definitivo)
+        self.assertIn("más de 3 minutos", str(e.exception))
+
+    def test_el_audio_se_baja_de_meta_con_la_clave(self):
+        self.respuestas = [RespuestaFalsa({"url": "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=7"})]
+        with mock.patch("whatsapp.meta.requests.get", return_value=mock.Mock(ok=True, content=b"ogg")) as get:
+            self.assertEqual(meta.bajar("audio7"), b"ogg")
+        self.assertEqual(self.peticiones[-1][:2], ("GET", "audio7"))
+        self.assertEqual(get.call_args.kwargs["headers"], {"Authorization": "Bearer clave"})
+
+    def test_la_clave_solo_va_a_meta(self):
+        self.respuestas = [RespuestaFalsa({"url": "https://otro.example.com/a.ogg"})]
+        with mock.patch("whatsapp.meta.requests.get") as get, self.assertRaises(meta.MetaError):
+            meta.bajar("audio7")
+        get.assert_not_called()
+
+
 class WebhookTests(Base):
     URL = "/api/whatsapp/webhook/"
 
@@ -498,6 +540,38 @@ class WebhookTests(Base):
         self.assertEqual(correo.to, ["gestion@gtennis.com", "santi@gtennis.com"])
         self.assertEqual(correo.subject, "WhatsApp de Madre (familia de Ana Pérez) · G Tenis")
         self.assertIn("¿Podemos hablar?", correo.body)
+
+    def oye(self, wamid="wamid.voz1"):
+        return self.llama({"contacts": [{"wa_id": MADRE, "profile": {"name": "María"}}], "messages": [
+            {"from": MADRE, "id": wamid, "timestamp": str(int(timezone.now().timestamp())), "type": "audio",
+             "audio": {"id": "audio7", "mime_type": "audio/ogg; codecs=opus", "voice": True}}]})
+
+    def test_un_audio_de_la_familia_llega_por_correo_con_lo_que_dice(self):
+        self.enviar_informe()
+        mail.outbox.clear()
+        with mock.patch.object(voz, "en_segundo_plano") as aparte:
+            self.assertEqual(self.oye().status_code, 200)
+        r = Recibido.objects.get(wamid="wamid.voz1")
+        aparte.assert_called_once_with(r.pk, "es", ["Ana Pérez"])
+        self.assertEqual(servicio.reenviar_recibidos(), 0)  # espera a saber lo que dice
+        with mock.patch.object(meta, "bajar", return_value=b"ogg") as baja, \
+                mock.patch.object(voz, "escuchar", return_value="¿Mañana a qué hora entrena Ana?") as oido:
+            voz.transcribir(r, "es", ["Ana Pérez"])
+        baja.assert_called_once_with("audio7")
+        oido.assert_called_once_with(b"ogg", "es", ["Ana Pérez"])
+        self.assertEqual(servicio.reenviar_recibidos(), 1)
+        self.assertIn("ha mandado un audio por WhatsApp", mail.outbox[0].body)
+        self.assertIn("¿Mañana a qué hora entrena Ana?", mail.outbox[0].body)
+        r = self.api(self.u_dir).get("/api/whatsapp/mensajes/").data["recibidos"][0]
+        self.assertEqual(r["texto"], "🎤 ¿Mañana a qué hora entrena Ana?")
+
+    def test_si_no_se_ha_podido_escuchar_el_correo_sale_igual(self):
+        with mock.patch.object(voz, "en_segundo_plano"):
+            self.oye()
+        self.assertEqual(servicio.reenviar_recibidos(), 0)
+        with mock.patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(minutes=8)):
+            self.assertEqual(servicio.reenviar_recibidos(), 1)
+        self.assertIn("[Ha mandado un audio; la aplicación no lo guarda]", mail.outbox[-1].body)
 
     def test_baja_y_alta(self):
         hermano = Jugador.objects.create(nombre="Leo Pérez", entrenador_responsable=self.ent)

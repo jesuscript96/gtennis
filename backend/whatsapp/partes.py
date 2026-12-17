@@ -28,7 +28,7 @@ from scheduling.corte import DOMINGO, cerrado, corte, lunes_y_dia
 from scheduling.models import ESTADOS_EXCLUYENTES, AusenciaJugador, Estado, Semana, SubtipoAusencia
 from scheduling.serializers import AusenciaJugadorSerializer
 
-from . import interprete, plantillas
+from . import interprete, plantillas, voz
 from .interprete import DIAS, MOTIVOS, RATOS
 from .models import Ajustes, ContactoEntrenador, Mensaje, Parte, Recibido
 
@@ -394,8 +394,10 @@ class Charla:
         self.parte.contestado_en = self.parte.contestado_en or self.ahora
         if boton:
             self._boton(boton)
+        elif tipo in voz.AUDIOS:  # se ha escuchado, pero no dice nada que se entienda
+            self._decir("No he entendido el audio. ¿Me lo repites o me lo escribes?")
         elif tipo != "text" or not texto.strip():
-            self._decir("Solo puedo leer mensajes escritos: los audios y las fotos no los entiendo. "
+            self._decir("Entiendo los mensajes escritos y los audios, pero no las fotos ni los vídeos. "
                         "¿Me lo escribes?")
         else:
             self._texto(texto.strip()[:1500])
@@ -706,6 +708,8 @@ def atender(pk, ahora=None):
     intento = r.atender_intentos + 1
     Recibido.objects.filter(pk=pk).update(atender_intentos=F("atender_intentos") + 1)
     try:
+        if r.adjunto and not r.transcrito:  # una nota de voz: primero, a texto (fuera del cerrojo: tarda)
+            voz.transcribir(r, "es", [j.nombre for j in sus_jugadores(r.entrenador)])
         with transaction.atomic():
             ContactoEntrenador.objects.select_for_update().get(entrenador=r.entrenador_id)
             r = Recibido.objects.select_related("entrenador__user", "entrenador__whatsapp").get(pk=pk)
@@ -713,17 +717,23 @@ def atender(pk, ahora=None):
                 return []
             parte = _parte_de(r, ahora)
             parte.entrenador = r.entrenador
-            salida = Charla(parte, ahora).atender(r.boton, r.texto, "text" if r.tipo in ("button", "interactive") else r.tipo)
+            escrito = r.tipo in ("button", "interactive") or (r.transcrito and r.texto.strip())
+            salida = Charla(parte, ahora).atender(r.boton, r.texto, "text" if escrito else r.tipo)
             r.parte, r.atender = parte, False
             r.save(update_fields=["parte", "atender", "boton"])
-    except Exception:  # noqa: BLE001
-        log.exception("WhatsApp: no se ha podido atender el mensaje %s", pk)
-        if intento < INTENTOS:
-            return []  # lo repesca el programador
+    except Exception as e:  # noqa: BLE001
+        definitivo = isinstance(e, voz.NoSeHaPodido) and e.definitivo
+        if not definitivo:
+            log.exception("WhatsApp: no se ha podido atender el mensaje %s", pk)
+            if intento < INTENTOS:
+                return []  # lo repesca el programador
         Recibido.objects.filter(pk=pk).update(atender=False)
+        r.refresh_from_db(fields=["transcrito"])
+        texto = (str(e) if definitivo
+                 else "No he podido escuchar tu audio. ¿Me lo escribes, por favor?" if r.adjunto and not r.transcrito
+                 else "No he podido apuntar lo último que me has dicho. Apúntalo en la aplicación, por favor.")
         salida = [Mensaje.objects.create(
-            tipo=Mensaje.Tipo.RESPUESTA, telefono=r.telefono, quien=r.entrenador.nombre[:40],
-            texto="No he podido apuntar lo último que me has dicho. Apúntalo en la aplicación, por favor.")]
+            tipo=Mensaje.Tipo.RESPUESTA, telefono=r.telefono, quien=r.entrenador.nombre[:40], texto=texto)]
     for m in salida:
         servicio.despachar(m)
     return salida
@@ -734,6 +744,8 @@ def atender_pendientes(ahora=None):
     ahora = ahora or timezone.now()
     n = 0
     for pk in (Recibido.objects.filter(atender=True, recibido_en__lt=ahora - ESPERA_REPESCA)
+               # Un audio puede llevar unos minutos: mientras, no se escucha dos veces.
+               .exclude(adjunto__gt="", transcrito=False, recibido_en__gt=ahora - voz.ESCUCHANDO)
                .order_by("pk").values_list("pk", flat=True)[:20]):
         atender(pk)
         n += 1
@@ -791,7 +803,7 @@ def conversacion(parte):
     lineas = [{"de": "app", "id": f"m{m.pk}", "texto": m.texto, "cuando": m.creado_en, "estado": m.estado,
                "estado_display": m.get_estado_display(), "error": m.error, "opciones": m.opciones or None,
                "orden": (m.creado_en, 1, m.pk)} for m in parte.mensajes.all()]
-    lineas += [{"de": "entrenador", "id": f"r{r.pk}", "texto": r.texto, "cuando": r.recibido_en,
+    lineas += [{"de": "entrenador", "id": f"r{r.pk}", "texto": voz.a_la_vista(r), "cuando": r.recibido_en,
                 "orden": (r.recibido_en, 0, r.pk)} for r in parte.recibidos.all()]
     lineas.sort(key=lambda x: x.pop("orden"))
     return lineas

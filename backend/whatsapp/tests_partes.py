@@ -14,7 +14,7 @@ from evaluaciones.ia import IANoDisponible
 from scheduling.models import AusenciaJugador, Estado
 from users.models import User
 
-from . import interprete, partes, plantillas, servicio
+from . import interprete, meta, partes, plantillas, servicio, voz
 from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Parte, Recibido
 from .tests import MADRE, Base as BaseWhatsApp
 
@@ -45,6 +45,10 @@ class Base(BaseWhatsApp):
         super().setUp()
         self.ahora = momento(MIE, 17, 30)
         for p in (mock.patch("django.utils.timezone.now", side_effect=self._reloj),
+                  # Los «por defecto, ahora» guardan la función de verdad: también con el reloj de la prueba
+                  # (si no, el día en que pasa la prueba decide si el mensaje «ya puede salir»).
+                  *(mock.patch.object(campo, "_get_default", lambda: timezone.now())
+                    for campo in (Mensaje._meta.get_field("salir_desde"), Recibido._meta.get_field("recibido_en"))),
                   mock.patch.object(partes, "en_segundo_plano", side_effect=partes.atender),
                   mock.patch.object(interprete, "leer", side_effect=self._leer)):
             p.start()
@@ -365,10 +369,10 @@ class ConversacionTests(Base):
         self.assertIn("no puedo leer lo que escribes", t)
         self.assertEqual(len(self.ultimo().opciones["botones"]), 2)
 
-    def test_audios_y_fotos(self):
+    def test_fotos(self):
         self.preguntar()
-        self.llega({"type": "audio", "audio": {"id": "1"}})
-        self.assertIn("Solo puedo leer mensajes escritos", self.ultimo().texto)
+        self.llega({"type": "image", "image": {"id": "1"}})
+        self.assertIn("Entiendo los mensajes escritos y los audios, pero no las fotos", self.ultimo().texto)
 
     def test_otra_cosa(self):
         self.preguntar()
@@ -568,6 +572,80 @@ class FallosTests(Base):
         Ajustes.objects.update(modo="SIMULACION")
         self.preguntar()
         self.assertEqual((self.enviados(), self.ultimo().estado), ([], "SIMULADO"))
+
+
+class NotasDeVozTests(Base):
+    """17/12: un audio se pasa a texto en el servidor y sigue como si lo
+    hubiera escrito: se le repite lo entendido y no se guarda hasta que dice que sí."""
+
+    def setUp(self):
+        super().setUp()
+        self.oidos, self.dice = [], ""
+        for p in (mock.patch.object(meta, "bajar", return_value=b"ogg"),
+                  mock.patch.object(voz, "escuchar", side_effect=self._escuchar)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _escuchar(self, contenido, idioma="es", nombres=()):
+        self.oidos.append((contenido, idioma, list(nombres)))
+        if isinstance(self.dice, Exception):
+            raise self.dice
+        return self.dice
+
+    def habla(self, dice, *lecturas):
+        self.dice, self.lecturas = dice, list(lecturas)
+        self.llega({"type": "audio", "audio": {"id": "audio1", "mime_type": "audio/ogg; codecs=opus", "voice": True}})
+        return self.ultimo().texto
+
+    def test_se_escucha_y_se_le_repite_antes_de_guardar(self):
+        self.preguntar()
+        t = self.habla("Eva no viene mañana", lee("cambios", cambio(self.eva)))
+        self.assertEqual(self.leidos[0][0], "Eva no viene mañana")
+        ((contenido, idioma, nombres),) = self.oidos
+        self.assertEqual((contenido, idioma), (b"ogg", "es"))
+        self.assertIn("Eva Ruiz", nombres)  # para que escriba bien los nombres de los suyos
+        self.assertIn("• Eva Ruiz falta mañana, jueves 17", t)
+        self.assertEqual(self.de(self.eva), [])
+        self.toca("Sí, guárdalo")
+        self.assertEqual(len(self.de(self.eva)), 1)
+        r = Recibido.objects.get(tipo="audio")
+        self.assertEqual((r.adjunto, r.transcrito, r.texto), ("audio1", True, "Eva no viene mañana"))
+        self.assertIn("🎤 Eva no viene mañana", [x["texto"] for x in partes.conversacion(self.parte())])
+
+    def test_si_no_dice_nada(self):
+        self.preguntar()
+        self.assertIn("No he entendido el audio", self.habla(""))
+        self.assertEqual(self.leidos, [])
+
+    def test_si_es_muy_largo_se_le_dice_enseguida(self):
+        self.preguntar()
+        t = self.habla(voz.NoSeHaPodido("Tu audio dura más de 3 minutos y no lo puedo escuchar.", definitivo=True))
+        self.assertIn("dura más de 3 minutos", t)
+        self.assertFalse(Recibido.objects.filter(atender=True).exists())
+
+    def test_si_no_se_puede_escuchar_se_repesca_y_a_la_tercera_se_le_dice(self):
+        self.preguntar()
+        with self.assertLogs("whatsapp", "ERROR"):
+            self.habla(voz.NoSeHaPodido("x"))
+        self.ahora = momento(MIE, 17, 34)
+        self.assertEqual(partes.atender_pendientes(), 0)  # puede seguir escuchándolo
+        self.ahora = momento(MIE, 17, 45)
+        with self.assertLogs("whatsapp", "ERROR"):
+            self.assertEqual(partes.atender_pendientes(), 1)
+            self.assertTrue(Recibido.objects.filter(atender=True).exists())
+            partes.atender_pendientes()
+        self.assertFalse(Recibido.objects.filter(atender=True).exists())
+        self.assertIn("No he podido escuchar tu audio", self.ultimo().texto)
+        self.assertEqual(len(self.oidos), 3)
+
+    def test_a_la_segunda_sale_bien(self):
+        self.preguntar()
+        with self.assertLogs("whatsapp", "ERROR"):
+            self.habla(voz.NoSeHaPodido("x"))
+        self.dice, self.lecturas = "Vienen todos", [lee("vienen_todos")]
+        self.ahora = momento(MIE, 17, 45)
+        partes.atender_pendientes()
+        self.assertEqual(self.parte().paso, P.HECHO)
 
 
 class FormaTests(Base):

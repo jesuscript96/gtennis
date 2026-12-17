@@ -1,6 +1,7 @@
 """Lo que se habla con Meta (Cloud API de WhatsApp). Solo red: qué se manda y a
 quién se decide en `servicio`."""
 import logging
+from urllib.parse import urlparse
 
 import requests
 from django.conf import settings
@@ -91,6 +92,26 @@ def _pedir(metodo, ruta, **kw):
     log.warning("WhatsApp: %s %s → %s %s %s", metodo, ruta.split("/")[-1], r.status_code, codigo, detalle[:200])
     pasajero = codigo in PASAJEROS or r.status_code == 429 or r.status_code >= 500
     raise MetaError(motivo(codigo, detalle), codigo=codigo, reintentar=pasajero)
+
+
+# De dónde da Meta los archivos que manda la gente: solo ahí va la clave.
+SERVIDORES_DE_ARCHIVOS = (".fbsbx.com", ".facebook.com", ".fbcdn.net", ".whatsapp.net")
+
+
+def bajar(adjunto):
+    """Un archivo que ha mandado alguien (una nota de voz). Meta da primero una
+    dirección que caduca en minutos y luego el archivo, con la misma clave."""
+    url = str(_pedir("GET", adjunto).get("url") or "")
+    servidor = urlparse(url).hostname or ""
+    if not url.startswith("https://") or not servidor.endswith(SERVIDORES_DE_ARCHIVOS):
+        raise MetaError("Meta no ha dado el archivo.")
+    try:
+        r = requests.get(url, headers={"Authorization": f"Bearer {settings.WHATSAPP_TOKEN}"}, timeout=ESPERA)
+    except requests.RequestException as e:
+        raise MetaError("No se ha podido bajar el archivo de Meta.", reintentar=True) from e
+    if not r.ok:
+        raise MetaError(f"Meta no ha dado el archivo ({r.status_code}).", reintentar=True)
+    return r.content
 
 
 def subir_pdf(nombre, contenido):

@@ -225,6 +225,10 @@ class Recibido(models.Model):
     nombre_perfil = models.CharField(max_length=80, blank=True)
     tipo = models.CharField(max_length=20)
     texto = models.TextField(blank=True)
+    # Una nota de voz: su identificador en Meta, y si ya está pasada a texto
+    # (entonces `texto` es lo que dice; el audio no se guarda).
+    adjunto = models.CharField(max_length=100, blank=True)
+    transcrito = models.BooleanField(default=False)
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name="+")
     entrenador = models.ForeignKey("academy.Entrenador", on_delete=models.SET_NULL, null=True, blank=True,

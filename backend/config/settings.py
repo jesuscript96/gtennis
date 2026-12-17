@@ -217,3 +217,9 @@ WHATSAPP_APP_ID = os.environ.get("WHATSAPP_APP_ID", "")
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
 WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v25.0")
+# Las notas de voz se pasan a texto en el propio servidor (Whisper), sin
+# mandarlas a ningún otro servicio. En la imagen de Fly el modelo va dentro
+# (ver Dockerfile); en local, "small" se baja la primera vez. WHISPER_PYTHON:
+# otro Python que tenga faster-whisper, si no es el de Django (en local).
+WHISPER_MODELO = os.environ.get("WHISPER_MODELO", "small")
+WHISPER_PYTHON = os.environ.get("WHISPER_PYTHON", "")

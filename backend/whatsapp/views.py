@@ -18,7 +18,7 @@ from academy.permissions import es_administracion, es_direccion
 
 from scheduling.corte import DOMINGO, corte
 
-from . import meta, partes, plantillas, servicio
+from . import meta, partes, plantillas, servicio, voz
 from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Parte, Recibido
 from .telefonos import TelefonoMalo, bonito, normalizar, sugerido
 
@@ -344,7 +344,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
             "recibidos": [{
                 "id": r.id, "telefono": bonito(r.telefono), "enlace": f"https://wa.me/{r.telefono}" if r.telefono else "",
                 "jugador": r.jugador_id, "jugador_nombre": r.jugador.nombre if r.jugador else None,
-                "perfil": r.nombre_perfil, "texto": r.texto, "recibido_en": r.recibido_en,
+                "perfil": r.nombre_perfil, "texto": voz.a_la_vista(r), "recibido_en": r.recibido_en,
                 "reenviar": r.reenviar, "reenviado_en": r.reenviado_en,
             } for r in recibidos[:100]],
         })

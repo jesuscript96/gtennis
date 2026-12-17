@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from scheduling.corte import cerrado
 
-from . import meta, plantillas
+from . import meta, plantillas, voz
 from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Recibido
 from .telefonos import bonito
 
@@ -458,6 +458,7 @@ def recibir(m, perfil=""):
     r, nuevo = Recibido.objects.get_or_create(wamid=(m.get("id") or "")[:200], defaults={
         "telefono": telefono, "usuario_meta": str(m.get("from_user_id") or "")[:80],
         "nombre_perfil": str(perfil or "")[:80], "tipo": (m.get("type") or "")[:20], "texto": _texto_de(m),
+        "adjunto": voz.adjunto_de(m),
         "jugador": None if ent else jugador, "entrenador": ent, "boton": _boton_de(m), "respuesta_a": previo, "recibido_en": _hora(m.get("timestamp"))})
     if not nuevo or r.tipo in ("reaction", "system", "unsupported"):
         return r
@@ -481,6 +482,8 @@ def recibir(m, perfil=""):
             _contestar(r, "generica", idioma)
         r.reenviar = True
     r.save(update_fields=["reenviar"])
+    if r.adjunto:  # una nota de voz: el correo a gestion@ esperará a lo que dice
+        voz.en_segundo_plano(r.pk, idioma.lower(), [r.jugador.nombre] if r.jugador else ())
     return r
 
 
@@ -505,12 +508,18 @@ def reenviar_recibidos():
         return 0
     n = 0
     for r in (Recibido.objects.filter(reenviar=True, reenviado_en__isnull=True, reenvio_intentos__lt=5)
+              # Un audio que aún se está escuchando: luego, con lo que dice.
+              .exclude(adjunto__gt="", transcrito=False, recibido_en__gt=timezone.now() - voz.ESCUCHANDO)
               .select_related("jugador__entrenador_responsable", "respuesta_a").order_by("pk")[:20]):
         Recibido.objects.filter(pk=r.pk).update(reenvio_intentos=F("reenvio_intentos") + 1)
         contacto = Contacto.objects.filter(telefono=r.telefono, jugador=r.jugador).first() if r.telefono else None
         quien = (contacto.quien if contacto else "") or r.nombre_perfil or "Alguien"
         de = f"{quien} (familia de {r.jugador.nombre})" if r.jugador else quien
-        lineas = [f"{de} ha contestado por WhatsApp:", "", r.texto or "(sin texto)", ""]
+        if r.transcrito:
+            lineas = [f"{de} ha mandado un audio por WhatsApp. Dice (pasado a texto automáticamente, puede "
+                      "tener algún error):", "", r.texto or "(no se entiende nada)", ""]
+        else:
+            lineas = [f"{de} ha contestado por WhatsApp:", "", r.texto or "(sin texto)", ""]
         if r.respuesta_a and r.respuesta_a.texto:
             lineas += [f"Contestaba a: {r.respuesta_a.get_tipo_display().lower()} del "
                        f"{timezone.localtime(r.respuesta_a.creado_en):%d/%m/%Y}.", ""]
