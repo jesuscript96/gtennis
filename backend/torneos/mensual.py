@@ -209,7 +209,7 @@ TEXTOS = {
         "adjunto": "Os adjuntamos también el calendario en PDF.",
         "dudas": "Si tenéis cualquier duda, responded a este correo: le llegará a su head coach y a la dirección deportiva.",
         "firma": "Un saludo,\nDirección deportiva · G Tenis",
-        "lugar": "Lugar", "fechas": "Fechas", "acompana": "Acompaña",
+        "lugar": "Lugar", "fechas": "Fechas",
     },
     "EN": {
         "hola": "Hello,",
@@ -220,7 +220,7 @@ TEXTOS = {
         "adjunto": "The calendar is also attached as a PDF.",
         "dudas": "If you have any questions, just reply to this email: it will reach their head coach and our sports management team.",
         "firma": "Kind regards,\nSports management · G Tenis",
-        "lugar": "Venue", "fechas": "Dates", "acompana": "Coach travelling",
+        "lugar": "Venue", "fechas": "Dates",
     },
 }
 
@@ -255,7 +255,6 @@ def mensaje(correo):
             "fechas": pdf.rango(f["fecha_inicio"], f["fecha_fin"], idioma),
             "previa": (f'{t["previa"]}: {pdf.rango(f["qualy_inicio"], f.get("qualy_fin") or f["qualy_inicio"], idioma)}'
                        if f.get("qualy_inicio") else ""),
-            "acompana": ", ".join(f.get("acompanantes") or []) or f.get("acompanante_nota") or "",
             "confirmado": f["confirmado"], "cierre": cierre,
             "borrado": (f'{t["borrado"]} {pdf.fecha_corta(f["fecha_borrado"], idioma)}'
                         if f.get("fecha_borrado") and _fecha(f["fecha_borrado"]) >= hoy else ""),
@@ -288,8 +287,6 @@ def _texto_plano(d, tx, t):
                       + ("  ◀" if c["clase"] == "abierta" else ""))
         if f["borrado"]:
             lineas.append(f"  {f['borrado']}")
-        if f["acompana"]:
-            lineas.append(f"  {tx['acompana']}: {f['acompana']}")
         lineas.append("")
     if d["normas"]:
         lineas += [t["normas"].upper(), ""]

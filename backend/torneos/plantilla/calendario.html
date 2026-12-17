@@ -84,8 +84,6 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
   background: var(--fondo); border: 0.6pt solid var(--linea); color: var(--gris); }
 .chip.circ { background: var(--arcilla-clara); border-color: var(--arcilla-clara); color: var(--arcilla-osc); }
 .chip.sup { background: #eef1f7; border-color: #dde3ee; color: #3b5a8a; }
-.acomp { margin-top: 3pt; font-size: 8.5pt; color: var(--gris); }
-.acomp b { color: var(--tinta); font-weight: 600; }
 .torneo .lado { width: 47mm; }
 .estado { display: inline-block; font: 600 7pt "Inter"; letter-spacing: 0.1em; text-transform: uppercase;
   padding: 2pt 7pt; border-radius: 99pt; background: var(--verde-claro); color: var(--verde); }
@@ -162,7 +160,6 @@ h1, h2, h3 { font-family: "Fraunces"; font-weight: 600; margin: 0; letter-spacin
         {% if x.previa %}<span class="chip">{{ x.previa }}</span>{% endif %}
         {% if x.fines %}<span class="chip">{{ x.fines }}</span>{% endif %}
       </div>
-      {% if x.acompana %}<div class="acomp">{{ t.acompana }}: <b>{{ x.acompana }}</b></div>{% endif %}
     </td>
     <td class="lado">
       <span class="estado{% if not x.confirmado %} pend{% endif %}">{% if x.confirmado %}{{ t.confirmado }}{% else %}{{ t.por_confirmar }}{% endif %}</span>

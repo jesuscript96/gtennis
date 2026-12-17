@@ -27,7 +27,6 @@
           <div style="font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:1.25;margin-top:3px;">{{ x.nombre }}</div>
           {% if x.lugar or x.circuito %}<div style="font-size:13px;color:#6f6b64;margin-top:3px;">{{ x.lugar }}{% if x.lugar and x.circuito %} · {% endif %}{{ x.circuito }}</div>{% endif %}
           {% if x.previa %}<div style="font-size:13px;color:#6f6b64;margin-top:2px;">{{ x.previa }}</div>{% endif %}
-          {% if x.acompana %}<div style="font-size:13px;color:#6f6b64;margin-top:2px;">{{ tx.acompana }}: <b style="color:#1f1e1d;">{{ x.acompana }}</b></div>{% endif %}
           <div style="margin-top:8px;">
             <span style="display:inline-block;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;padding:3px 9px;border-radius:99px;{% if x.confirmado %}background:#e3efe8;color:#2f6b4f;{% else %}background:#fbefd9;color:#a86d12;{% endif %}">{% if x.confirmado %}{{ t.confirmado }}{% else %}{{ t.por_confirmar }}{% endif %}</span>
           </div>

@@ -3,7 +3,8 @@ página y el que va adjunto en el correo mensual a la familia.
 
 Se maqueta en HTML (`plantilla/calendario.html`) y WeasyPrint lo pasa a PDF,
 con las fuentes y fotos del informe de rendimiento (`evaluaciones/informe`).
-Lo que no es para la familia (las notas internas) no sale.
+Lo que no es para la familia no sale: ni las notas internas ni, desde el
+17/12/2026, los entrenadores que van al torneo.
 """
 import re
 from datetime import date
@@ -41,7 +42,7 @@ TEXTOS = {
         "confirmado": "Confirmado", "por_confirmar": "Por confirmar",
         "inscripcion_hasta": "Inscripción hasta", "inscripcion_cerrada": "Inscripción cerrada", "sin_fecha": "Inscripción: sin fecha",
         "borrado": "Retirarse sin coste hasta el", "previa": "Previa", "fines": "Solo fines de semana",
-        "acompana": "Acompaña", "vacio": "No tiene torneos por delante en estas fechas.",
+        "vacio": "No tiene torneos por delante en estas fechas.",
         "normas": "Normas de torneos de G Tenis", "generado": "Generado el",
         "leyenda": "«Por confirmar»: el club aún está revisando esa inscripción.",
         "desde": "Torneos desde el {fecha}", "meses_correo": "Torneos de {meses}",
@@ -56,7 +57,7 @@ TEXTOS = {
         "confirmado": "Confirmed", "por_confirmar": "To be confirmed",
         "inscripcion_hasta": "Entries until", "inscripcion_cerrada": "Entries closed", "sin_fecha": "Entry deadline: not set",
         "borrado": "Withdraw free of charge until", "previa": "Qualifying", "fines": "Weekends only",
-        "acompana": "Coach travelling", "vacio": "No upcoming tournaments for these dates.",
+        "vacio": "No upcoming tournaments for these dates.",
         "normas": "G Tenis tournament rules", "generado": "Generated on",
         "leyenda": "“To be confirmed”: the club is still reviewing that entry.",
         "desde": "Tournaments from {fecha}", "meses_correo": "Tournaments in {meses}",
@@ -159,13 +160,12 @@ def datos(jugador_ficha, filas, idioma="ES", subtitulo=None, normas="", foto="")
         previa = ""
         if f.get("qualy_inicio"):
             previa = f'{t["previa"]}: {rango(f["qualy_inicio"], f.get("qualy_fin") or f["qualy_inicio"], idioma)}'
-        acompana = ", ".join(f.get("acompanantes") or []) or f.get("acompanante_nota") or ""
         actual["torneos"].append({
             "nombre": f["nombre"], "lugar": f.get("lugar") or "", "circuito": f.get("circuito") or "",
             "nivel": f.get("nivel") or "", "superficie": f.get("superficie") or "",
             "categorias": f.get("categorias") or [], "previa": previa,
             "fines": t["fines"] if f.get("solo_fines_semana") else "",
-            "acompana": acompana, "fecha": _bloque_fecha(f, idioma),
+            "fecha": _bloque_fecha(f, idioma),
             "confirmado": f["confirmado"], "cierre": _cierre(f, t, idioma, hoy),
             "borrado": (f'{t["borrado"]} {fecha_corta(f["fecha_borrado"], idioma)}'
                         if f.get("fecha_borrado") and _fecha(f["fecha_borrado"]) >= hoy else ""),
