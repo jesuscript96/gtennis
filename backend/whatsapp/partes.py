@@ -168,13 +168,16 @@ def _de_cambio(c):
 
 
 def sus_jugadores(entrenador):
-    """Los de su columna de Grupos (los gestiona o comparte la gestión). Ni los
-    de Competición de tardes, que no salen en el cuadrante, ni los invitados, ni
-    quien ya se ha ido."""
-    return (Jugador.objects.filter(activo=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=timezone.localdate()))
-            .filter(Q(entrenador_responsable=entrenador) | Q(cogestores=entrenador))
-            .exclude(escuela__solo_informes=True).filter(invitaciones__isnull=True).distinct().order_by("nombre"))
+    """Los de su columna de Grupos (los gestiona o comparte la gestión); quien
+    gestiona a todos (dirección: Sergio, Iván), toda la academia, como en la
+    aplicación. Ni los de Competición de tardes, que no salen en el cuadrante,
+    ni los invitados, ni quien ya se ha ido."""
+    qs = (Jugador.objects.filter(activo=True)
+          .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=timezone.localdate()))
+          .exclude(escuela__solo_informes=True).filter(invitaciones__isnull=True))
+    if not entrenador.gestiona_todos_jugadores:
+        qs = qs.filter(Q(entrenador_responsable=entrenador) | Q(cogestores=entrenador))
+    return qs.distinct().order_by("nombre")
 
 
 def les_toca(fecha):
@@ -192,6 +195,8 @@ class Situacion:
 
     def __init__(self, parte, toca=None):
         self.parte, self.fecha = parte, parte.fecha
+        # Dirección habla de cualquiera: no se le pregunta por «los demás».
+        self.toda = parte.entrenador.gestiona_todos_jugadores
         self.suyos = {j.pk: j for j in sus_jugadores(parte.entrenador)}
         toca = les_toca(parte.fecha) if toca is None else toca
         self.les_toca = [j for j in self.suyos.values() if j.pk in toca]
@@ -322,6 +327,9 @@ class Charla:
         return pregunta, botones
 
     def _p_dime(self):
+        if self.sit.toda:
+            return ("Dime qué hay que apuntar, de quien sea. Por ejemplo: «Eva Ruiz tiene médico y llega a las 11» "
+                    "o «Luis Gil sí viene».", {})
         if self.parte.propuesta.get("modo") == "viene" and self.sit.faltan:
             return ("¿Quién sí viene? Tócale en la lista o escríbeme qué hay que cambiar, por ejemplo: «Luis sí viene» "
                     "o «Ana falta solo por la mañana».", self._elegir(self.sit.faltan))
@@ -347,6 +355,8 @@ class Charla:
         return f"{texto}\n\n¿Lo guardo?", self._botones(("si", "Sí, guárdalo"), ("no", "No"))
 
     def _p_hecho(self):
+        if self.sit.toda:
+            return f"Perfecto, {self.nombre}. Si hay algo más, escríbemelo por aquí.", {}
         faltan = self.sit.faltan
         como = (f"para {self.dia}, faltan {_lista(map(self.sit.nombre, faltan))}" if len(faltan) > 1 else
                 f"para {self.dia}, falta {self.sit.nombre(faltan[0])}" if faltan else
@@ -595,7 +605,7 @@ class Charla:
                 _apuntar(c, self.parte.entrenador, self.sit.suyos[c["jugador"]])
         self.parte.guardado = [*self.parte.guardado, *cambios]
         self.sit = Situacion(self.parte)
-        self._pasar(P.HECHO if resto or not self.sit.por_saber else P.RESTO, antes="Guardado.")
+        self._pasar(P.HECHO if resto or self.sit.toda or not self.sit.por_saber else P.RESTO, antes="Guardado.")
 
 
 def _apuntar(c, entrenador, jugador):
@@ -654,7 +664,8 @@ def preguntar(ahora=None):
         return 0
     toca, n = les_toca(fecha), 0
     for ent in quienes:
-        if esta_fuera(ent, fecha) or not any(j.pk in toca for j in sus_jugadores(ent)):
+        # Dirección no recibe la pregunta de la tarde: le tocaría toda la academia.
+        if ent.gestiona_todos_jugadores or esta_fuera(ent, fecha) or not any(j.pk in toca for j in sus_jugadores(ent)):
             continue
         try:
             with transaction.atomic():
@@ -775,7 +786,11 @@ def ensayar(entrenador, usuario):
     fecha = next((d for d in (manana + i * UN_DIA for i in range(7)) if suyos & les_toca(d)), manana)
     with transaction.atomic():
         parte = Parte.objects.create(entrenador=entrenador, fecha=fecha, ensayo=True, ensayado_por=usuario)
-        Charla(parte).abrir()
+        c = Charla(parte)
+        if entrenador.gestiona_todos_jugadores:  # a dirección no se le pregunta: escribe él
+            c._pasar(P.DIME, {"modo": "falta"}, antes=f"Hola, {c.nombre}.")
+        else:
+            c.abrir()
         parte.save()
     return parte
 

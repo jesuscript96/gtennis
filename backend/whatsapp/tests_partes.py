@@ -529,6 +529,44 @@ class PorSuCuentaTests(Base):
         self.assertFalse(Parte.objects.exists())
 
 
+class DireccionTests(Base):
+    """17/12: quien gestiona a todos (Sergio, Iván) habla de cualquier jugador
+    de la academia, como en la aplicación, y no se le pregunta por «los demás»."""
+
+    def setUp(self):
+        super().setUp()
+        self.ent.gestiona_todos_jugadores = True
+        self.ent.save()
+        self.rosa = Jugador.objects.create(nombre="Rosa Mir", entrenador_responsable=Entrenador.objects.create(nombre="Otro"))
+
+    def test_apunta_la_falta_de_cualquiera(self):
+        self.ahora = momento(MIE, 13, 0)
+        t = self.escribe("Rosa no viene mañana", lee("cambios", cambio(self.rosa)))
+        self.assertIn("Rosa Mir", [n for _, n, _ in self.leidos[0][1]["jugadores"]])
+        self.assertIn("• Rosa Mir falta mañana, jueves 17", t)
+        self.assertEqual(self.de(self.rosa), [])  # hasta que no dice que sí, nada
+        t = self.toca("Sí, guárdalo")
+        self.assertEqual(t, "Guardado. Perfecto, Patricio. Si hay algo más, escríbemelo por aquí.")
+        (f,) = self.de(self.rosa)
+        self.assertEqual((f.declarada_por, f.creada_por), (self.ent, self.u_ent))
+        self.assertEqual(self.parte().paso, P.HECHO)
+
+    def test_no_recibe_la_pregunta_de_la_tarde(self):
+        self.assertEqual(self.preguntar(), 0)
+
+    def test_si_escribe_algo_suelto_no_le_saca_la_lista(self):
+        self.ahora = momento(MIE, 13, 0)
+        t = self.escribe("hola", lee("otro"))
+        self.assertIn("Dime qué hay que apuntar, de quien sea", t)
+        self.assertFalse(self.ultimo().opciones)
+
+    def test_ensayo(self):
+        p = partes.ensayar(self.ent, self.u_ent)
+        (linea,) = partes.conversacion(p)
+        self.assertTrue(linea["texto"].startswith("Hola, Patricio. Dime qué hay que apuntar"))
+        self.assertEqual(self.enviados(), [])
+
+
 class FallosTests(Base):
     def test_si_se_corta_lo_repesca_el_programador(self):
         self.preguntar()

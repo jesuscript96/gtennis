@@ -273,7 +273,8 @@ class WhatsAppViewSet(viewsets.ViewSet):
         for e in Entrenador.objects.filter(activo=True).select_related("whatsapp").order_by("nombre"):
             suyos = partes.sus_jugadores(e).count()
             c = getattr(e, "whatsapp", None)
-            if not suyos and c is None:
+            # Dirección (gestiona a todos) sale solo si tiene el móvil puesto.
+            if c is None and (not suyos or e.gestiona_todos_jugadores):
                 continue
             out.append({
                 "id": e.id, "nombre": e.nombre, "jugadores": suyos, "telefono": bonito(c.telefono) if c else "",
