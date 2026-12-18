@@ -197,16 +197,30 @@ export const saveConfig = (body) =>
 export const getAhora = () => req("/ahora/");
 export const getTabla = (id) => req(`/semanas/${id}/tabla/`);
 export const getPanel = (id, dia) => req(`/semanas/${id}/panel/?dia=${dia}`);
+// Un entrenador, una sola pista por franja (18/12/2026). Si ya tiene otra a esa
+// hora el servidor contesta 409: se pregunta si se le traslada.
+async function conTraslado(path, body) {
+  try {
+    return await req(path, { method: "POST", body: JSON.stringify(body) });
+  } catch (e) {
+    if (e.status !== 409 || !e.cuerpo?.pregunta_traslado) throw e;
+    const { confirmar } = await import("./preguntar");
+    const si = await confirmar(
+      `${e.cuerpo.error}\n\nUn entrenador solo puede tener una pista a la misma hora. Si sigues, ${e.cuerpo.consecuencia}`,
+      { si: "Trasladar" });
+    if (!si) return null;
+    return req(path, { method: "POST", body: JSON.stringify({ ...body, trasladar: true }) });
+  }
+}
 export const swapAsignacion = (a, b, campo) =>
-  req("/asignaciones/swap/", { method: "POST", body: JSON.stringify({ a, b, campo }) });
+  conTraslado("/asignaciones/swap/", { a, b, campo });
 export const manualAssign = (body) =>
   req("/asignaciones/manual_assign/", { method: "POST", body: JSON.stringify(body) });
 export const moverAsignacion = (body) =>
   req("/asignaciones/mover/", { method: "POST", body: JSON.stringify(body) });
 export const moverPista = (body) =>
   req("/asignaciones/mover_pista/", { method: "POST", body: JSON.stringify(body) });
-export const setCoach = (body) =>
-  req("/asignaciones/set_coach/", { method: "POST", body: JSON.stringify(body) });
+export const setCoach = (body) => conTraslado("/asignaciones/set_coach/", body);
 export const removeAsignacion = (id) =>
   req(`/asignaciones/${id}/`, { method: "DELETE" });
 

@@ -793,6 +793,47 @@ class DisponibilidadEntrenadorViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
+def _pistas_del_entrenador(semana_id, dia, turno_id, entrenador_id, salvo=()):
+    """Las pistas en las que ya está ese entrenador en esa franja, sin contar
+    las de `salvo`."""
+    if not entrenador_id:
+        return []
+    vistas = {}
+    for a in Asignacion.objects.filter(
+        semana_id=semana_id, dia=dia, turno_id=turno_id, entrenador_id=entrenador_id,
+    ).exclude(pista_id__in=list(salvo)).select_related("pista__sede").order_by(
+        "pista__sede__nombre", "pista__numero"
+    ):
+        vistas.setdefault(a.pista_id, a.pista)
+    return list(vistas.values())
+
+
+def _bloquear_semana(semana_id):
+    """Dirección toca el cuadrante a la vez desde varios ordenadores: quien
+    pone entrenadores espera a que acabe el otro. Dentro de una transacción."""
+    Semana.objects.select_for_update(no_key=True).filter(pk=semana_id).first()
+
+
+def _preguntar_traslado(choques):
+    """Un entrenador, una sola pista por franja (18/12/2026), aunque luego
+    atienda también la de al lado. Si ya tiene otra a esa hora no se le pone en
+    las dos: se contesta 409 y la pantalla pregunta si se le traslada (la misma
+    petición con `trasladar`). `choques`: [(entrenador, turno, pistas)]."""
+    def lista(pistas):
+        return " y ".join(f"la pista {p.numero} ({p.sede.nombre})" for p in pistas)
+
+    def quedan(turno, pistas):
+        return (f"{lista(pistas)} {'se queda' if len(pistas) == 1 else 'se quedan'}"
+                f" sin entrenador en {turno.codigo}")
+
+    return Response({
+        "error": " ".join(f"{quien.nombre} ya está en {lista(pistas)} en {turno.codigo}."
+                          for quien, turno, pistas in choques),
+        "pregunta_traslado": True,
+        "consecuencia": " y ".join(quedan(t, pistas) for _, t, pistas in choques) + ".",
+    }, status=409)
+
+
 class AsignacionViewSet(viewsets.ModelViewSet):
     """Lectura para cualquier autenticado; los cambios a mano del cuadrante
     (swap, mover, manual_assign, set_coach, quitar, soltar) para quien toca el
@@ -863,8 +904,26 @@ class AsignacionViewSet(viewsets.ModelViewSet):
         b_id = request.data.get("b")
         campo = request.data.get("campo", "jugador")
         with transaction.atomic():
+            _bloquear_semana(Asignacion.objects.filter(
+                pk=a_id).values_list("semana_id", flat=True).first())
             A = Asignacion.objects.select_for_update().get(pk=a_id)
             B = Asignacion.objects.select_for_update().get(pk=b_id)
+            sobran = []
+            if campo == "entrenador" and A.entrenador_id != B.entrenador_id:
+                # Cada uno llega a la franja del otro: si allí ya tiene otra
+                # pista, acabaría en dos a la vez.
+                choques = []
+                for viene, va in ((A, B), (B, A)):
+                    salvo = {va.pista_id}
+                    if (A.dia, A.turno_id) == (B.dia, B.turno_id):
+                        salvo.add(viene.pista_id)
+                    pistas = _pistas_del_entrenador(
+                        va.semana_id, va.dia, va.turno_id, viene.entrenador_id, salvo)
+                    if pistas:
+                        choques.append((viene.entrenador, va.turno, pistas))
+                        sobran.append((va, [p.id for p in pistas]))
+                if choques and not request.data.get("trasladar"):
+                    return _preguntar_traslado(choques)
             registrar(A.semana_id,
                       f"Intercambiar {A.jugador if campo == 'jugador' else A.entrenador or 'entrenador'}"
                       f" y {B.jugador if campo == 'jugador' else B.entrenador or 'entrenador'}"
@@ -872,6 +931,10 @@ class AsignacionViewSet(viewsets.ModelViewSet):
 
             if campo == "entrenador":
                 ca, cb = A.entrenador_id, B.entrenador_id
+                for va, pistas in sobran:
+                    Asignacion.objects.filter(
+                        semana=va.semana, dia=va.dia, turno=va.turno, pista_id__in=pistas
+                    ).update(entrenador=None, manual=True)
                 Asignacion.objects.filter(
                     semana=A.semana, dia=A.dia, turno=A.turno, pista=A.pista
                 ).update(entrenador=cb, manual=True)
@@ -1158,9 +1221,14 @@ class AsignacionViewSet(viewsets.ModelViewSet):
         se le quita además de la pista de la que viene, que es lo que convierte
         el arrastre de una pista a otra en un traslado y no en un duplicado.
 
-        Se puede poner a cualquiera, aunque esa hora ya esté en otra pista o
-        tenga el día declarado libre: desde el cuadrante manda la dirección.
+        Se puede poner a cualquiera, también a quien tiene el día declarado
+        libre: desde el cuadrante manda la dirección. Pero en una sola pista por
+        franja: si ya está en otra, se pregunta y con `trasladar` deja la otra.
         """
+        from django.db import transaction
+
+        from academy.models import Pista
+
         semana_id = request.data.get("semana")
         dia = request.data.get("dia")
         turno_id = request.data.get("turno")
@@ -1171,34 +1239,53 @@ class AsignacionViewSet(viewsets.ModelViewSet):
             return Response({"error": "Faltan parámetros."}, status=400)
         from .historial import registrar
 
-        destino = Asignacion.objects.filter(
-            semana_id=semana_id, dia=dia, turno_id=turno_id, pista_id=pista_id)
-        if not destino.exists():
-            return Response(
-                {"error": "La pista está vacía: coloca primero a los jugadores "
-                          "y después al entrenador."},
-                status=409,
-            )
-        quien = Entrenador.objects.filter(pk=entrenador_id).first() if entrenador_id else None
-        registrar(semana_id,
-                  f"Quitar el entrenador ({DIAS_TXT[int(dia)]})" if quien is None
-                  else f"Poner a {quien.nombre} ({DIAS_TXT[int(dia)]})",
-                  request.user, request)
-        if desde_pista and str(desde_pista) != str(pista_id):
-            Asignacion.objects.filter(
-                semana_id=semana_id, dia=request.data.get("desde_dia", dia),
-                turno_id=request.data.get("desde_turno", turno_id),
-                pista_id=desde_pista,
-            ).update(entrenador=None, manual=True)
-        n = Asignacion.objects.filter(
-            semana_id=semana_id, dia=dia, turno_id=turno_id, pista_id=pista_id
-        ).update(entrenador_id=entrenador_id, manual=True)
-        if n == 0:
-            return Response(
-                {"error": "La pista está vacía: coloca primero a los jugadores "
-                          "y después al entrenador."},
-                status=409,
-            )
+        dia, turno_id, pista_id = int(dia), int(turno_id), int(pista_id)
+        origen = None   # (día, franja, pista) de la que se le arrastra
+        if desde_pista and int(desde_pista) != pista_id:
+            origen = (int(request.data.get("desde_dia", dia)),
+                      int(request.data.get("desde_turno", turno_id)), int(desde_pista))
+        with transaction.atomic():
+            _bloquear_semana(semana_id)
+            destino = Asignacion.objects.filter(
+                semana_id=semana_id, dia=dia, turno_id=turno_id, pista_id=pista_id)
+            if not destino.exists():
+                return Response(
+                    {"error": "La pista está vacía: coloca primero a los jugadores "
+                              "y después al entrenador."},
+                    status=409,
+                )
+            quien = (Entrenador.objects.filter(pk=entrenador_id).first()
+                     if entrenador_id else None)
+            turno = Turno.objects.get(pk=turno_id)
+            pista = Pista.objects.get(pk=pista_id)
+            otras = _pistas_del_entrenador(
+                semana_id, dia, turno_id, entrenador_id, [pista_id])
+            # La pista de la que se arrastra ya se queda sin él: no se pregunta.
+            sobran = [p for p in otras if (dia, turno_id, p.id) != origen]
+            if sobran and not request.data.get("trasladar"):
+                return _preguntar_traslado([(quien, turno, sobran)])
+
+            cuando = f"({turno.codigo}, {DIAS_TXT[dia]})"
+            if quien is None:
+                que = f"Quitar el entrenador de la pista {pista.numero} {cuando}"
+            elif otras:
+                de = " y ".join(
+                    f"{p.numero}" + ("" if p.sede_id == pista.sede_id else f" de {p.sede.nombre}")
+                    for p in otras)
+                que = f"Pasar a {quien.nombre} de la pista {de} a la {pista.numero} {cuando}"
+            else:
+                que = f"Poner a {quien.nombre} en la pista {pista.numero} {cuando}"
+            registrar(semana_id, que, request.user, request)
+            if origen:
+                Asignacion.objects.filter(
+                    semana_id=semana_id, dia=origen[0], turno_id=origen[1],
+                    pista_id=origen[2],
+                ).update(entrenador=None, manual=True)
+            if sobran:
+                Asignacion.objects.filter(
+                    semana_id=semana_id, dia=dia, turno_id=turno_id, pista__in=sobran,
+                ).update(entrenador=None, manual=True)
+            n = destino.update(entrenador_id=entrenador_id, manual=True)
         return Response({"ok": True, "actualizadas": n})
 
 

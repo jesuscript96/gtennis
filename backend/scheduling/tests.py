@@ -132,16 +132,119 @@ class EntrenadoresPorFranjaTests(AbrirPistaVaciaTests):
         # Blas solo tiene el parte antiguo: sigue libre donde no tiene pista.
         self.assertTrue(panel["Blas"]["franjas"][str(self.t1.id)]["libre"])
 
-    def test_se_puede_forzar_al_que_ya_esta_en_otra_pista(self):
-        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
-                                  pista=self.p2, jugador=self.b)
-        r = self.api.post("/api/asignaciones/set_coach/", {
+    def _poner(self, pista, coach, **extra):
+        return self.api.post("/api/asignaciones/set_coach/", {
             "semana": self.semana.id, "dia": 0, "turno": self.m1.id,
-            "pista": self.p2.id, "entrenador_id": self.coach.id,
+            "pista": pista.id, "entrenador_id": coach.id, **extra,
         }, format="json")
+
+    def _entrenador_en(self, pista, turno=None):
+        return Asignacion.objects.filter(
+            semana=self.semana, dia=0, turno=turno or self.m1, pista=pista,
+        ).first().entrenador
+
+    def _cambios(self):
+        from scheduling.models import CambioSemana
+        return list(CambioSemana.objects.filter(
+            semana=self.semana).values_list("descripcion", flat=True))
+
+    def test_al_que_ya_esta_en_otra_pista_no_se_le_pone_en_las_dos(self):
+        # 18/12/2026: Víctor se quedó en la P1 y la P8 de M2.
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
+                                  pista=self.p2, jugador=self.b, entrenador=self.otro_coach)
+        r = self._poner(self.p2, self.coach)
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(r.json()["pregunta_traslado"])
+        self.assertEqual(r.json()["error"], "Blas ya está en la pista 1 (Prueba) en M1.")
+        self.assertEqual(r.json()["consecuencia"],
+                         "la pista 1 (Prueba) se queda sin entrenador en M1.")
+        # No se ha tocado nada, ni queda un paso vacío en Deshacer.
+        self.assertEqual(self._entrenador_en(self.p1), self.coach)
+        self.assertEqual(self._entrenador_en(self.p2), self.otro_coach)
+        self.assertEqual(self._cambios(), [])
+
+    def test_si_se_acepta_se_le_traslada_y_se_puede_deshacer(self):
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
+                                  pista=self.p2, jugador=self.b, entrenador=self.otro_coach)
+        r = self._poner(self.p2, self.coach, trasladar=True)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(Asignacion.objects.filter(
-            semana=self.semana, dia=0, turno=self.m1, entrenador=self.coach).count(), 2)
+        self.assertIsNone(self._entrenador_en(self.p1))
+        self.assertEqual(self._entrenador_en(self.p2), self.coach)
+        self.assertEqual(self._cambios(), ["Pasar a Blas de la pista 1 a la 2 (M1, lunes)"])
+        self.api.post(f"/api/semanas/{self.semana.id}/deshacer/")
+        self.assertEqual(self._entrenador_en(self.p1), self.coach)
+        self.assertEqual(self._entrenador_en(self.p2), self.otro_coach)
+
+    def test_si_estaba_en_dos_al_trasladarle_deja_las_dos(self):
+        p3 = Pista.objects.create(sede=self.sede, numero=3, superficie="TIERRA")
+        c = Jugador.objects.create(nombre="Carla")
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
+                                  pista=self.p2, jugador=self.b, entrenador=self.coach)
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1, pista=p3, jugador=c)
+        r = self._poner(p3, self.coach)
+        self.assertEqual(r.json()["error"],
+                         "Blas ya está en la pista 1 (Prueba) y la pista 2 (Prueba) en M1.")
+        self.assertEqual(self._poner(p3, self.coach, trasladar=True).status_code, 200)
+        self.assertEqual(
+            [self._entrenador_en(p) for p in (self.p1, self.p2, p3)], [None, None, self.coach])
+
+    def test_a_otra_hora_se_le_pone_sin_preguntar(self):
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.t1,
+                                  pista=self.p2, jugador=self.b)
+        r = self._poner(self.p2, self.coach, turno=self.t1.id)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self._entrenador_en(self.p1), self.coach)
+        self.assertEqual(self._entrenador_en(self.p2, self.t1), self.coach)
+
+    def test_volver_a_ponerle_en_su_pista_no_pregunta(self):
+        self.assertEqual(self._poner(self.p1, self.coach).status_code, 200)
+
+    def test_arrastrarle_desde_otra_franja_tambien_lo_mira(self):
+        # Blas en M1 P1 y en T1 P1; se le arrastra de M1 a la P2 de T1.
+        for pista, jugador, coach in ((self.p1, self.a, self.coach), (self.p2, self.b, None)):
+            Asignacion.objects.create(semana=self.semana, dia=0, turno=self.t1,
+                                      pista=pista, jugador=jugador, entrenador=coach)
+        desde = {"turno": self.t1.id, "desde_pista": self.p1.id, "desde_turno": self.m1.id}
+        self.assertEqual(self._poner(self.p2, self.coach, **desde).status_code, 409)
+        self.assertEqual(self._entrenador_en(self.p1), self.coach)
+        self.assertEqual(
+            self._poner(self.p2, self.coach, trasladar=True, **desde).status_code, 200)
+        self.assertIsNone(self._entrenador_en(self.p1))
+        self.assertIsNone(self._entrenador_en(self.p1, self.t1))
+        self.assertEqual(self._entrenador_en(self.p2, self.t1), self.coach)
+
+    def _franjas_cruzadas(self):
+        """Blas en M1 P1 y T1 P2; Nacho en T1 P1. Cambiar a Blas (M1) por
+        Nacho (T1) dejaría a Blas con dos pistas en T1."""
+        nacho = Asignacion.objects.create(semana=self.semana, dia=0, turno=self.t1,
+                                          pista=self.p1, jugador=self.b, entrenador=self.otro_coach)
+        Asignacion.objects.create(semana=self.semana, dia=0, turno=self.t1,
+                                  pista=self.p2, jugador=self.a, entrenador=self.coach)
+        return {"a": self.asig.id, "b": nacho.id, "campo": "entrenador"}
+
+    def test_intercambiar_entre_franjas_no_le_deja_en_dos_pistas(self):
+        cuerpo = self._franjas_cruzadas()
+        r = self.api.post("/api/asignaciones/swap/", cuerpo, format="json")
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["error"], "Blas ya está en la pista 2 (Prueba) en T1.")
+        self.assertEqual(r.json()["consecuencia"],
+                         "la pista 2 (Prueba) se queda sin entrenador en T1.")
+        self.assertEqual(self._entrenador_en(self.p1), self.coach)
+        self.assertEqual(self._cambios(), [])
+        r = self.api.post("/api/asignaciones/swap/", {**cuerpo, "trasladar": True}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self._entrenador_en(self.p1), self.otro_coach)
+        self.assertEqual(self._entrenador_en(self.p1, self.t1), self.coach)
+        self.assertIsNone(self._entrenador_en(self.p2, self.t1))
+
+    def test_intercambiar_dos_pistas_de_la_misma_franja_no_pregunta(self):
+        otra = Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,
+                                         pista=self.p2, jugador=self.b, entrenador=self.otro_coach)
+        r = self.api.post("/api/asignaciones/swap/", {
+            "a": self.asig.id, "b": otra.id, "campo": "entrenador"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self._entrenador_en(self.p1), self.otro_coach)
+        self.assertEqual(self._entrenador_en(self.p2), self.coach)
 
     def test_arrastrarlo_de_una_pista_a_otra_lo_traslada(self):
         Asignacion.objects.create(semana=self.semana, dia=0, turno=self.m1,

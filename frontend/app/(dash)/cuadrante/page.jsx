@@ -808,7 +808,7 @@ function Inner() {
             {coaches.length > 0 && (
               <>
                 <div className="bench-title sm">Entrenadores por franja</div>
-                <div className="bench-side-hint">Arrástralos a una pista. Se puede forzar a quien ya está en otra pista a esa hora.</div>
+                <div className="bench-side-hint">Arrástralos a una pista. Si ya está en otra a esa hora, te pregunta si lo trasladas.</div>
                 <table className="coach-grid">
                   <thead>
                     <tr><th />{data.turnos.map((t) => <th key={t.id}>{t.codigo}</th>)}</tr>
