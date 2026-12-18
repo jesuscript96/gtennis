@@ -10,19 +10,22 @@ import { fmtLarga } from "../lib/torneos";
 // preparación física (Josep Mari) lo reparte: en Alto rendimiento entre quienes
 // tienen «Evalúa física de Alto rendimiento» y en Competición de tardes entre el
 // equipo de física de tardes. Los demás ven el reparto y sus «Asignados a mí».
+// «Externo» (18/12/2026): hace la física por su cuenta y no sale como pendiente.
 
 // Alto rendimiento primero y después Competición de tardes (10/12/2026).
 const ESCUELAS = [["alto_rendimiento", "Alto rendimiento"], ["tardes", "Competición de tardes"], ["invitado", "Invitados"]];
 
 function pasa(j, filtro, yo) {
   if (filtro === "mios") return j.evaluador?.id === yo;
-  if (filtro === "sin") return !j.evaluador;
+  if (filtro === "sin") return !j.evaluador && !j.externo;
+  if (filtro === "externos") return j.externo;
   return true;
 }
 
-function textoUltima(u) {
+function textoUltima(u, externo) {
+  if (u?.estado === "BORRADOR") return ["A medias", "pend"];
+  if (externo) return ["Externo", "gris"];
   if (!u) return ["Sin evaluar", "gris"];
-  if (u.estado === "BORRADOR") return ["A medias", "pend"];
   return [`Última: ${fmtLarga(u.fecha)}`, "ok"];
 }
 
@@ -35,7 +38,7 @@ function Opciones({ equipo, actual }) {
 function Fila({ j, datos, asignar, guardando }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  const [texto, pill] = textoUltima(j.ultima);
+  const [texto, pill] = textoUltima(j.ultima, j.externo);
   const seguir = j.ultima?.estado === "BORRADOR";
   return (
     <li className="card inf-fila">
@@ -49,19 +52,22 @@ function Fila({ j, datos, asignar, guardando }) {
         {datos.puede_asignar && j.circuito !== "invitado" ? (
           <label className="inf-asignado">
             Lo evalúa:
-            <select value={j.evaluador?.id || ""} disabled={guardando}
+            <select value={j.externo ? "externo" : j.evaluador?.id || ""} disabled={guardando}
               onChange={(e) => asignar([j.id], e.target.value)}>
               <option value="">Sin asignar</option>
               <Opciones equipo={datos.evaluadores[j.circuito]} actual={j.evaluador} />
+              <option value="externo">Externo (la hace por su cuenta)</option>
             </select>
           </label>
         ) : (
-          <span className="inf-asignado">Lo evalúa: <b>{j.evaluador?.nombre || "sin asignar"}</b></span>
+          <span className="inf-asignado">Lo evalúa: <b>{j.externo ? "externo, la hace por su cuenta" : j.evaluador?.nombre || "sin asignar"}</b></span>
         )}
-        <button type="button" className="btn ghost sm"
-          onClick={() => abrirParte(router, j.id, "fisico", seguir ? j.ultima.id : null).catch((e) => setError(e.message))}>
-          {seguir ? "Seguir" : "Evaluar"}
-        </button>
+        {(!j.externo || seguir) && (
+          <button type="button" className="btn ghost sm"
+            onClick={() => abrirParte(router, j.id, "fisico", seguir ? j.ultima.id : null).catch((e) => setError(e.message))}>
+            {seguir ? "Seguir" : "Evaluar"}
+          </button>
+        )}
         {error && <span className="err">{error}</span>}
       </div>
     </li>
@@ -97,14 +103,14 @@ export default function RepartoFisico() {
 
   async function asignar(ids, evaluador) {
     setError(""); setGuardando(true);
-    try { setDatos(await asignarFisico(ids, evaluador ? Number(evaluador) : null)); }
+    try { setDatos(await asignarFisico(ids, evaluador === "externo" ? "externo" : evaluador ? Number(evaluador) : null)); }
     catch (e) { setError(e.message); }
     finally { setGuardando(false); }
   }
 
   if (!datos) return error ? <p className="err">{error}</p> : <p className="msg">Cargando…</p>;
 
-  const opciones = [["mios", "Asignados a mí"], ["todos", "Todos"], ["sin", "Sin asignar"]];
+  const opciones = [["mios", "Asignados a mí"], ["todos", "Todos"], ["sin", "Sin asignar"], ["externos", "Externos"]];
   const cuenta = Object.fromEntries(opciones.map(([k]) => [k, datos.jugadores.filter((j) => pasa(j, k, datos.yo)).length]));
   // Quien reparte entra en los que faltan; los demás, en los suyos.
   const actual = filtro || (datos.puede_asignar ? (cuenta.sin ? "sin" : "todos") : (cuenta.mios ? "mios" : "todos"));
@@ -117,7 +123,8 @@ export default function RepartoFisico() {
         {datos.puede_asignar
           ? <>Elige quién hace la parte física de cada jugador: en <b>Alto rendimiento</b> y en <b>Competición de
             tardes</b> salen las personas de cada equipo. Al asignado le llega un aviso, los recordatorios del
-            informe y lo tiene en «Asignados a mí». Los demás preparadores pueden evaluarle igual.</>
+            informe y lo tiene en «Asignados a mí». Los demás preparadores pueden evaluarle igual. Si hace la
+            física por su cuenta, ponle <b>Externo</b>: deja de salir como pendiente.</>
           : <>Quién hace la parte física de cada jugador. Lo reparte quien coordina la preparación física; en
             «Asignados a mí» tienes los tuyos.</>}
       </p>
@@ -137,7 +144,7 @@ export default function RepartoFisico() {
       {ESCUELAS.map(([c, titulo]) => {
         const lista = visibles.filter((j) => j.circuito === c);
         if (lista.length === 0) return null;
-        const sin = lista.filter((j) => !j.evaluador).map((j) => j.id);
+        const sin = lista.filter((j) => !j.evaluador && !j.externo).map((j) => j.id);
         return (
           <section key={c} className="reparto-escuela">
             <h2 className="reparto-titulo">{titulo} <span className="eval-lista-meta">· {lista.length}</span></h2>

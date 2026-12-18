@@ -31,7 +31,7 @@ const porHacer = (j) => !j.informe && ["primera", "pronto", "vencido"].includes(
 function pasa(j, filtro, yo) {
   if (filtro === "mios") return j.evaluador?.id === yo || !!j.evaluador?.ids?.includes(yo) || j.preparador?.id === yo;
   if (filtro === "sin") return !j.evaluador;
-  if (filtro === "sinfis") return !j.preparador;
+  if (filtro === "sinfis") return !j.preparador && !j.externo;
   if (filtro === "porhacer") return porHacer(j);
   if (filtro === "marcha") return !!j.informe;
   if (filtro === "devueltos") return j.informe?.estado === "DEVUELTO";
@@ -43,12 +43,14 @@ function Parte({ j, parte, titulo, puede }) {
   const [error, setError] = useState("");
   const inf = j.informe;
   const p = inf?.[parte === "tenis" ? "tenis" : "fisica"];
-  const [texto, pill] = textoParte(p, inf?.devuelto_partes.includes(parte));
+  // Hace la física por su cuenta (18/12/2026): no está pendiente de nadie.
+  const externo = parte === "fisico" && j.externo && !p;
+  const [texto, pill] = externo ? ["Externo", "gris"] : textoParte(p, inf?.devuelto_partes.includes(parte));
   return (
     <span className="inf-parte">
       <span className="inf-parte-nombre">{titulo}</span>
       <span className={`pill ${pill}`}>{texto}</span>
-      {puede && (
+      {puede && !externo && (
         <button type="button" className="btn ghost sm"
           onClick={() => abrirParte(router, j.id, parte, p?.id).catch((e) => setError(e.message))}>
           {p ? "Abrir" : "Evaluar"}
@@ -60,24 +62,27 @@ function Parte({ j, parte, titulo, puede }) {
 }
 
 /** Quién hace cada parte: el entrenador del tenis (lo elige quien coordina tardes) y, desde el
- * 19/11/2026, el preparador de la física (lo elige quien coordina la preparación física). */
-function Evaluador({ etiqueta, actual, opciones, puede, onCambiar }) {
+ * 19/11/2026, el preparador de la física (lo elige quien coordina la preparación física).
+ * `externo` (solo en la física, 18/12/2026): true si la hace por su cuenta. */
+function Evaluador({ etiqueta, actual, opciones, puede, onCambiar, externo }) {
   const [error, setError] = useState("");
   if (!puede) {
-    return <span className="inf-asignado">{etiqueta}: <b>{actual?.nombre || "sin asignar"}</b></span>;
+    return <span className="inf-asignado">{etiqueta}: <b>{externo ? "externo" : actual?.nombre || "sin asignar"}</b></span>;
   }
   async function cambiar(e) {
     setError("");
-    try { await onCambiar(e.target.value ? Number(e.target.value) : null); }
+    const v = e.target.value;
+    try { await onCambiar(v === "externo" ? v : v ? Number(v) : null); }
     catch (err) { setError(err.message); }
   }
   const lista = actual && !opciones.some((u) => u.id === actual.id) ? [...opciones, actual] : opciones;
   return (
     <label className="inf-asignado">
       {etiqueta}:
-      <select value={actual?.id || ""} onChange={cambiar}>
+      <select value={externo ? "externo" : actual?.id || ""} onChange={cambiar}>
         <option value="">Sin asignar</option>
         {lista.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+        {externo !== undefined && <option value="externo">Externo (la hace por su cuenta)</option>}
       </select>
       {error && <span className="err">{error}</span>}
     </label>
@@ -128,7 +133,7 @@ function Jugadores({ panel, onPanel, circuito }) {
                 <div className="inf-fila-partes">
                   <Evaluador etiqueta="Entrenador" actual={j.evaluador} opciones={panel.evaluadores}
                     puede={!ar && panel.puede_asignar} onCambiar={async (id) => onPanel(await asignarInforme([j.id], id))} />
-                  <Evaluador etiqueta="Preparador" actual={j.preparador}
+                  <Evaluador etiqueta="Preparador" actual={j.preparador} externo={!!j.externo}
                     opciones={(ar ? panel.preparadores_ar : panel.preparadores) || []}
                     puede={panel.puede_asignar_fisico} onCambiar={async (id) => {
                       await asignarFisico([j.id], id);

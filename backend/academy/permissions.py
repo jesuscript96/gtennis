@@ -12,7 +12,7 @@ Cuatro perfiles más Administración (`users.User.Role`):
 
 Lo demás son funciones que dirección marca a cada persona desde Club
 (`users.Funcion`), en lugar de nombres escritos en el código:
-Toca el cuadrante, Aprueba invitados, Coordina Competición de tardes, Valida
+Toca el cuadrante, Ve el cuadrante, Aprueba invitados, Coordina Competición de tardes, Valida
 informes, Envía informes y Coordina preparación física. Evaluar tenis o física
 de tardes es el equipo de tardes (`evaluaciones.MiembroTardes`); la física de
 Alto rendimiento, la función «Evalúa física de Alto rendimiento». Dirección
@@ -28,6 +28,7 @@ El alcance por filas (qué jugadores/entrenadores ve cada uno) vive en
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 TOCA_CUADRANTE = "TOCA_CUADRANTE"
+VE_CUADRANTE = "VE_CUADRANTE"
 APRUEBA_INVITADOS = "APRUEBA_INVITADOS"
 COORDINA_TARDES = "COORDINA_TARDES"
 VALIDA_INFORMES = "VALIDA_INFORMES"
@@ -81,6 +82,14 @@ def marcada(user, codigo):
 def toca_cuadrante(user):
     """Mueve el cuadrante a mano, lo rehace, lo deshace y lo publica (decisión 1)."""
     return tiene_funcion(user, TOCA_CUADRANTE)
+
+
+def ve_cuadrante(user):
+    """Le sale el Cuadrante en el menú, para consultarlo: dirección, head
+    coaches, Administración, quien lo toca y quien tenga la función «Ve el
+    cuadrante» (18/12/2026, los preparadores Josep Mari y Alex Ante)."""
+    return (es_coach(user) or es_administracion(user) or toca_cuadrante(user)
+            or tiene_funcion(user, VE_CUADRANTE))
 
 
 def aprueba_invitados(user):
@@ -250,8 +259,9 @@ def resumen(user):
     return {
         "perfil": user.perfil,
         "funciones": sorted(user.codigos_funcion()) if not es_direccion(user) else [
-            TOCA_CUADRANTE, APRUEBA_INVITADOS, COORDINA_TARDES, VALIDA_INFORMES, ENVIA_INFORMES, COORDINA_FISICO],
+            TOCA_CUADRANTE, VE_CUADRANTE, APRUEBA_INVITADOS, COORDINA_TARDES, VALIDA_INFORMES, ENVIA_INFORMES, COORDINA_FISICO],
         "toca_cuadrante": toca_cuadrante(user),
+        "ve_cuadrante": ve_cuadrante(user),
         "aprueba_invitados": aprueba_invitados(user),
         "mueve_divisiones": mueve_divisiones(user),
         "ve_reglas_jugador": ve_reglas_jugador(user),

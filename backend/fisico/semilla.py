@@ -187,22 +187,37 @@ MOVILIDAD = [
      ]),
 ]
 
-# Las de la hoja «Copia test» de Josep: (código, nombre, bloque, unidad,
+# Las de la hoja «Copia test» de Josep (versión del 18/12/2026, con su reparto
+# en tres días y las pruebas que solo salen en él: press banca, lanzamiento y
+# agarre): (código, nombre, bloque, unidad,
 # por lado, mejor, tipo, ajustes, ayuda).
 PRUEBAS = [
-    ("sentadilla", "Sentadilla", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
-    ("peso_muerto", "Peso muerto", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
+    # Día 2: fuerza pesada (1 a 5). Día 1: 6, 7, 8 y gemelo.
+    ("peso_muerto_hexagonal", "Peso muerto con barra hexagonal", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
+    ("sentadilla_bulgara", "Sentadilla búlgara", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
+    ("hip_thrust", "Hip thrust", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
     ("press_banca", "Press banca", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
-    ("jalon", "Jalón al pecho", "FUERZA", "kg", False, "MAS", "VALOR", {}, ""),
+    ("dominadas", "Dominadas", "FUERZA", "kg", False, "MAS", "VALOR", {}, "Peso total: el del cuerpo más el lastre"),
+    ("lanzamiento_rotacional", "Lanzamiento rotacional con balón medicinal", "FUERZA", "m", True, "MAS",
+     "VALOR", {}, "Distancia hacia cada lado"),
+    ("agarre", "Fuerza de agarre", "FUERZA", "kg", True, "MAS", "VALOR", {}, "Con cada mano"),
+    ("rotacion_externa_hombro", "Rotación externa isométrica de hombro", "FUERZA", "kg", True, "MAS",
+     "VALOR", {}, ""),
+    ("gemelo_una_pierna", "Elevación de gemelo a una pierna", "FUERZA", "rep.", True, "MAS", "VALOR", {},
+     "Repeticiones con cada pierna"),
+    # Día 1: saltos y agilidad.
     ("cmj", "CMJ", "SALTO", "cm", False, "MAS", "VALOR", {}, "Salto con contramovimiento"),
     ("sj", "SJ", "SALTO", "cm", False, "MAS", "VALOR", {}, "Salto desde parado (squat jump)"),
-    ("dj", "DJ", "SALTO", "", False, "MAS", "VALOR", {}, "Drop jump: unidad por confirmar con Josep"),
+    ("dj", "DJ", "SALTO", "", False, "MAS", "VALOR", {}, "Drop jump: el número que da la app de saltos"),
     ("asimetria", "Test de asimetría", "SALTO", "%", False, "MENOS", "VALOR", {}, "Diferencia entre piernas"),
     ("salto_horizontal", "Salto horizontal", "SALTO", "cm", False, "MAS", "VALOR", {}, ""),
+    ("t_test", "T test", "AGILIDAD", "s", False, "MENOS", "VALOR", {}, "Tiempo en segundos"),
+    # Día 3: carrera.
     ("vam", "VAM (carrera incremental)", "RESISTENCIA", "km/h", False, "MAS", "VAM",
-     {"incremento": 1, "etapa_s": 60}, "Sube 1 km/h cada minuto: se apunta la velocidad de salida y el tiempo aguantado"),
-    ("peso", "Peso", "COMPOSICION", "kg", False, "", "VALOR", {}, ""),
+     {"inicio": 10, "incremento": 1, "etapa_s": 60}, "Sale a 10 km/h y sube 1 km/h cada minuto"),
+    # Día 1, antes de entrenar.
+    ("peso", "Peso", "COMPOSICION", "kg", False, "", "VALOR", {}, "Antes de entrenar"),
     ("altura", "Altura", "COMPOSICION", "cm", False, "", "VALOR", {}, ""),
-    ("grasa", "Grasa corporal", "COMPOSICION", "%", False, "", "VALOR", {}, ""),
-    ("masa_muscular", "Masa muscular", "COMPOSICION", "kg", False, "", "VALOR", {}, "Unidad por confirmar con Josep"),
+    ("grasa", "Grasa corporal", "COMPOSICION", "%", False, "", "VALOR", {}, "Antes de entrenar"),
+    ("masa_muscular", "Masa muscular", "COMPOSICION", "kg", False, "", "VALOR", {}, ""),
 ]

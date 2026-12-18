@@ -270,6 +270,8 @@ class InformeSerializer(serializers.ModelSerializer):
     circuito = serializers.CharField(read_only=True)
     # Se valida y se envía con el tenis; la física se suma si está (03/12/2026: también tardes).
     fisica_opcional = serializers.BooleanField(read_only=True)
+    # Hace la física por su cuenta (18/12/2026): no se espera a nadie.
+    fisico_externo = serializers.SerializerMethodField()
     correo_activo = serializers.SerializerMethodField()
     responder_a = serializers.SerializerMethodField()
     sin_correo_head_coach = serializers.SerializerMethodField()
@@ -282,7 +284,7 @@ class InformeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Informe
         fields = ["id", "jugador", "jugador_nombre", "edad", "estado", "estado_display", "version", "completo",
-                  "circuito", "fisica_opcional", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
+                  "circuito", "fisica_opcional", "fisico_externo", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
                   "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia",
                   "destinatarios_propuestos", "para_familia", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
@@ -297,6 +299,12 @@ class InformeSerializer(serializers.ModelSerializer):
         # El móvil de la familia solo lo ve quien se lo puede enviar.
         return resumen(inf.mensajes_whatsapp.all(), inf.jugador.contactos_whatsapp.all(),
                        con_telefono=self.get_puede_enviar(inf), encendido=self.context["wa_informes"])
+
+    def get_fisico_externo(self, inf):
+        if "externos" not in self.context:
+            from . import informes
+            self.context["externos"] = informes.externos()  # una vez por petición
+        return inf.jugador_id in self.context["externos"]
 
     def get_reunion(self, inf):
         """La reunión con el jugador (02/12/2026); None en los que no la llevan."""

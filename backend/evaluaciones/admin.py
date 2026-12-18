@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AsignacionFisica, AsignacionInforme, CarpetaDrive, CarpetaJugador, Evaluacion, EvaluacionFisica, FotoJugador, Informe, RecordatorioInforme
+from .models import AsignacionFisica, AsignacionInforme, CarpetaDrive, CarpetaJugador, Evaluacion, EvaluacionFisica, FisicoExterno, FotoJugador, Informe, RecordatorioInforme
 
 
 @admin.register(Evaluacion)
@@ -58,6 +58,13 @@ class RecordatorioInformeAdmin(admin.ModelAdmin):
 class AsignacionInformeAdmin(admin.ModelAdmin):
     list_display = ("jugador", "evaluador", "asignado_por", "actualizado")
     search_fields = ("jugador__nombre",)
+
+
+@admin.register(FisicoExterno)
+class FisicoExternoAdmin(admin.ModelAdmin):
+    list_display = ("jugador", "puesto_por", "creado")
+    search_fields = ("jugador__nombre",)
+    raw_id_fields = ("jugador", "puesto_por")
 
 
 @admin.register(AsignacionFisica)

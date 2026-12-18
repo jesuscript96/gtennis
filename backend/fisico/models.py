@@ -187,11 +187,12 @@ class Lesion(models.Model):
 # --- Tests físicos (los de la hoja de Josep) ------------------------------
 
 class PruebaFisica(models.Model):
-    """Un test objetivo: 1RM de sentadilla, CMJ, VAM, peso…"""
+    """Un test objetivo: peso muerto, CMJ, T test, VAM, peso…"""
 
     class Bloque(models.TextChoices):
-        FUERZA = "FUERZA", "Fuerza (1RM)"
+        FUERZA = "FUERZA", "Fuerza"
         SALTO = "SALTO", "Saltos"
+        AGILIDAD = "AGILIDAD", "Agilidad"
         RESISTENCIA = "RESISTENCIA", "Resistencia"
         COMPOSICION = "COMPOSICION", "Composición corporal"
         OTRA = "OTRA", "Otras"
@@ -214,7 +215,8 @@ class PruebaFisica(models.Model):
     por_lado = models.BooleanField(default=False)
     mejor = models.CharField(max_length=5, choices=Mejor.choices, default=Mejor.MAS, blank=True)
     tipo = models.CharField(max_length=6, choices=Tipo.choices, default=Tipo.VALOR)
-    # VAM: {"incremento": 1, "etapa_s": 60} (sube 1 km/h cada minuto).
+    # VAM: {"inicio": 10, "incremento": 1, "etapa_s": 60} (sale a 10 km/h y
+    # sube 1 cada minuto; la salida se puede cambiar al apuntarla).
     ajustes = models.JSONField(default=dict, blank=True)
     ayuda = models.CharField(max_length=200, blank=True)
     orden = models.PositiveSmallIntegerField(default=0)

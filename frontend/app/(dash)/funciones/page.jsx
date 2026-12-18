@@ -9,6 +9,7 @@ import { avisar, confirmar } from "../../../lib/preguntar";
 // todas las funciones sin marcarlas.
 const AYUDA = {
   TOCA_CUADRANTE: "Mueve el cuadrante a mano, lo rehace, lo deshace y lo publica.",
+  VE_CUADRANTE: "Consulta el cuadrante sin poder cambiarlo. Dirección, head coaches y Administración ya lo ven.",
   APRUEBA_INVITADOS: "Mete invitados y aprueba sus días. Cuenta como dirección para los invitados.",
   COORDINA_TARDES: "Reparte los jugadores de Competición de tardes, da altas y bajas del equipo y recibe el aviso de validar.",
   VALIDA_INFORMES: "Aprueba, corrige o devuelve informes. Abre y corrige las dos partes.",

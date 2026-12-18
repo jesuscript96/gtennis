@@ -219,6 +219,32 @@ class ApiLesionTests(Base):
         self.assertEqual(r.status_code, 400)
 
 
+class LesionSinCerrarTests(Base):
+    """Nadie marcó la vuelta: la siguiente lesión no se esconde en la vieja."""
+
+    def falta(self, desde, hasta):
+        return AusenciaJugador.objects.create(jugador=self.carlos, subtipo=SubtipoAusencia.LESION,
+                                              fecha_inicio=desde, fecha_fin=hasta, creada_por=self.u_ent)
+
+    def test_a_las_semanas_es_otra_y_se_avisa(self):
+        primera = self.falta(date(2026, 12, 1), date(2026, 12, 2)).lesion
+        otra = self.falta(date(2026, 12, 14), date(2026, 12, 14)).lesion
+        self.assertNotEqual(primera.pk, otra.pk)
+        primera.refresh_from_db()
+        self.assertEqual(primera.fecha_alta, date(2026, 12, 3))
+        self.assertEqual(Aviso.objects.filter(usuario=self.u_fisio).count(), 2)
+
+    def test_a_los_pocos_dias_es_la_misma(self):
+        primera = self.falta(date(2026, 12, 1), date(2026, 12, 2)).lesion
+        self.assertEqual(self.falta(date(2026, 12, 9), date(2026, 12, 9)).lesion, primera)
+        self.assertEqual(Aviso.objects.filter(usuario=self.u_fisio).count(), 1)
+
+    def test_la_abierta_a_mano_no_se_cierra(self):
+        a_mano = Lesion.objects.create(jugador=self.carlos, origen=Lesion.Origen.A_MANO,
+                                       fecha_inicio=date(2026, 11, 1))
+        self.assertEqual(self.falta(date(2026, 12, 9), date(2026, 12, 9)).lesion, a_mano)
+
+
 class TestsYMovilidadTests(Base):
     def setUp(self):
         super().setUp()
@@ -227,16 +253,44 @@ class TestsYMovilidadTests(Base):
     def test_sesion_de_tests_con_vam(self):
         r = self.api.post("/api/fisico/sesiones/", {
             "jugador": self.carlos.id, "fecha": "2026-12-12", "mediciones": [
-                {"prueba": "sentadilla", "valor": 105},
-                {"prueba": "vam", "velocidad_inicial": 8, "tiempo": "10:31"},
+                {"prueba": "peso_muerto_hexagonal", "valor": 105},
+                {"prueba": "agarre", "lado": "I", "valor": 41}, {"prueba": "agarre", "lado": "D", "valor": 48.5},
+                {"prueba": "t_test", "valor": 9.84},
+                {"prueba": "vam", "velocidad_inicial": 10, "tiempo": "10:31"},
                 {"prueba": "peso", "valor": 73.2}, {"prueba": "altura", "valor": 185}]}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         d = r.json()
-        self.assertEqual(d["valores"]["vam"]["-"]["valor"], 17.5)
+        self.assertEqual(d["valores"]["vam"]["-"]["valor"], 19.5)
+        self.assertEqual(d["valores"]["agarre"]["D"]["valor"], 48.5)
         self.assertEqual(d["imc"], 21.4)
         r = self.api.post("/api/fisico/sesiones/", {"jugador": self.carlos.id, "fecha": "2026-12-12",
                                                     "mediciones": []}, format="json")
         self.assertEqual(r.status_code, 400)
+
+    def test_las_pruebas_de_la_hoja(self):
+        """La hoja de Josep del 18/12/2026."""
+        p = {x.codigo: x for x in PruebaFisica.objects.filter(activa=True)}
+        self.assertEqual([c for c in p if p[c].bloque == "FUERZA"],
+                         ["peso_muerto_hexagonal", "sentadilla_bulgara", "hip_thrust", "press_banca", "dominadas",
+                          "lanzamiento_rotacional", "agarre", "rotacion_externa_hombro", "gemelo_una_pierna"])
+        self.assertEqual((p["t_test"].bloque, p["t_test"].mejor), ("AGILIDAD", "MENOS"))
+        self.assertEqual(p["vam"].ajustes["inicio"], 10)
+
+    def test_ronda_en_varios_dias(self):
+        """Día 1 peso y altura, día 2 fuerza: la fuerza usa el peso del día 1 y
+        el IMC, la última altura. Un peso de hace más de 30 días ya no vale."""
+        def sesion(fecha, *mediciones):
+            r = self.api.post("/api/fisico/sesiones/", {"jugador": self.carlos.id, "fecha": fecha, "mediciones": [
+                {"prueba": c, "valor": v} for c, v in mediciones]}, format="json")
+            self.assertEqual(r.status_code, 201, r.content)
+
+        sesion("2026-12-01", ("peso", 74.4), ("altura", 185))
+        sesion("2026-12-02", ("hip_thrust", 100))
+        sesion("2026-12-20", ("peso", 72.2))
+        sesion("2027-02-15", ("hip_thrust", 110))
+        s = self.api.get(f"/api/fisico/jugadores/{self.carlos.id}/").json()["sesiones"]
+        self.assertEqual([x["peso_ref"] for x in s], [74.4, 74.4, 72.2, None])
+        self.assertEqual([x["imc"] for x in s], [21.7, None, 21.1, None])
 
     def test_el_entrenador_no_mete_tests(self):
         self.como(self.u_ent)

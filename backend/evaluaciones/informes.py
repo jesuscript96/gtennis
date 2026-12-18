@@ -26,7 +26,9 @@ from academy.permissions import (
     valida_informes,
 )
 
-from .models import AsignacionFisica, AsignacionInforme, Evaluacion, EvaluacionFisica, Informe, MiembroTardes
+from .models import (
+    AsignacionFisica, AsignacionInforme, Evaluacion, EvaluacionFisica, FisicoExterno, Informe, MiembroTardes,
+)
 
 log = logging.getLogger(__name__)
 
@@ -324,8 +326,9 @@ def parte_terminada(ev):
     elif inf.fisica_opcional and not (inf.fisica and inf.fisica.estado == EvaluacionFisica.Estado.TERMINADA):
         # Tardes sin física (03/12/2026): se puede validar ya; si el preparador
         # la termina antes de enviarlo, se suma al PDF.
-        partes = (f"{inf.tenis.nombre_evaluador} ha terminado la evaluación de tenis. No lleva preparación "
-                  f"física: si el preparador la termina antes de enviarlo, se suma al PDF.")
+        partes = f"{inf.tenis.nombre_evaluador} ha terminado la evaluación de tenis. No lleva preparación física: "
+        partes += ("la hace por su cuenta (externo)." if inf.jugador_id in externos()
+                   else "si el preparador la termina antes de enviarlo, se suma al PDF.")
     else:
         partes = "Tenis y preparación física están terminados."
     _avisar(usuarios_validan(inf),
@@ -977,6 +980,8 @@ def asignar(jugadores, evaluador, por):
 def asignar_fisico(jugadores, evaluador, por):
     """Quien coordina la preparación física da (o quita) la parte física de
     esos jugadores a un preparador, que recibe un aviso con los nuevos."""
+    # Con preparador, o sin asignar, deja de ser externo.
+    FisicoExterno.objects.filter(jugador__in=jugadores).delete()
     nuevos = _asignar(AsignacionFisica, jugadores, evaluador, por)
     if nuevos and evaluador.pk != por.pk:
         n = len(nuevos)
@@ -984,6 +989,20 @@ def asignar_fisico(jugadores, evaluador, por):
                 f"Te toca la parte física del informe de: {_lista(nuevos)}. Los tienes en Evaluaciones "
                 f"físicas › Jugadores, en «Asignados a mí».")
     return nuevos
+
+
+def externos():
+    """Los jugadores (ids) que hacen la parte física por su cuenta."""
+    return set(FisicoExterno.objects.values_list("jugador_id", flat=True))
+
+
+def poner_externos(jugadores, por):
+    """Quien coordina la preparación física marca que esos jugadores la hacen
+    por separado (18/12/2026): se quedan sin preparador asignado y no salen
+    como pendientes."""
+    for j in jugadores:
+        AsignacionFisica.objects.filter(jugador=j).delete()
+        FisicoExterno.objects.get_or_create(jugador=j, defaults={"puesto_por": por})
 
 
 # --- Invitados (01/12/2026) -----------------------------------------------------

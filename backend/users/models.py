@@ -92,6 +92,9 @@ class Funcion(models.Model):
 
     class Codigo(models.TextChoices):
         TOCA_CUADRANTE = "TOCA_CUADRANTE", "Toca el cuadrante"
+        # 18/12/2026: para quien por su perfil no lo ve (los preparadores
+        # Josep Mari y Alex Ante). Solo mirar.
+        VE_CUADRANTE = "VE_CUADRANTE", "Ve el cuadrante"
         APRUEBA_INVITADOS = "APRUEBA_INVITADOS", "Aprueba invitados"
         COORDINA_TARDES = "COORDINA_TARDES", "Coordina Competición de tardes"
         VALIDA_INFORMES = "VALIDA_INFORMES", "Valida informes"

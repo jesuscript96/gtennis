@@ -43,7 +43,9 @@ function Partes({ inf, user }) {
   return (
     <div className="inf-partes">
       {filas.map(([clave, titulo, p, puede]) => {
-        const [texto, pill] = textoParte(p, inf.devuelto_partes.includes(clave));
+        // Hace la física por su cuenta (18/12/2026): no se espera a nadie.
+        const externo = clave === "fisico" && inf.fisico_externo && !p;
+        const [texto, pill] = externo ? ["Externo", "gris"] : textoParte(p, inf.devuelto_partes.includes(clave));
         return (
           <div key={clave} className="card inf-parte-card">
             <h2>{titulo}</h2>
@@ -53,11 +55,12 @@ function Partes({ inf, user }) {
                 {p.evaluador || "—"} · {p.formato === "TEXTO" ? "informe de texto" : `${p.puntuados}/${p.total} notas`}
                 {p.terminada_en && ` · terminada el ${fecha(p.terminada_en)}`}
               </p>
-            ) : <p className="eval-nota">{opcional && clave === "fisico"
+            ) : <p className="eval-nota">{externo ? "La hace por su cuenta: el informe va solo con tenis."
+              : opcional && clave === "fisico"
               ? "Nadie la ha empezado: el informe va solo con tenis."
               : "Nadie la ha empezado todavía."}</p>}
             {/* La física solo se abre quien la evalúa (el head coach ve que existe, nada más). */}
-            {(clave === "fisico" ? puede : (p || puede)) && (
+            {!externo && (clave === "fisico" ? puede : (p || puede)) && (
               <button type="button" className="btn ghost sm"
                 onClick={() => abrirParte(router, inf.jugador, clave, p?.id).catch((e) => setError(e.message))}>
                 {p ? "Abrir evaluación" : "Evaluar"}

@@ -226,17 +226,39 @@ class SesionSerializer(serializers.ModelSerializer):
         return sesion
 
 
-def sesion_a_dict(s):
+DIAS_PESO = 30
+
+
+def sesiones_a_dicts(sesiones):
+    """Las sesiones por orden de fecha. Los tests de una ronda se reparten en
+    varios días (peso y saltos, fuerza, carrera): la altura es la última medida
+    y, para la fuerza respecto al peso, vale el peso de los 30 días de antes."""
+    out, altura, peso, dia_peso = [], None, None, None
+    for s in sesiones:
+        if peso is not None and (s.fecha - dia_peso).days > DIAS_PESO:
+            peso = None
+        d = sesion_a_dict(s, altura=altura, peso=peso)
+        suyo = lambda c: d["valores"].get(c, {}).get("-", {}).get("valor")
+        altura = suyo("altura") or altura
+        if suyo("peso"):
+            peso, dia_peso = suyo("peso"), s.fecha
+        out.append(d)
+    return out
+
+
+def sesion_a_dict(s, altura=None, peso=None):
+    """`altura` y `peso`: los últimos de antes, por si este día no se midieron."""
     from .calculo import imc
 
     valores = {}
     for m in s.mediciones.all():
         v = {"valor": float(m.valor), **({"datos": m.datos} if m.datos else {})}
         valores.setdefault(m.prueba.codigo, {})[m.lado or "-"] = v
-    peso = valores.get("peso", {}).get("-", {}).get("valor")
-    altura = valores.get("altura", {}).get("-", {}).get("valor")
+    peso_hoy = valores.get("peso", {}).get("-", {}).get("valor")
+    altura = valores.get("altura", {}).get("-", {}).get("valor") or altura
     return {"id": s.id, "fecha": s.fecha, "fase": s.fase, "fase_display": s.get_fase_display() if s.fase else "",
-            "notas": s.notas, "autor": s.nombre_autor, "valores": valores, "imc": imc(peso, altura)}
+            "notas": s.notas, "autor": s.nombre_autor, "valores": valores, "imc": imc(peso_hoy, altura),
+            "peso_ref": peso_hoy or peso}
 
 
 # --- Movilidad -----------------------------------------------------------

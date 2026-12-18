@@ -223,7 +223,10 @@ class JugadorFisicoViewSet(viewsets.ViewSet):
 
     def list(self, request):
         _solo_equipo(request.user)
+        from evaluaciones.informes import externos as fisico_externos
+
         hoy = timezone.localdate()
+        externos = fisico_externos()
         jugadores = list(jugadores_ar().select_related("escuela").order_by("nombre"))
         ids = [j.id for j in jugadores]
         ultimos_tests = {}
@@ -245,7 +248,7 @@ class JugadorFisicoViewSet(viewsets.ViewSet):
             suyas = lesiones.get(j.id, [])
             abierta = next((l for l in sorted(suyas, key=lambda x: x.fecha_inicio, reverse=True) if l.abierta), None)
             out.append({
-                "id": j.id, "nombre": j.nombre,
+                "id": j.id, "nombre": j.nombre, "externo": j.id in externos,
                 "ultimos_tests": ultimos_tests.get(j.id),
                 "ultima_movilidad": mov.fecha if mov else None,
                 "nota_movilidad": notas_valoracion(cat, mov.marcas)["global"] if mov else None,
@@ -274,10 +277,11 @@ class JugadorFisicoViewSet(viewsets.ViewSet):
         pruebas = [p for p in S.pruebas(solo_activas=False) if p["activa"] or p["codigo"] in usadas]
         return Response({
             "jugador": {"id": jugador.id, "nombre": jugador.nombre,
+                        "externo": hasattr(jugador, "fisico_externo"),
                         "fecha_nacimiento": getattr(jugador, "fecha_nacimiento", None),
                         "escuela": jugador.escuela.nombre if jugador.escuela_id else None},
             "pruebas": pruebas,
-            "sesiones": [S.sesion_a_dict(s) for s in sesiones],
+            "sesiones": S.sesiones_a_dicts(sesiones),
             "movilidad": cat,
             "valoraciones": [S.valoracion_a_dict(v, cat) for v in valoraciones],
             "lesiones": [S.resumen_lesion(l, hoy) for l in lesiones],

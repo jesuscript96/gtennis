@@ -446,6 +446,25 @@ class AsignacionFisica(models.Model):
         return f"{self.jugador} → {self.evaluador} (física)"
 
 
+class FisicoExterno(models.Model):
+    """Un jugador que hace la parte física por su cuenta, fuera de la academia
+    (18/12/2026). Lo marca quien coordina la preparación física (Josep Mari) al
+    repartir: no cuenta como pendiente en ningún sitio ni da recordatorios a
+    los preparadores. Si alguna vez se le evalúa, se puede igual."""
+
+    jugador = models.OneToOneField("academy.Jugador", on_delete=models.CASCADE, related_name="fisico_externo")
+    puesto_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "jugador con la física externa"
+        verbose_name_plural = "jugadores con la física externa"
+
+    def __str__(self):
+        return f"{self.jugador} (física externa)"
+
+
 class MiembroTardes(models.Model):
     """Quién hace los informes de Competición de tardes, y de qué parte. Lo da
     de alta y de baja el coordinador desde la app (02/11/2026); antes era una

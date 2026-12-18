@@ -22,12 +22,15 @@ const club = (u) => esDireccion(u) || esHeadCoach(u);
 const deportivo = (u) => club(u) || esEntrenador(u);
 // Administración ve el cuadrante y quién está ahora en pista, sin tocarlos
 // (04/12/2026, Mireia): los botones de cambiar los da «Toca el cuadrante».
-const veCuadrante = (u) => club(u) || esAdministracion(u);
+const veHoy = (u) => club(u) || esAdministracion(u);
+// El cuadrante, además, quien tenga la función «Ve el cuadrante» (18/12/2026,
+// los preparadores Josep Mari y Alex Ante).
+const veCuadrante = (u) => veHoy(u) || Boolean(u?.ve_cuadrante);
 const todos = () => true;
 
 export const MENU = [
   { key: "hoy", label: "Hoy", ve: (u) => deportivo(u) || esAdministracion(u), tabs: [
-    { href: "/", label: "Todo el club", ve: veCuadrante },
+    { href: "/", label: "Todo el club", ve: veHoy },
     { href: "/mi-agenda", label: "Mi día", ve: esEntrenador },
   ] },
   { key: "cuadrante", label: "Cuadrante", ve: veCuadrante, tabs: [

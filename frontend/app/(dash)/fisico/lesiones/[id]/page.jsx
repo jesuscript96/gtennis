@@ -8,6 +8,7 @@ import {
   reabrirLesion, separarLesion,
 } from "../../../../../lib/api";
 import { dm, dma, hoyIso } from "../../../../../lib/fisico";
+import { confirmar } from "../../../../../lib/preguntar";
 
 /** Una lesión (17/12/2026): la especifica el equipo físico en tres pasos (zona
  * → tejido → estructura, o «otra» escrita), y quien la ve puede decir que ya
@@ -225,7 +226,7 @@ function Faltas({ lesion, equipo, otras }) {
       {error && <p className="err">{error}</p>}
       {equipo && lesion.lista_faltas.length === 0 && (
         <button type="button" className="btn danger sm" onClick={() => hacer(async () => {
-          if (!window.confirm("¿Borrar esta lesión?")) return;
+          if (!await confirmar("¿Borrar esta lesión?")) return;
           await borrarLesion(lesion.id);
           router.push("/fisico");
         })}>Borrar la lesión</button>

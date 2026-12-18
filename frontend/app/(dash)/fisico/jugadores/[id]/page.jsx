@@ -9,13 +9,16 @@ import {
 import {
   MARCAS, dm, dma, hoyIso, mmss, notaTest, notasValoracion, num, segundos, tonoNota, vam,
 } from "../../../../../lib/fisico";
+import { confirmar } from "../../../../../lib/preguntar";
 
 /** La ficha física de un jugador de Alto rendimiento (17/12/2026), el informe
  * interno: sus tests por fecha, su movilidad por fecha y sus lesiones. Aquí
  * se meten los tests y las valoraciones de movilidad. */
 
 const LADOS = [["I", "Izq."], ["D", "Dcha."]];
-const FUERZA_RELATIVA = "FUERZA";
+// Fuerza respecto al peso: solo las cargas en kg de todo el cuerpo (ni por
+// lado, ni metros, ni repeticiones).
+const esRelativa = (p) => p.bloque === "FUERZA" && p.unidad === "kg" && !p.por_lado;
 
 function valorDe(sesion, p, lado = "-") {
   return sesion.valores[p.codigo]?.[lado];
@@ -34,7 +37,6 @@ function TablaTests({ ficha, onEditar }) {
   const { pruebas, sesiones } = ficha;
   if (!sesiones.length) return <p className="fis-vacio">Aún no hay tests.</p>;
   const bloques = [...new Set(pruebas.map((p) => p.bloque))];
-  const peso = (s) => valorDe(s, { codigo: "peso" })?.valor;
   return (
     <div className="fis-scroll">
       <table className="data fis-matriz">
@@ -62,7 +64,7 @@ function TablaTests({ ficha, onEditar }) {
                     {sesiones.map((s, i) => {
                       const v = valorDe(s, p, lado);
                       const antes = sesiones.slice(0, i).reverse().map((x) => valorDe(x, p, lado)?.valor).find((x) => x != null);
-                      const rel = b === FUERZA_RELATIVA && v && peso(s) ? v.valor / peso(s) : null;
+                      const rel = esRelativa(p) && v && s.peso_ref ? v.valor / s.peso_ref : null;
                       return (
                         <td key={s.id} className="fis-num-celda"
                           title={v?.datos ? `Salida a ${num(v.datos.velocidad_inicial)} km/h, aguantó ${mmss(v.datos.tiempo_s)}` : undefined}>
@@ -95,6 +97,8 @@ function FormTests({ ficha, sesion, onCerrar, onGuardado }) {
   const [v, setV] = useState(() => {
     const ini = {};
     for (const p of ficha.pruebas) {
+      // La salida de siempre ya puesta: solo falta el tiempo.
+      if (p.tipo === "VAM" && p.activa) ini[`${p.codigo}-`] = { v0: String(p.ajustes?.inicio ?? ""), t: "" };
       for (const [lado, x] of Object.entries(sesion?.valores?.[p.codigo] || {})) {
         ini[`${p.codigo}${lado}`] = p.tipo === "VAM"
           ? { v0: String(x.datos?.velocidad_inicial ?? ""), t: mmss(x.datos?.tiempo_s) }
@@ -105,7 +109,7 @@ function FormTests({ ficha, sesion, onCerrar, onGuardado }) {
   });
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const pruebas = ficha.pruebas.filter((p) => p.activa || Object.keys(v).some((k) => k.startsWith(p.codigo)));
+  const pruebas = ficha.pruebas.filter((p) => p.activa || Object.keys(v).some((k) => k.slice(0, -1) === p.codigo));
   const bloques = [...new Set(pruebas.map((p) => p.bloque))];
   const numero = (s) => Number(String(s).replace(",", "."));
 
@@ -118,7 +122,7 @@ function FormTests({ ficha, sesion, onCerrar, onGuardado }) {
         const x = v[`${p.codigo}${lado}`];
         const l = lado === "-" ? "" : lado;
         if (p.tipo === "VAM") {
-          if (x?.v0 || x?.t) mediciones.push({ prueba: p.codigo, lado: l, velocidad_inicial: numero(x.v0), tiempo: x.t });
+          if (String(x?.t || "").trim()) mediciones.push({ prueba: p.codigo, lado: l, velocidad_inicial: numero(x.v0), tiempo: x.t });
         } else if (x != null && String(x).trim() !== "") {
           if (Number.isNaN(numero(x))) { setError(`${p.nombre}: «${x}» no es un número.`); return; }
           mediciones.push({ prueba: p.codigo, lado: l, valor: numero(x) });
@@ -133,7 +137,7 @@ function FormTests({ ficha, sesion, onCerrar, onGuardado }) {
   };
 
   const borrar = async () => {
-    if (!window.confirm(`¿Borrar los tests del ${dma(sesion.fecha)}?`)) return;
+    if (!await confirmar(`¿Borrar los tests del ${dma(sesion.fecha)}?`)) return;
     try { await borrarSesionTests(sesion.id); onGuardado(); } catch (err) { setError(err.message); }
   };
 
@@ -152,7 +156,7 @@ function FormTests({ ficha, sesion, onCerrar, onGuardado }) {
           </select>
         </label>
       </div>
-      <p className="help">Rellena solo lo que se ha medido; lo vacío no se guarda.</p>
+      <p className="help">Rellena solo lo que se ha medido; lo vacío no se guarda. Si los tests se reparten en varios días, guarda cada día con su fecha.</p>
       {bloques.map((b) => (
         <fieldset key={b} className="fis-grupo">
           <legend>{pruebas.find((p) => p.bloque === b).bloque_nombre}</legend>
@@ -294,7 +298,7 @@ function FormMovilidad({ ficha, valoracion, onCerrar, onGuardado }) {
     } catch (e) { setError(e.message); } finally { setGuardando(false); }
   };
   const borrar = async () => {
-    if (!window.confirm(`¿Borrar la valoración del ${dma(valoracion.fecha)}?`)) return;
+    if (!await confirmar(`¿Borrar la valoración del ${dma(valoracion.fecha)}?`)) return;
     try { await borrarValoracion(valoracion.id); onGuardado(); } catch (e) { setError(e.message); }
   };
 
@@ -383,11 +387,12 @@ export default function FichaFisicaPage() {
 
   return (
     <div className="fis">
-            <div className="page-head">
+      <div className="page-head">
         <h1>{ficha.jugador.nombre}</h1>
         <button type="button" className="btn ghost no-print" onClick={() => window.print()}>Imprimir o guardar en PDF</button>
       </div>
-      <p className="help">Informe físico interno{ficha.jugador.escuela ? ` · ${ficha.jugador.escuela}` : ""}. Pulsa una fecha para cambiar lo de ese día.</p>
+      <p className="help">Informe físico interno{ficha.jugador.escuela ? ` · ${ficha.jugador.escuela}` : ""}. Pulsa una fecha para cambiar lo de ese día.
+        {ficha.jugador.externo && <> <b>Externo:</b> hace la parte física por su cuenta.</>}</p>
 
       <section className="card fis-bloque">
         <h2>Tests físicos

@@ -56,6 +56,7 @@ def revisar(hoy=None):
     fisicos = informes.preparadores()
     fisico_de = dict(AsignacionFisica.objects.filter(evaluador__is_active=True)
                      .values_list("jugador_id", "evaluador_id"))
+    externos = informes.externos()  # hacen la física por su cuenta (18/12/2026)
     for j in _jugadores():
         c = informes.ciclo(j, hoy)
         if c["estado"] not in ETAPA:
@@ -73,7 +74,9 @@ def revisar(hoy=None):
         except IntegrityError:
             continue  # ya recordado
         nuevos += 1
-        if j.id in fisico_de:
+        if j.id in externos:
+            destinatarios = []
+        elif j.id in fisico_de:
             destinatarios = [(fisico_de[j.id], c["estado"])]
         else:
             destinatarios = [(u, c["estado"]) for u in fisicos]

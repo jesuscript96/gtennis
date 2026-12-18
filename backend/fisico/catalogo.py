@@ -127,6 +127,7 @@ def _cargar_pruebas(Prueba, pruebas):
         Prueba.objects.update_or_create(codigo=codigo, defaults=dict(
             nombre=nombre, bloque=bloque, unidad=unidad, por_lado=por_lado, mejor=mejor, tipo=tipo,
             ajustes=ajustes, ayuda=ayuda, orden=orden, activa=True))
+    Prueba.objects.exclude(codigo__in=[p[0] for p in pruebas]).update(activa=False)
     return len(pruebas)
 
 

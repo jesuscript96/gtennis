@@ -4,7 +4,8 @@
   rendimiento. Si el jugador ya tiene una lesión que cubre ese día (o una
   abierta), la falta se suma a ella sin avisar a nadie: los entrenadores
   apuntan día a día y una lesión son muchas faltas. Si no, se abre una lesión
-  «por especificar» y se avisa al fisio.
+  «por especificar» y se avisa al fisio. Una abierta cuya última falta acabó
+  hace más de una semana ya no cuenta: el jugador volvió y nadie lo marcó.
 - Si la falta deja de ser por lesión o se borra, y la lesión aún no estaba
   especificada y se queda sin faltas, la lesión desaparece (era un error).
   Una lesión ya especificada no se toca.
@@ -21,6 +22,8 @@ from scheduling.models import AusenciaJugador, SubtipoAusencia
 from .models import Lesion
 
 DIAS_RECAIDA = 60
+# Días sin falta por lesión a partir de los que se entiende que volvió.
+HUECO = 7
 
 
 def es_alto_rendimiento(jugador):
@@ -35,6 +38,22 @@ def lesion_que_cubre(jugador_id, desde, hasta):
              .filter(Q(fecha_alta__isnull=True) | Q(fecha_alta__gt=desde))
              .order_by("-fecha_inicio", "-id").first())
     return cubre or qs.filter(fecha_alta__isnull=True).order_by("-fecha_inicio", "-id").first()
+
+
+def cerrar_si_ya_volvio(lesion, falta):
+    """Si la lesión sigue abierta pero su última falta acabó más de `HUECO`
+    días antes de esta, el jugador ya había vuelto: se cierra el día después.
+    Devuelve True si la ha cerrado. Las que no tienen faltas (abiertas a mano)
+    no se tocan."""
+    if not lesion.abierta:
+        return False
+    fin = (lesion.faltas.exclude(pk=falta.pk).order_by("-fecha_fin")
+           .values_list("fecha_fin", flat=True).first())
+    if fin is None or (falta.fecha_inicio - fin).days <= HUECO:
+        return False
+    lesion.fecha_alta = fin + timedelta(days=1)
+    lesion.save(update_fields=["fecha_alta", "actualizada"])
+    return True
 
 
 def _quien(falta):
@@ -69,6 +88,8 @@ def al_guardar_falta(falta):
         if not es_alto_rendimiento(falta.jugador):
             return
         lesion = lesion_que_cubre(falta.jugador_id, falta.fecha_inicio, falta.fecha_fin)
+        if lesion is not None and cerrar_si_ya_volvio(lesion, falta):
+            lesion = None
         nueva = lesion is None
         if nueva:
             lesion = Lesion.objects.create(jugador_id=falta.jugador_id, fecha_inicio=falta.fecha_inicio,

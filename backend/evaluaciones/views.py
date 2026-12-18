@@ -391,6 +391,7 @@ def _resumen_informes(user, hoy):
                 .order_by("-creado")):
         por_jugador.setdefault(inf.jugador_id, []).append(inf)
     asignados = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.select_related("evaluador__entrenador")}
+    externos = informes.externos()
 
     def parte(ev, terminada):
         if ev is None:
@@ -419,6 +420,7 @@ def _resumen_informes(user, hoy):
             "id": j.id, "nombre": j.nombre, "ciclo": ciclo,
             "entrenador": hecho or previsto or None,
             "previsto": previsto or None,
+            "externo": j.id in externos,  # hace la física por su cuenta
             "informe": None, "estado": None, "tenis": None, "fisica": None,
             "validado_en": None, "validado_por": None, "reunion": None,
             "enviado_en": None, "envio_programado": None, "sin_email": False, "lista": False,
@@ -581,13 +583,15 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         for ev in EvaluacionFisica.objects.order_by("fecha").values("jugador_id", "fecha", "estado"):
             ultimas[ev["jugador_id"]] = ev
         invitados = set(informes.jugadores_invitados().values_list("pk", flat=True))
+        # Los que la hacen por su cuenta no se ofrecen (18/12/2026).
+        externos = informes.externos()
         return Response([{
             "id": j.id, "nombre": j.nombre, "edad": j.edad, "foto": j.foto_url or "",
             "escuela": j.escuela.nombre if j.escuela_id else "",
             "solo_informes": bool(j.escuela_id and j.escuela.solo_informes),
             "invitado": j.id in invitados,
             "ultima": str(ultimas[j.id]["fecha"]) if j.id in ultimas else None,
-        } for j in self._jugadores().select_related("escuela").order_by("nombre")])
+        } for j in self._jugadores().select_related("escuela").order_by("nombre") if j.id not in externos])
 
     @action(detail=False)
     def reparto(self, request):
@@ -601,6 +605,7 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         for ev in EvaluacionFisica.objects.order_by("fecha", "id").values("id", "jugador_id", "fecha", "estado"):
             ultimas[ev["jugador_id"]] = ev
         persona = lambda u: {"id": u.id, "nombre": _nombre_evaluador(u)}  # noqa: E731
+        externos = informes.externos()
         # Los invitados con preparador asignado (01/12/2026) salen aparte y en
         # solo lectura: los asigna dirección en Informes › Invitados.
         invitados = (informes.jugadores_invitados().filter(asignacion_fisica__isnull=False)
@@ -608,6 +613,7 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         fila = lambda j, c: {  # noqa: E731
             "id": j.id, "nombre": j.nombre, "edad": j.edad, "circuito": c,
             "evaluador": persona(asignados[j.id]) if j.id in asignados else None,
+            "externo": j.id in externos,
             "ultima": None if j.id not in ultimas else {
                 "id": ultimas[j.id]["id"], "fecha": str(ultimas[j.id]["fecha"]),
                 "estado": ultimas[j.id]["estado"]},
@@ -625,7 +631,8 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
     def asignar(self, request):
         """`{jugadores: [ids], evaluador: id | null}`: quien coordina la
         preparación física reparte. Cada jugador, a alguien del equipo de
-        física de su escuela. Devuelve el reparto actualizado."""
+        física de su escuela. Con `externo: true`, la hacen por su cuenta
+        (18/12/2026). Devuelve el reparto actualizado."""
         if not coordina_fisico(request.user):
             raise PermissionDenied("Reparte la parte física quien coordina la preparación física.")
         try:
@@ -637,6 +644,9 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
         jugadores = list(jugadores_con_fisico().filter(pk__in=ids))
         if not jugadores:
             raise ValidationError({"detail": "Elige algún jugador de Competición de tardes o de Alto rendimiento."})
+        if request.data.get("externo") is True:
+            informes.poner_externos(jugadores, request.user)
+            return self.reparto(request)
         evaluador = None
         if ev_id is not None:
             for c in {informes.circuito_de(j) for j in jugadores}:
@@ -748,6 +758,7 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         fotos = set(FotoJugador.objects.values_list("jugador_id", flat=True))
         asignados = {a.jugador_id: a.evaluador for a in AsignacionInforme.objects.select_related("evaluador__entrenador")}
         fisicos = {a.jugador_id: a.evaluador for a in AsignacionFisica.objects.select_related("evaluador__entrenador")}
+        externos = informes.externos()
         persona = lambda x: {"id": x.id, "nombre": _nombre_evaluador(x)}  # noqa: E731
 
         def fila(j):
@@ -758,6 +769,7 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 "id": j.id, "nombre": j.nombre, "edad": j.edad, "foto": j.id in fotos,
                 "evaluador": persona(asignados[j.id]) if j.id in asignados else None,
                 "preparador": persona(fisicos[j.id]) if j.id in fisicos else None,
+                "externo": j.id in externos,
                 "ciclo": {"estado": c["estado"], "proxima": str(c["proxima"]) if c["proxima"] else None},
                 "informe": None if inf is None else {
                     "id": inf.id, "estado": inf.estado,

@@ -35,9 +35,10 @@ function Chip({ tono, children, title }) {
 }
 const Nada = () => <span className="res-nada">—</span>;
 
-function Parte({ v }) {
+function Parte({ v, externo }) {
   if (v === "hecho") return <Chip tono="ok">✓</Chip>;
   if (v === "a_medias") return <Chip tono="pend">A medias</Chip>;
+  if (externo) return <span className="res-nada" title="Hace la parte física por su cuenta">Externo</span>;
   return <Nada />;
 }
 
@@ -133,7 +134,7 @@ function Circuito({ c, q }) {
                 </td>
                 <td data-label="Entrenador">{j.entrenador || <span className="res-nada">Sin asignar</span>}</td>
                 <td data-label="Tenis"><Parte v={j.tenis} /></td>
-                <td data-label="Física"><Parte v={j.fisica} /></td>
+                <td data-label="Física"><Parte v={j.fisica} externo={j.externo} /></td>
                 <td data-label="Validado"><Validado j={j} /></td>
                 <td data-label="Reunión"><Reunion r={j.reunion} /></td>
                 <td data-label="Correo"><Correo j={j} /></td>

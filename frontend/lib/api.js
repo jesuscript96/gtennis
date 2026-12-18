@@ -582,8 +582,10 @@ export const getEvaluacionAnterior = (jugadorId) => req(`/evaluaciones/anterior/
 export const getEvaluacionFisicaAnterior = (jugadorId) => req(`/evaluaciones-fisicas/anterior/?jugador=${jugadorId}`);
 // Quién hace la física de cada jugador (19/11/2026): lo reparte quien coordina la preparación física.
 export const getRepartoFisico = () => req("/evaluaciones-fisicas/reparto/");
+// `evaluador`: un id, null (sin asignar) o "externo" (la hace por su cuenta, 18/12/2026).
 export const asignarFisico = (jugadores, evaluador) =>
-  req("/evaluaciones-fisicas/asignar/", { method: "POST", body: JSON.stringify({ jugadores, evaluador }) });
+  req("/evaluaciones-fisicas/asignar/", { method: "POST", body: JSON.stringify(
+    evaluador === "externo" ? { jugadores, externo: true } : { jugadores, evaluador }) });
 export const getEvaluacionesFisicas = async () => rows(await req(entera("/evaluaciones-fisicas/")));
 export const getEvaluacionFisica = (id) => req(`/evaluaciones-fisicas/${id}/`);
 export const crearEvaluacionFisica = (body) =>

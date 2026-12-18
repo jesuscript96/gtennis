@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from fisico.lesiones import es_alto_rendimiento
+from fisico.lesiones import HUECO, es_alto_rendimiento
 from fisico.models import Lesion
 from scheduling.models import AusenciaJugador, SubtipoAusencia
 
@@ -17,10 +17,10 @@ class Command(BaseCommand):
     help = "Agrupa las faltas por lesión sin lesión en lesiones por especificar."
 
     def add_arguments(self, parser):
-        parser.add_argument("--hueco", type=int, default=7)
+        parser.add_argument("--hueco", type=int, default=HUECO)
         parser.add_argument("--aplicar", action="store_true")
 
-    def handle(self, hueco=7, aplicar=False, **opts):
+    def handle(self, hueco=HUECO, aplicar=False, **opts):
         hoy = timezone.localdate()
         faltas = (AusenciaJugador.objects.filter(subtipo=SubtipoAusencia.LESION, lesion__isnull=True)
                   .select_related("jugador__escuela").order_by("jugador_id", "fecha_inicio"))

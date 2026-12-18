@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('codigo', models.SlugField(max_length=40, unique=True)),
                 ('nombre', models.CharField(max_length=80)),
-                ('bloque', models.CharField(choices=[('FUERZA', 'Fuerza (1RM)'), ('SALTO', 'Saltos'), ('RESISTENCIA', 'Resistencia'), ('COMPOSICION', 'Composición corporal'), ('OTRA', 'Otras')], default='OTRA', max_length=12)),
+                ('bloque', models.CharField(choices=[('FUERZA', 'Fuerza'), ('SALTO', 'Saltos'), ('AGILIDAD', 'Agilidad'), ('RESISTENCIA', 'Resistencia'), ('COMPOSICION', 'Composición corporal'), ('OTRA', 'Otras')], default='OTRA', max_length=12)),
                 ('unidad', models.CharField(blank=True, max_length=12)),
                 ('por_lado', models.BooleanField(default=False)),
                 ('mejor', models.CharField(blank=True, choices=[('MAS', 'Más es mejor'), ('MENOS', 'Menos es mejor'), ('', 'Ni mejor ni peor')], default='MAS', max_length=5)),

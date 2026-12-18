@@ -12,12 +12,16 @@ export default function JugadoresFisicoPage() {
   const [lista, setLista] = useState(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
+  const [verExternos, setVerExternos] = useState(false);
 
   useEffect(() => { getJugadoresTestsFisicos().then(setLista).catch((e) => setError(e.message)); }, []);
 
   if (error) return <p className="err">{error}</p>;
   const busca = q.trim().toLowerCase();
-  const filas = (lista || []).filter((j) => !busca || j.nombre.toLowerCase().includes(busca));
+  // Los que hacen la física por su cuenta (18/12/2026) no cuentan como
+  // pendientes: solo salen si se piden o se buscan.
+  const externos = (lista || []).filter((j) => j.externo).length;
+  const filas = (lista || []).filter((j) => (busca ? j.nombre.toLowerCase().includes(busca) : verExternos || !j.externo));
 
   return (
     <div className="fis">
@@ -30,6 +34,14 @@ export default function JugadoresFisicoPage() {
         Jugadores de Alto rendimiento. Entra en uno para meter sus tests físicos y su valoración de movilidad y ver
         cómo evolucionan, junto con sus lesiones. De momento es un informe interno: no va a las familias.
       </p>
+      {externos > 0 && !busca && (
+        <p className="fis-nota">
+          {externos === 1 ? "1 jugador hace" : `${externos} jugadores hacen`} la física por su cuenta (externos).{" "}
+          <button type="button" className="btn ghost sm" onClick={() => setVerExternos(!verExternos)}>
+            {verExternos ? "Ocultarlos" : "Verlos"}
+          </button>
+        </p>
+      )}
       <div className="card fis-scroll">
         <table className="data fis-tabla">
           <thead>
@@ -39,7 +51,7 @@ export default function JugadoresFisicoPage() {
             {!lista && <tr><td className="msg" colSpan={6}>Cargando…</td></tr>}
             {filas.map((j) => (
               <tr key={j.id}>
-                <td data-label="Jugador"><Link href={`/fisico/jugadores/${j.id}`}>{j.nombre}</Link></td>
+                <td data-label="Jugador"><Link href={`/fisico/jugadores/${j.id}`}>{j.nombre}</Link>{j.externo && <span className="fis-nota"> · externo</span>}</td>
                 <td data-label="Últimos tests">{j.ultimos_tests ? dm(j.ultimos_tests) : <span className="res-nada">—</span>}</td>
                 <td data-label="Movilidad">
                   {j.ultima_movilidad

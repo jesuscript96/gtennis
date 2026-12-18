@@ -11,10 +11,10 @@ from academy.models import Aviso, Escuela, Jugador
 from users.models import Funcion, User
 
 from . import recordatorios
-from .models import AsignacionFisica, Evaluacion, Informe, MiembroTardes
+from .models import AsignacionFisica, Evaluacion, FisicoExterno, Informe, MiembroTardes
 
 
-class RepartoFisicoTests(TestCase):
+class Base(TestCase):
     def setUp(self):
         self.ct = Escuela.objects.create(nombre="Competición de tardes", solo_informes=True)
         self.ar = Escuela.objects.create(nombre="Alto Rendimiento X")
@@ -44,6 +44,8 @@ class RepartoFisicoTests(TestCase):
                                     {"jugadores": [j.id for j in jugadores],
                                      "evaluador": evaluador.id if evaluador else None}, format="json")
 
+
+class RepartoFisicoTests(Base):
     def test_reparto_por_escuela(self):
         r = self.api(self.josep).get("/api/evaluaciones-fisicas/reparto/")
         self.assertEqual(r.status_code, 200)
@@ -140,3 +142,76 @@ class RepartoFisicoTests(TestCase):
         # Dirección no está en el equipo de Alto rendimiento sin marcarla.
         r = self.api(self.ivan).get("/api/evaluaciones-fisicas/reparto/")
         self.assertNotIn(self.ivan.id, [u["id"] for u in r.data["evaluadores"]["alto_rendimiento"]])
+
+
+class ExternosTests(Base):
+    """Los que hacen la física por su cuenta (18/12/2026): los marca Josep y
+    dejan de salir como pendientes."""
+
+    def externo(self, quien, *jugadores):
+        return self.api(quien).post("/api/evaluaciones-fisicas/asignar/",
+                                    {"jugadores": [j.id for j in jugadores], "externo": True}, format="json")
+
+    def test_josep_lo_marca_y_lo_quita(self):
+        self.asignar(self.josep, [self.ana], self.alex)
+        r = self.externo(self.josep, self.ana)
+        self.assertEqual(r.status_code, 200, r.data)
+        fila = next(j for j in r.data["jugadores"] if j["id"] == self.ana.id)
+        self.assertEqual((fila["externo"], fila["evaluador"]), (True, None))
+        self.assertEqual(FisicoExterno.objects.get().puesto_por, self.josep)
+        # Al darle preparador (o dejarlo sin asignar) deja de ser externo.
+        self.asignar(self.josep, [self.ana], self.alex)
+        self.assertFalse(FisicoExterno.objects.exists())
+
+    def test_solo_quien_reparte(self):
+        self.assertEqual(self.externo(self.alex, self.ana).status_code, 403)
+        self.assertEqual(self.externo(self.ivan, self.ana).status_code, 200)
+
+    def test_no_sale_donde_se_pide_la_fisica(self):
+        self.externo(self.josep, self.ana, self.nino)
+        ids = [j["id"] for j in self.api(self.josep).get("/api/evaluaciones-fisicas/jugadores/").data]
+        self.assertNotIn(self.ana.id, ids)
+        p = self.api(self.ivan).get("/api/informes/panel/").data
+        self.assertEqual({j["id"] for j in p["jugadores"] + p["jugadores_ar"] if j["externo"]},
+                         {self.ana.id, self.nino.id})
+        resumen = str(self.api(self.ivan).get("/api/informes/resumen/").data)
+        self.assertEqual(resumen.count("'externo': True"), 2)
+        lista = self.api(self.josep).get("/api/fisico/jugadores/").json()
+        self.assertEqual([j["externo"] for j in lista if j["id"] == self.ana.id], [True])
+
+    def test_sin_recordatorio_a_los_preparadores(self):
+        self.externo(self.josep, self.nino)
+        Aviso.objects.all().delete()
+        recordatorios.revisar(self.hoy + timedelta(days=7))
+        self.assertFalse(Aviso.objects.filter(usuario__in=[self.josep, self.santi]).exists())
+        self.assertTrue(Aviso.objects.filter(usuario=self.alberto).exists())   # el tenis sigue
+
+
+class VeCuadranteTests(Base):
+    """Josep Mari y Alex Ante miran el cuadrante sin tocarlo (18/12/2026)."""
+
+    def migracion(self):
+        from importlib import import_module
+        return import_module("users.migrations.0011_vista_del_cuadrante_y_fisio")
+
+    def test_solo_mirar(self):
+        from django.apps import apps
+        self.migracion().aplicar(apps, None)
+        for u, ve in ((self.josep, True), (self.alex, True), (self.santi, False), (self.ivan, True)):
+            u = User.objects.get(pk=u.pk)
+            yo = self.api(u).get("/api/auth/me/").data
+            self.assertEqual(yo["ve_cuadrante"], ve, u.username)
+            self.assertEqual(yo["toca_cuadrante"], u.username == "ivan")
+        self.assertEqual(self.api(self.josep).get("/api/semanas/").status_code, 200)
+        self.assertEqual(self.api(self.josep).post("/api/semanas/", {"fecha_inicio": "2026-12-21"}).status_code, 403)
+
+    def test_crea_al_fisio_una_vez_y_se_deshace(self):
+        from django.apps import apps
+        m = self.migracion()
+        m.aplicar(apps, None)
+        m.aplicar(apps, None)
+        fisio = User.objects.get(username="jose.morera")
+        self.assertEqual((fisio.role, fisio.perfil), ("FISIO", "fisio"))
+        m.deshacer(apps, None)
+        self.assertFalse(User.objects.filter(username="jose.morera").exists())
+        self.assertFalse(Funcion.objects.filter(codigo="VE_CUADRANTE").exists())

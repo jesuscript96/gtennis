@@ -772,7 +772,7 @@ function Inner() {
 
         <aside className="bench-side" onDragOver={overOn} onDragLeave={overOff} onDrop={onDropBench}>
           <div className="bench-title">Banquillo · sin pista <span className="bench-count">{bench.length}</span></div>
-          <div className="bench-side-hint">Arrastra a una pista para colocar · suelta aquí para quitar</div>
+          {editable && <div className="bench-side-hint">Arrastra a una pista para colocar · suelta aquí para quitar</div>}
           <div className="bench-scroll">
             <div className="bench-col-items">
               {bench.length === 0 ? <span className="bench-empty">Todos tienen pista.</span> :
@@ -808,7 +808,7 @@ function Inner() {
             {coaches.length > 0 && (
               <>
                 <div className="bench-title sm">Entrenadores por franja</div>
-                <div className="bench-side-hint">Arrástralos a una pista. Si ya está en otra a esa hora, te pregunta si lo trasladas.</div>
+                {editable && <div className="bench-side-hint">Arrástralos a una pista. Si ya está en otra a esa hora, te pregunta si lo trasladas.</div>}
                 <table className="coach-grid">
                   <thead>
                     <tr><th />{data.turnos.map((t) => <th key={t.id}>{t.codigo}</th>)}</tr>
