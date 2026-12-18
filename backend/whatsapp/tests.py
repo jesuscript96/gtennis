@@ -22,7 +22,7 @@ from torneos.models import CorreoTorneos, Participante, Torneo
 from users.models import User
 
 from . import meta, plantillas, servicio, voz
-from .models import Ajustes, Contacto, Mensaje, Recibido
+from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Recibido
 from .telefonos import TelefonoMalo, bonito, normalizar, sugerido
 
 MADRE, PADRE = "34600112233", "34611223344"
@@ -268,6 +268,15 @@ class MuestraTests(Base):
             self.assertTrue(contenido.startswith(b"%PDF"))
             self.assertIn("Ana Pérez", nombre)
 
+    def test_el_de_un_jugador_se_puede_hacer_sin_guardarlo(self):
+        hoy = timezone.localdate()
+        t = Torneo.objects.create(nombre="ITF J30 Silla", fecha_inicio=hoy + timedelta(days=3),
+                                  fecha_fin=hoy + timedelta(days=6))
+        Participante.objects.create(torneo=t, jugador=self.ana, nombre="Ana Pérez", certeza="CONFIRMADO")
+        nombre, contenido = servicio._pdf(None, mensual.correo_de_uno(self.ana))
+        self.assertTrue(contenido.startswith(b"%PDF"))
+        self.assertIn("Ana Pérez", nombre)
+
 
 class ApagadosTests(Base):
     """16/12/2026: de momento, solo los calendarios."""
@@ -404,6 +413,31 @@ class CalendarioTests(Base):
         self.assertFalse(Mensaje.objects.exists())
         fila = self.api(self.u_santi).get("/api/torneos-correos/").data["filas"][0]
         self.assertEqual(fila["whatsapp"], {"contactos": [], "mensajes": []})
+
+    def test_de_prueba_el_de_un_jugador_de_verdad(self):
+        """18/12/2026: a un teléfono de prueba, tal como le llegaría a su familia."""
+        Ajustes.objects.update(modo="PRUEBA", telefonos_prueba=[PADRE])
+        self.contacto()  # la familia de verdad: no le llega nada
+        ContactoEntrenador.objects.create(entrenador=self.ent, telefono=PADRE, acepta=True)
+        datos = {"telefono": "611 22 33 44", "jugador": self.ana.pk}
+        r = self.api(self.u_dir).post("/api/whatsapp/prueba/", datos, format="json")
+        self.assertEqual((r.status_code, r.data["tipo"], r.data["estado"]), (200, "PRUEBA", "ENVIADO"), r.data)
+        (j,) = self.enviados()
+        self.assertEqual((j["to"], j["template"]["name"]), (PADRE, "calendario_torneos_v1"))
+        self.assertEqual(j["template"]["components"][1]["parameters"][0]["text"], "Ana Pérez")
+        self.assertEqual(mensual.pdf_de.call_args.args[0].jugador, self.ana)
+        # No cuenta como mandado, no sale ningún correo y quien prueba sigue siendo entrenador.
+        self.assertEqual((CorreoTorneos.objects.count(), len(mail.outbox)), (0, 0))
+        m = Mensaje.objects.get()
+        self.assertIsNone(m.jugador)
+        self.assertEqual(servicio._entrenador_de(PADRE, m), self.ent)
+
+        for mal in ({**datos, "telefono": "600 11 22 33"}, {**datos, "jugador": 999999}, {**datos, "jugador": "x"}):
+            self.assertEqual(self.api(self.u_dir).post("/api/whatsapp/prueba/", mal, format="json").status_code, 400)
+        Participante.objects.all().delete()
+        self.assertEqual(self.api(self.u_dir).post("/api/whatsapp/prueba/", datos, format="json").status_code, 400)
+        self.assertEqual(self.api(self.u_santi).post("/api/whatsapp/prueba/", datos, format="json").status_code, 403)
+        self.assertEqual(len(self.enviados()), 1)
 
     def test_el_del_grupo_dice_que_hay_cambios(self):
         self.contacto()

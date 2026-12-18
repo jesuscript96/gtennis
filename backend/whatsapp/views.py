@@ -235,11 +235,21 @@ class WhatsAppViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=["post"])
     def prueba(self, request):
+        """Con `jugador`, su calendario de torneos de verdad; si no, un mensaje
+        con datos de ejemplo."""
         self._solo_direccion("Mandar pruebas")
+        jugador = request.data.get("jugador")
+        if jugador:
+            jugador = Jugador.objects.filter(pk=jugador).first() if str(jugador).isdigit() else None
+            if jugador is None:
+                raise ValidationError({"detail": "Ese jugador no existe."})
         try:
             telefono = normalizar(request.data.get("telefono"))
-            m = servicio.enviar_prueba(telefono, request.data.get("plantilla"), request.data.get("idioma") or "ES",
-                                       request.user)
+            if jugador:
+                m = servicio.enviar_prueba_de(telefono, jugador, request.user)
+            else:
+                m = servicio.enviar_prueba(telefono, request.data.get("plantilla"),
+                                           request.data.get("idioma") or "ES", request.user)
         except (TelefonoMalo, servicio.WhatsAppError) as e:
             raise ValidationError({"detail": str(e)})
         return Response(_fila(m))

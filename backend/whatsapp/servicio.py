@@ -113,16 +113,22 @@ def informe_enviado(inf, usuario):
                     informe=inf)
 
 
-@_sin_romper
-def calendario_enviado(correo):
-    """Acaba de salir por correo el calendario de torneos `correo`."""
+def _de_calendario(correo):
+    """(plantilla, idioma, variables) del mensaje que lleva el calendario `correo`."""
     from torneos import mensual
 
     c = mensual.contenido(correo)
     idioma = c.get("idioma") or "ES"
     plantilla = plantillas.CALENDARIO_ACTUALIZADO if c.get("actualizacion") else plantillas.CALENDARIO
-    return _encolar(T.CALENDARIO, plantilla, correo.jugador, idioma,
-                    [c["jugador"]["nombre"], mensual._meses(c, idioma)], correo.validado_por, correo_torneos=correo)
+    return plantilla, idioma, [c["jugador"]["nombre"], mensual._meses(c, idioma)]
+
+
+@_sin_romper
+def calendario_enviado(correo):
+    """Acaba de salir por correo el calendario de torneos `correo`."""
+    plantilla, idioma, variables = _de_calendario(correo)
+    return _encolar(T.CALENDARIO, plantilla, correo.jugador, idioma, variables, correo.validado_por,
+                    correo_torneos=correo)
 
 
 # ---------------------------------------------------------------- salir
@@ -131,8 +137,13 @@ class YaNoToca(Exception):
     pass
 
 
-def _pdf(m):
-    """(nombre, contenido) del PDF que lleva el mensaje."""
+def _pdf(m, calendario=None):
+    """(nombre, contenido) del PDF que lleva el mensaje. `calendario`: el de un
+    jugador de verdad, en una prueba (no se guarda)."""
+    if calendario is not None:
+        from torneos import mensual
+
+        return mensual.pdf_de(calendario)
     if m.informe_id:
         from evaluaciones import informes
         from evaluaciones.models import Informe
@@ -197,9 +208,10 @@ def _coger(m):
                 .update(estado=E.ENVIANDO, cogido_en=ahora, intentos=F("intentos") + 1))
 
 
-def despachar(m, subidos=None):
+def despachar(m, subidos=None, calendario=None):
     """Manda un mensaje de la cola (o lo deja como simulado). `subidos`: los PDF
-    ya subidos en esta tanda, para no subir dos veces el de padre y madre."""
+    ya subidos en esta tanda, para no subir dos veces el de padre y madre.
+    `calendario`: ver `_pdf`."""
     subidos = {} if subidos is None else subidos
     if not _coger(m):
         return m
@@ -226,7 +238,7 @@ def despachar(m, subidos=None):
             if p.documento:
                 clave = (m.plantilla, m.informe_id, m.correo_torneos_id, m.idioma)
                 if clave not in subidos:
-                    nombre, contenido = _pdf(m)
+                    nombre, contenido = _pdf(m, calendario)
                     subidos[clave] = (meta.subir_pdf(nombre, contenido), nombre)
                 pdf = subidos[clave]
             wamid = meta.enviar_plantilla(m.telefono, m.plantilla, plantillas.IDIOMA_META[m.idioma], m.variables, pdf,
@@ -316,11 +328,32 @@ def reintentar(m):
     return m
 
 
+def _solo_de_prueba(telefono):
+    if telefono not in (Ajustes.actuales().telefonos_prueba or []):
+        raise WhatsAppError("Las pruebas solo van a los teléfonos de prueba: añádelo antes a la lista.")
+
+
+def enviar_prueba_de(telefono, jugador, usuario):
+    """El calendario de verdad de `jugador`, tal como le llegaría hoy a su
+    familia, ya mismo y solo a un teléfono de prueba (18/12/2026). A la familia
+    no le llega nada y no cuenta como mandado. El mensaje no se enlaza con el
+    jugador: si contesta quien prueba, no es su familia."""
+    from torneos import mensual
+
+    _solo_de_prueba(telefono)
+    correo = mensual.correo_de_uno(jugador)
+    if not correo.contenido["torneos"]:
+        raise WhatsAppError(f"{jugador.nombre} no tiene torneos en estos meses.")
+    p, idioma, variables = _de_calendario(correo)
+    m = Mensaje.objects.create(tipo=T.PRUEBA, telefono=telefono, quien=f"Prueba: {jugador.nombre}"[:40],
+                               plantilla=p.nombre, idioma=idioma, variables=variables,
+                               texto=p.texto(idioma, variables), creado_por=usuario)
+    return despachar(m, calendario=correo)
+
+
 def enviar_prueba(telefono, plantilla, idioma, usuario):
     """Una plantilla con datos de ejemplo, ya mismo, a un teléfono de prueba."""
-    ajustes = Ajustes.actuales()
-    if telefono not in (ajustes.telefonos_prueba or []):
-        raise WhatsAppError("Las pruebas solo van a los teléfonos de prueba: añádelo antes a la lista.")
+    _solo_de_prueba(telefono)
     p = plantillas.TODAS.get(plantilla)
     if p is None or idioma not in p.cuerpo:
         raise WhatsAppError("Elige el mensaje que quieres probar.")
