@@ -1093,8 +1093,9 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         """Dirección (19/11/2026): los correos e idioma de las familias de todos
         los que llevan informe (tardes y Alto rendimiento), para sacarlos a un
         Excel y volver a cargarlos. POST `{filas: [{jugador, email, quien_1,
-        email_2, quien_2, idioma}]}`: cada campo que venga se guarda tal cual
-        («» lo vacía); los que no vienen no se tocan."""
+        email_2, quien_2, idioma, telefono, email_jugador, telefono_jugador}]}`:
+        cada campo que venga se guarda tal cual («» lo vacía); los que no vienen
+        no se tocan. `email`, `email_2` y `telefono` son de los padres."""
         if not es_direccion(request.user):
             raise PermissionDenied("Solo dirección.")
         jugadores = {j.id: j for j in jugadores_con_fisico().select_related(
@@ -1109,8 +1110,11 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 "entrenador": j.entrenador_responsable.nombre if j.entrenador_responsable_id else "",
                 "email": j.email or "", "quien_1": d.quien_1 if d else "", "email_2": d.email_2 if d else "",
                 "quien_2": d.quien_2 if d else "", "idioma": d.idioma if d else "ES",
+                **{k: getattr(j, k) for k in (*self.EN_LA_FICHA[1:], "informes_a", "calendarios_a")},
             })
         return Response(out)
+
+    EN_LA_FICHA = ("email", "telefono", "email_jugador", "telefono_jugador")
 
     def _guardar_familias(self, jugadores, filas):
         from django.core.exceptions import ValidationError as ErrorDjango
@@ -1123,9 +1127,10 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 errores.append({"jugador": fila.get("jugador") if isinstance(fila, dict) else None,
                                 "error": "No es de Competición de tardes ni de Alto rendimiento."})
                 continue
-            datos = {k: str(fila[k]).strip() for k in ("email", "quien_1", "email_2", "quien_2", "idioma") if k in fila}
-            malos = []
-            for k in ("email", "email_2"):
+            datos = {k: str(fila[k]).strip() for k in (*self.EN_LA_FICHA, "quien_1", "email_2", "quien_2", "idioma")
+                     if k in fila}
+            malos = [datos[k] for k in ("telefono", "telefono_jugador") if len(datos.get(k, "")) > 60]
+            for k in ("email", "email_2", "email_jugador"):
                 if datos.get(k):
                     try:
                         validate_email(datos[k])
@@ -1136,10 +1141,12 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
             if malos:
                 errores.append({"jugador": j.id, "nombre": j.nombre, "error": f"No válido: {', '.join(malos)}."})
                 continue
-            if "email" in datos and datos["email"] != (j.email or ""):
-                j.email = datos["email"]
-                j.save(update_fields=["email"])
-            resto = {k: v for k, v in datos.items() if k != "email"}
+            nuevos = [k for k in self.EN_LA_FICHA if k in datos and datos[k] != (getattr(j, k) or "")]
+            for k in nuevos:
+                setattr(j, k, datos[k])
+            if nuevos:
+                j.save(update_fields=nuevos)
+            resto = {k: v for k, v in datos.items() if k not in self.EN_LA_FICHA}
             if resto:
                 DatosInforme.objects.update_or_create(jugador=j, defaults=resto)
             cambiados += 1

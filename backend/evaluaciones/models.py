@@ -489,8 +489,9 @@ class MiembroTardes(models.Model):
 
 class DatosInforme(models.Model):
     """Lo que el informe necesita de la familia y no está en la ficha: el
-    idioma del PDF que se le envía y un segundo correo (02/11/2026). El
-    primero es `Jugador.email`."""
+    idioma del PDF que se le envía y un segundo correo de los padres
+    (02/11/2026). El primero es `Jugador.email`; el del propio jugador,
+    `Jugador.email_jugador`."""
 
     class Idioma(models.TextChoices):
         ES = "ES", "Español"

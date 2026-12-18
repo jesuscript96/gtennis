@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { asignarFisico, asignarInforme, getInformes, getPanelInformes } from "../../../lib/api";
 import InvitadosInformes from "../../../components/InvitadosInformes";
+import { correoDe } from "../../../lib/envios";
 import { ESTADO_INFORME, abrirParte, textoCiclo, textoParte } from "../../../lib/informes";
 import { estadoReunion } from "../../../components/ReunionInforme";
 import { fmtLarga } from "../../../lib/torneos";
@@ -246,7 +247,7 @@ function PorEnviar({ informes, q }) {
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
               {i.validado_por_nombre ? `Aprobado por ${i.validado_por_nombre}` : "Aprobado"}
-              {(i.para_familia || i.destinatarios).length === 0 && " · falta el correo de la familia"}
+              {(i.para_familia || i.destinatarios).length === 0 && ` · falta el ${correoDe(i.informes_a)}`}
               {i.falta_reunion && i.reunion?.entrenador && ` · se reúne ${i.reunion.entrenador}`}
             </span>
             {i.falta_reunion && !i.envio_programado && (

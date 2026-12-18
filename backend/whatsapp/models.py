@@ -50,13 +50,19 @@ class Ajustes(models.Model):
 
 
 class Contacto(models.Model):
-    """Un móvil de la familia (o del jugador mayor de edad). Sin `acepta` no se
-    le escribe: Meta exige haber pedido permiso antes."""
+    """Un móvil de los padres o del propio jugador (`de`, 18/12/2026). Sin
+    `acepta` no se le escribe: Meta exige haber pedido permiso antes. A cuál va
+    cada cosa se elige en la ficha del jugador (`academy.envios`)."""
 
-    MAXIMO = 2  # como los correos de la familia
+    class De(models.TextChoices):
+        PADRES = "PADRES", "De los padres"
+        JUGADOR = "JUGADOR", "Del jugador"
+
+    MAXIMO = {De.PADRES: 2, De.JUGADOR: 1}  # como los correos de la ficha
 
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.CASCADE, related_name="contactos_whatsapp")
     telefono = models.CharField(max_length=15, db_index=True)  # «34600112233»
+    de = models.CharField(max_length=8, choices=De.choices, default=De.PADRES, db_default=De.PADRES)
     quien = models.CharField(max_length=40, blank=True)
     acepta = models.BooleanField(default=False)
     acepta_en = models.DateTimeField(null=True, blank=True)
@@ -73,7 +79,11 @@ class Contacto(models.Model):
         constraints = [models.UniqueConstraint(fields=["jugador", "telefono"], name="whatsapp_contacto_unico")]
 
     def __str__(self):
-        return f"{self.jugador} · {self.quien or 'Familia'} · {bonito(self.telefono)}"
+        return f"{self.jugador} · {self.nombre} · {bonito(self.telefono)}"
+
+    @property
+    def nombre(self):
+        return self.quien or ("Jugador" if self.de == self.De.JUGADOR else "Familia")
 
     @property
     def recibe(self):

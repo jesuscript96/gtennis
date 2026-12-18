@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from django.db.models import Q
 
+from academy import envios
 from academy.models import Aviso, Jugador
 from academy.permissions import es_coach, es_direccion
 
@@ -162,7 +163,7 @@ def idioma_de(jugador):
 def destinatarios_de(jugador):
     from evaluaciones.informes import destinatarios_propuestos
 
-    return destinatarios_propuestos(jugador)
+    return destinatarios_propuestos(jugador, envios.CALENDARIOS)
 
 
 def normas(idioma):
@@ -387,7 +388,7 @@ def _para(jugador, destinatarios=None):
         except ErrorDjango:
             raise CorreoError(f"«{email}» no es un correo válido.")
         limpios.append({"email": email, "quien": str(d.get("quien") or "Familia").strip()[:40]})
-    guardar_correos_en_ficha(jugador, limpios)
+    guardar_correos_en_ficha(jugador, limpios, envios.CALENDARIOS)
     return limpios
 
 
@@ -400,7 +401,8 @@ def validar(correo, usuario, destinatarios=None):
         raise CorreoError(f"{correo.jugador.nombre} no es de tu grupo: lo valida su head coach o dirección.")
     destinatarios = _para(correo.jugador, destinatarios)
     if not destinatarios:
-        raise CorreoError(f"{correo.jugador.nombre} no tiene correo de la familia: añádelo antes de validar.")
+        raise CorreoError(f"{correo.jugador.nombre} no tiene {envios.falta_correo(correo.jugador, envios.CALENDARIOS)}: "
+                          "añádelo antes de validar.")
     c = contenido(correo)
     if not c["torneos"]:
         raise CorreoError(f"{correo.jugador.nombre} ya no tiene torneos en estas fechas: márcalo como «No se envía».")
@@ -672,7 +674,8 @@ def mandar_al_jugador(user, jugador, destinatarios=None):
                               "mandarlo otra vez.")
         correo.destinatarios = _para(jugador, destinatarios)
         if not correo.destinatarios:
-            raise CorreoError(f"{jugador.nombre} no tiene correo de la familia: escríbelo antes de mandarlo.")
+            raise CorreoError(f"{jugador.nombre} no tiene {envios.falta_correo(jugador, envios.CALENDARIOS)}: "
+                              "escríbelo antes de mandarlo.")
         correo.envio = EnvioGrupo.objects.create(grupo=grupo_de_uno(jugador), grupo_nombre=jugador.nombre[:120],
                                                  desde=desde, hasta=hasta, creado_por=user)
         correo.validado_por, correo.validado_en = user, ahora

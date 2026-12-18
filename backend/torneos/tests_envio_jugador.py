@@ -60,6 +60,24 @@ class EnvioAUnJugadorTests(Base):
         self.arrow.refresh_from_db()
         self.assertEqual(self.arrow.fecha_baja, date.today() - timedelta(days=25))
 
+    def test_al_jugador_si_asi_se_ha_elegido(self):
+        """18/12/2026: el calendario, a los padres, al jugador o a los dos."""
+        self.apuntar_de_baja(self.u_dir)
+        Jugador.objects.filter(pk=self.arrow.pk).update(calendarios_a="JUGADOR")
+        c = self.api(self.u_santi)
+        v = c.get(self.url(self.arrow)).data
+        self.assertEqual((v["calendarios_a"], v["destinatarios"]), ("JUGADOR", []))
+        r = c.post(self.url(self.arrow), {}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("correo del jugador", str(r.data))
+        # El que se escribe al mandarlo se queda como suyo; el de los padres, igual.
+        r = c.post(self.url(self.arrow), {"destinatarios": [{"email": "arrow@x.es", "quien": "Jugador"}]}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        mensual.enviar_validados()
+        self.assertEqual(mail.outbox[0].to, ["arrow@x.es"])
+        self.arrow.refresh_from_db()
+        self.assertEqual((self.arrow.email, self.arrow.email_jugador), ("familia.arrow@x.es", "arrow@x.es"))
+
     def test_el_segundo_dice_que_es_una_actualizacion(self):
         self.apuntar_de_baja(self.u_dir)
         c = self.api(self.u_dir)

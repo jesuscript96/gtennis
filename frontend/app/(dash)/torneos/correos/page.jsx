@@ -14,6 +14,7 @@ import {
   getEnvioGrupoTorneos, getNormasTorneos, guardarNormasTorneos, mandarCalendarioGrupo, validarCorreosTorneos,
 } from "../../../../lib/api";
 import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
+import { filasVacias, otraFila } from "../../../../lib/envios";
 import { MESES, fmtCorta } from "../../../../lib/torneos";
 import { confirmar } from "../../../../lib/preguntar";
 
@@ -83,7 +84,7 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
   useEffect(() => {
     getCorreoTorneos(id).then((x) => {
       setC(x);
-      setPara(x.destinatarios.length ? x.destinatarios : [{ email: "", quien: "Familia" }]);
+      setPara(x.destinatarios.length ? x.destinatarios : filasVacias(x.calendarios_a));
     }).catch((e) => setError(e.message));
   }, [id]);
 
@@ -114,11 +115,11 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
                 {editable ? (
                   <div className="correo-para">
                     {para.map((d, i) => (
-                      <input key={i} type="email" placeholder="correo de la familia" value={d.email}
+                      <input key={i} type="email" placeholder={d.quien === "Jugador" ? "correo del jugador" : "correo de la familia"} value={d.email}
                         onChange={(e) => setPara(para.map((x, k) => (k === i ? { ...x, email: e.target.value } : x)))} />
                     ))}
-                    {para.length < 2 && (
-                      <button type="button" className="link-mas" onClick={() => setPara([...para, { email: "", quien: "Familia" }])}>+ otro correo</button>
+                    {otraFila(c.calendarios_a, para) && (
+                      <button type="button" className="link-mas" onClick={() => setPara([...para, otraFila(c.calendarios_a, para)])}>+ otro correo</button>
                     )}
                   </div>
                 ) : (
@@ -196,7 +197,7 @@ function MandarAlGrupo({ refresco, onVer }) {
     try {
       const r = await mandarCalendarioGrupo(el.grupo);
       setAviso(`Saliendo: ${r.n} correo${r.n === 1 ? "" : "s"} en el próximo minuto.`
-        + (r.sin_correo.length ? ` Sin correo de la familia, no les llega: ${r.sin_correo.join(", ")}.` : ""));
+        + (r.sin_correo.length ? ` Sin correo puesto, no les llega: ${r.sin_correo.join(", ")}.` : ""));
       setD(await getEnvioGrupoTorneos(el.grupo));
     } catch (e) { setError(e.message); }
     finally { setOcupado(false); }
@@ -229,7 +230,7 @@ function MandarAlGrupo({ refresco, onVer }) {
         <div className="mg-quien">
           {con.map((j) => <span key={j.jugador} className="pill gris">{j.nombre}{j.idioma === "EN" ? " · EN" : ""}</span>)}
           {sin.length > 0 && (
-            <p className="mg-sin">Sin correo de la familia, no les llega: <b>{sin.map((j) => j.nombre).join(", ")}</b>. Añádelo en su ficha.</p>
+            <p className="mg-sin">Sin correo puesto, no les llega: <b>{sin.map((j) => j.nombre).join(", ")}</b>. Añádelo en su ficha.</p>
           )}
         </div>
       )}

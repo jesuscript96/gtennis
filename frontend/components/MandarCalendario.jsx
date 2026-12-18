@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { descargarPdfTorneosJugador, getCalendarioJugador, mandarCalendarioJugador } from "../lib/api";
 import { PERIODO_INICIAL } from "./PeriodoPdf";
 import EstadoWhatsApp from "./EstadoWhatsApp";
+import { correoDe, filasVacias, otraFila } from "../lib/envios";
 import { MESES } from "../lib/torneos";
 
 const hora = (iso) => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -22,7 +23,7 @@ function Vista({ id, onCerrar, onMandado }) {
   useEffect(() => {
     getCalendarioJugador(id).then((x) => {
       setC(x);
-      setPara(x.destinatarios.length ? x.destinatarios : [{ email: "", quien: "Familia" }]);
+      setPara(x.destinatarios.length ? x.destinatarios : filasVacias(x.calendarios_a));
     }).catch((e) => setError(e.message));
   }, [id]);
 
@@ -57,11 +58,11 @@ function Vista({ id, onCerrar, onMandado }) {
               <div><span className="muted">Para</span>
                 <div className="correo-para">
                   {para.map((d, i) => (
-                    <input key={i} type="email" placeholder="correo de la familia" value={d.email} aria-label="Correo de la familia"
+                    <input key={i} type="email" placeholder={d.quien === "Jugador" ? "correo del jugador" : "correo de la familia"} value={d.email} aria-label={d.quien === "Jugador" ? "Correo del jugador" : "Correo de la familia"}
                       onChange={(e) => setPara(para.map((x, k) => (k === i ? { ...x, email: e.target.value } : x)))} />
                   ))}
-                  {para.length < 2 && (
-                    <button type="button" className="link-mas" onClick={() => setPara([...para, { email: "", quien: "Familia" }])}>+ otro correo</button>
+                  {otraFila(c.calendarios_a, para) && (
+                    <button type="button" className="link-mas" onClick={() => setPara([...para, otraFila(c.calendarios_a, para)])}>+ otro correo</button>
                   )}
                 </div>
               </div>
@@ -70,7 +71,7 @@ function Vista({ id, onCerrar, onMandado }) {
                 <button type="button" className="link-mas" onClick={pdf}>PDF con el calendario</button></div>
             </div>
             {!c.destinatarios.length && (
-              <p className="aviso-correo">{c.nombre} no tiene correo de la familia. El que escribas se queda guardado en su ficha.</p>
+              <p className="aviso-correo">{c.nombre} no tiene puesto el {correoDe(c.calendarios_a)}. El que escribas se queda guardado en su ficha.</p>
             )}
             {c.por_confirmar > 0 && (
               <p className="aviso-correo">
@@ -110,7 +111,7 @@ export default function MandarCalendario({ id, info, onCambio }) {
   return (
     <div className="mc">
       <button className="btn" disabled={!info.n_torneos} onClick={() => { setAviso(""); setAbierto(true); }}
-        title={`A su familia y solo a ella: sus torneos de ${info.meses}, con el PDF y las normas`}>
+        title={`Solo a su familia o a él, según lo elegido en su ficha: sus torneos de ${info.meses}, con el PDF y las normas`}>
         Mandar el calendario…
       </button>
       <p className="mc-nota" aria-live="polite">

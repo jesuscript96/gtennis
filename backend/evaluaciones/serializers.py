@@ -259,6 +259,8 @@ class InformeSerializer(serializers.ModelSerializer):
     devuelto_por_nombre = serializers.SerializerMethodField()
     validado_por_nombre = serializers.SerializerMethodField()
     email_familia = serializers.CharField(source="jugador.email", read_only=True)
+    # A los padres, al jugador o a los dos: se elige en su ficha (18/12/2026).
+    informes_a = serializers.CharField(source="jugador.informes_a", read_only=True)
     destinatarios_propuestos = serializers.SerializerMethodField()
     # A quién saldrá: los del informe o, si no tiene, los de la ficha (14/12/2026).
     para_familia = serializers.SerializerMethodField()
@@ -285,19 +287,19 @@ class InformeSerializer(serializers.ModelSerializer):
         model = Informe
         fields = ["id", "jugador", "jugador_nombre", "edad", "estado", "estado_display", "version", "completo",
                   "circuito", "fisica_opcional", "fisico_externo", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
-                  "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia",
+                  "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia", "informes_a",
                   "destinatarios_propuestos", "para_familia", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
                   "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
                   "responder_a", "sin_correo_head_coach", "envio_programado", "envio_programado_por_nombre",
                   "reunion", "falta_reunion", "enviado_sin_reunion", "whatsapp", "creado", "actualizado"]
 
     def get_whatsapp(self, inf):
-        from whatsapp.servicio import resumen, salen
+        from whatsapp.servicio import a_moviles, resumen, salen
 
         if "wa_informes" not in self.context:
             self.context["wa_informes"] = salen("INFORME")  # una vez por petición
         # El móvil de la familia solo lo ve quien se lo puede enviar.
-        return resumen(inf.mensajes_whatsapp.all(), inf.jugador.contactos_whatsapp.all(),
+        return resumen(inf.mensajes_whatsapp.all(), a_moviles(inf.jugador, "INFORME"),
                        con_telefono=self.get_puede_enviar(inf), encendido=self.context["wa_informes"])
 
     def get_fisico_externo(self, inf):
@@ -393,7 +395,8 @@ class JugadorTardesSerializer(serializers.ModelSerializer):
     class Meta:
         model = Jugador
         fields = ["id", "nombre", "sexo", "fecha_nacimiento", "edad", "fecha_alta", "fecha_baja", "email",
-                  "quien_1", "email_2", "quien_2", "idioma", "evaluador"]
+                  "quien_1", "email_2", "quien_2", "telefono", "email_jugador", "telefono_jugador", "informes_a",
+                  "calendarios_a", "idioma", "evaluador"]
         read_only_fields = ["edad", "fecha_baja"]
 
     def to_representation(self, j):
@@ -431,10 +434,10 @@ class JugadorTardesSerializer(serializers.ModelSerializer):
 
     def update(self, j, validated):
         datos = {k: validated.pop(k) for k in self.CAMPOS_DATOS if k in validated}
-        antes = (j.email, getattr(getattr(j, "datos_informe", None), "email_2", ""))
+        antes = (j.email, getattr(getattr(j, "datos_informe", None), "email_2", ""), j.email_jugador, j.informes_a)
         j = super().update(j, validated)
         self._guardar_datos(j, datos)
-        if (j.email, datos.get("email_2", antes[1])) != antes:
+        if (j.email, datos.get("email_2", antes[1]), j.email_jugador, j.informes_a) != antes:
             # Los informes aprobados y sin enviar van a los correos nuevos (14/12/2026).
             from . import informes
             informes.ficha_a_informes(j)

@@ -1,6 +1,7 @@
 """Pantalla de WhatsApp (15/12/2026): los móviles de las familias y su permiso,
 lo que ha salido, lo que contestan y los ajustes. Dirección y Administración;
 activar el envío de verdad, solo dirección."""
+from collections import Counter
 from datetime import timedelta
 
 from django.conf import settings
@@ -50,7 +51,7 @@ def jugadores_con_familia():
 
 
 def _contacto(c):
-    return {"telefono": bonito(c.telefono), "quien": c.quien, "acepta": c.acepta, "acepta_en": c.acepta_en,
+    return {"telefono": bonito(c.telefono), "de": c.de, "quien": c.quien, "acepta": c.acepta, "acepta_en": c.acepta_en,
             "baja_en": c.baja_en, "recibe": c.recibe}
 
 
@@ -58,20 +59,25 @@ def _familia(j):
     from evaluaciones.informes import circuito_de, idioma_familia
 
     ya = list(j.contactos_whatsapp.all())
-    de_la_ficha = sugerido(j.telefono)
+
+    def de_la_ficha(texto):
+        # Se propone, no se usa solo: falta pedirle permiso.
+        t = sugerido(texto)
+        return bonito(t) if t and t not in {c.telefono for c in ya} else ""
+
     return {
         "jugador": j.id, "nombre": j.nombre, "circuito": circuito_de(j), "idioma": idioma_familia(j),
         "entrenador": j.entrenador_responsable.nombre if j.entrenador_responsable_id else "",
         "menor": j.edad is None or j.edad < 18,
         "contactos": [_contacto(c) for c in ya],
-        # El de la ficha puede ser del jugador o de sus padres: se propone, no se usa solo.
-        "telefono_ficha": j.telefono or "",
-        "sugerido": bonito(de_la_ficha) if de_la_ficha and de_la_ficha not in {c.telefono for c in ya} else "",
+        "telefono_ficha": j.telefono or "", "sugerido": de_la_ficha(j.telefono),
+        "telefono_jugador": j.telefono_jugador, "sugerido_jugador": de_la_ficha(j.telefono_jugador),
+        "informes_a": j.informes_a, "calendarios_a": j.calendarios_a,
     }
 
 
 def guardar_contactos(jugador, filas, usuario):
-    """Deja los móviles de la familia tal cual vienen. Cambiar el número obliga
+    """Deja los móviles de la familia y el del jugador tal cual vienen. Cambiar el número obliga
     a marcar otra vez el permiso; volver a marcarlo quita la baja."""
     if not isinstance(filas, list):
         raise ValidationError({"detail": "Faltan los móviles."})
@@ -86,12 +92,16 @@ def guardar_contactos(jugador, filas, usuario):
             continue
         if telefono in {x["telefono"] for x in limpios}:
             continue
-        limpios.append({"telefono": telefono, "quien": str(f.get("quien") or "").strip()[:40],
+        de = f.get("de") or Contacto.De.PADRES
+        if de not in Contacto.De.values:
+            raise ValidationError({"detail": "Di si el móvil es de los padres o del jugador."})
+        limpios.append({"telefono": telefono, "de": de, "quien": str(f.get("quien") or "").strip()[:40],
                         "acepta": bool(f.get("acepta"))})
     if errores:
         raise ValidationError({"detail": " ".join(errores)})
-    if len(limpios) > Contacto.MAXIMO:
-        raise ValidationError({"detail": f"Como mucho {Contacto.MAXIMO} móviles por jugador."})
+    cuantos = Counter(f["de"] for f in limpios)
+    if any(cuantos[de] > tope for de, tope in Contacto.MAXIMO.items()):
+        raise ValidationError({"detail": "Como mucho dos móviles de los padres y uno del jugador."})
     ahora = timezone.now()
     with transaction.atomic():
         antes = {c.telefono: c for c in Contacto.objects.select_for_update().filter(jugador=jugador)}
@@ -102,7 +112,7 @@ def guardar_contactos(jugador, filas, usuario):
                 c.acepta_en, c.baja_en, c.anotado_por = ahora, None, usuario
             elif not f["acepta"]:
                 c.acepta_en, c.baja_en = None, None
-            c.quien, c.acepta = f["quien"], f["acepta"]
+            c.de, c.quien, c.acepta = f["de"], f["quien"], f["acepta"]
             c.save()
 
 

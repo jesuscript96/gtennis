@@ -205,7 +205,7 @@ export default function ResumenInformesPage() {
         <span><Chip tono="pend">A medias</Chip> <Chip tono="pend">Por validar</Chip></span>
         <span><Chip tono="info">14/12 12:30</Chip> reunión con fecha, sin confirmar</span>
         <span><Chip tono="bad">Sin fecha</Chip> validado y sin fecha de reunión</span>
-        <span><Chip tono="bad">Sin email</Chip> falta el correo de la familia</span>
+        <span><Chip tono="bad">Sin email</Chip> falta el correo al que se envía</span>
         <span><span className="res-nada">—</span> no hecho o aún no toca</span>
         <span><span className="res-verde" /> lista para enviar</span>
       </div>

@@ -15,6 +15,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from academy import envios
 from scheduling.corte import cerrado
 
 from . import meta, plantillas, voz
@@ -59,8 +60,15 @@ def salen(tipo):
     return a.envia_informes if tipo == T.INFORME else a.envia_calendarios
 
 
-def contactos_de(jugador):
-    return [c for c in jugador.contactos_whatsapp.all() if c.recibe]
+def a_moviles(jugador, tipo):
+    """Los móviles a los que van sus informes o sus calendarios: los de los
+    padres, el del jugador o todos, según lo elegido en su ficha (18/12/2026)."""
+    de = envios.quienes(jugador, envios.INFORMES if tipo == T.INFORME else envios.CALENDARIOS)
+    return [c for c in jugador.contactos_whatsapp.all() if c.de in de]
+
+
+def contactos_de(jugador, tipo):
+    return [c for c in a_moviles(jugador, tipo) if c.recibe]
 
 
 def cuando_toca(ahora=None):
@@ -77,12 +85,12 @@ def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, **origen):
     if not salen(tipo):
         return []
     nuevos = []
-    for c in contactos_de(jugador):
+    for c in contactos_de(jugador, tipo):
         ya = Mensaje.objects.filter(tipo=tipo, telefono=c.telefono, **origen).exclude(estado__in=[E.FALLIDO, E.ANULADO])
         if ya.filter(creado_en__gte=timezone.now() - REPETIDO).exists():
             continue
         nuevos.append(Mensaje.objects.create(
-            tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.quien, plantilla=plantilla.nombre,
+            tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.nombre, plantilla=plantilla.nombre,
             idioma=idioma, variables=variables, texto=plantilla.texto(idioma, variables),
             salir_desde=cuando_toca(), creado_por=usuario, **origen))
     for x in origen.values():
@@ -216,10 +224,13 @@ def despachar(m, subidos=None, calendario=None):
     if not _coger(m):
         return m
     m.refresh_from_db()
-    if m.tipo in (T.INFORME, T.CALENDARIO) and not Contacto.objects.filter(
-            jugador=m.jugador, telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
-        # Se dio de baja o se quitó el móvil mientras esperaba.
-        return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if m.tipo in (T.INFORME, T.CALENDARIO):
+        suyo = Contacto.objects.filter(jugador=m.jugador, telefono=m.telefono, acepta=True, baja_en__isnull=True).first()
+        if suyo is None:
+            # Se dio de baja o se quitó el móvil mientras esperaba.
+            return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+        if suyo.pk not in {c.pk for c in a_moviles(m.jugador, m.tipo)}:
+            return _cerrar(m, E.ANULADO, "En la ficha del jugador se ha elegido enviarlo a otra persona.")
     if m.tipo in (T.INFORME, T.CALENDARIO) and not salen(m.tipo):
         # Se apagó mientras esperaba.
         return _cerrar(m, E.ANULADO, "Este tipo de mensaje está apagado en los ajustes de WhatsApp.")
@@ -582,7 +593,7 @@ def resumen(mensajes, contactos, con_telefono=True, encendido=True):
         ultimos[m.telefono] = m
     ver = bonito if con_telefono else (lambda t: "")
     return {
-        "contactos": [{"quien": c.quien or "Familia", "telefono": ver(c.telefono)} for c in contactos
+        "contactos": [{"quien": c.nombre, "telefono": ver(c.telefono)} for c in contactos
                       if encendido and c.recibe],
         "mensajes": [{
             "id": m.pk, "quien": m.quien or "Familia", "telefono": ver(m.telefono), "estado": m.estado,

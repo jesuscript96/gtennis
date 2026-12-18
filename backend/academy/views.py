@@ -34,7 +34,7 @@ from .models import (
     VetoEntrenador,
     VisitaInvitado,
 )
-from . import grupos
+from . import envios, grupos
 from .permissions import (
     DireccionOrCoachWrite, ReadOnlyOrDireccion, ReglasJugador, aprueba_invitados, es_administracion,
     es_coach, es_direccion, mueve_divisiones, toca_cuadrante, ve_reglas_jugador,
@@ -181,7 +181,7 @@ class EntrenadorViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return super().get_queryset()
-        return entrenadores_visibles(user)
+        return entrenadores_visibles(user).select_related("user", "whatsapp")
 
     def perform_create(self, serializer):
         if not es_direccion(self.request.user) and (
@@ -795,6 +795,22 @@ class JugadorViewSet(viewsets.ModelViewSet):
                     return Response({"detail": "No existe."}, status=400)
                 raise
         return Response(reglas.leer(jugador))
+
+    @action(detail=True, methods=["get", "put"])
+    def envios(self, request, pk=None):
+        """A quién van sus informes y sus calendarios: a los padres, al jugador
+        o a los dos (18/12/2026). Lo elige también el entrenador que lo
+        gestiona; las reglas, en `academy.envios`."""
+        # Sin `get_object`: quien coordina tardes no tiene a los suyos en la lista.
+        jugador = Jugador.objects.select_related("escuela", "datos_informe").filter(pk=pk).first()
+        if jugador is None:
+            raise NotFound("Ese jugador no existe.")
+        if not envios.puede_elegir(request.user, jugador):
+            raise PermissionDenied("A quién se le envían sus cosas lo eligen su entrenador, su head coach o dirección.")
+        if request.method == "PUT":
+            jugador = envios.guardar(jugador, request.data, request)
+            jugador = Jugador.objects.select_related("escuela", "datos_informe").get(pk=jugador.pk)
+        return Response(envios.leer(jugador, request.user))
 
     @action(detail=True, methods=["post"])
     def reportar_movimiento(self, request, pk=None):

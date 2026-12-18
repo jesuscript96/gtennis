@@ -71,7 +71,10 @@ async function req(path, opts = {}) {
       detail = JSON.parse(txt);
       cuerpo = detail;
       if (typeof detail === "object" && detail !== null) {
-        detail = detail.detail || detail.error || detail.message || JSON.stringify(detail);
+        // Un dato mal puesto viene por campos ({email: ["…"]}): se enseña lo que dice.
+        const porCampos = Object.values(detail).flat();
+        detail = detail.detail || detail.error || detail.message
+          || (porCampos.length && porCampos.every((x) => typeof x === "string") ? porCampos.join(" ") : JSON.stringify(detail));
       }
     } catch {
       if (txt.trim().startsWith("<") || txt.includes("<!doctype")) {
@@ -331,6 +334,10 @@ export const getAusenciasFechas = async (jugador) =>
 export const getReglasJugador = (id) => req(`/jugadores/${id}/reglas/`);
 export const guardarReglaJugador = (id, body, method = "POST") =>
   req(`/jugadores/${id}/reglas/`, { method, body: JSON.stringify(body) });
+// A quién van sus informes y calendarios, y sus contactos (18/12/2026).
+export const getEnviosJugador = (id) => req(`/jugadores/${id}/envios/`);
+export const guardarEnviosJugador = (id, datos) =>
+  req(`/jugadores/${id}/envios/`, { method: "PUT", body: JSON.stringify(datos) });
 export const getFaltas = async (desde, hasta) =>
   rows(await req(entera(`/ausencias-fechas/?desde=${desde}&hasta=${hasta}`)));
 export const getVienenAdemas = async (semanaId) =>

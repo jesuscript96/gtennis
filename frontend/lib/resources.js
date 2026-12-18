@@ -1,3 +1,4 @@
+import { A_QUIEN } from "./envios";
 import { resource } from "./api";
 import { avisar, pedirTexto } from "./preguntar";
 
@@ -124,8 +125,16 @@ export const RESOURCES = {
       // una regla del jugador: la ven y la cambian dirección y head coaches.
       { name: "solo_resort", ve: (u) => Boolean(u?.ve_reglas_jugador), label: "No va a Satélites", type: "bool",
         help: "Solo entrena en el Resort: el motor nunca le manda a Satélites y, si se abren, tiene preferencia para quedarse con pista en el Resort. También se cambia en sus Reglas y en Rencillas." },
-      { name: "email", label: "Correo de la familia", type: "email", help: "Adónde se envían los informes de rendimiento. Si lo cambias, los informes aprobados y aún sin enviar se van a este correo." },
-      { name: "email_2", label: "Segundo correo de la familia (opcional)", type: "email" },
+      // Los contactos de los padres y los del jugador, por separado, y a quién
+      // va cada cosa (18/12/2026). Lo que había antes es de los padres.
+      { name: "email", label: "Correo de los padres", type: "email", help: "Si lo cambias, los informes que aún no se le han enviado van al nuevo." },
+      { name: "email_2", label: "Segundo correo de los padres (opcional)", type: "email" },
+      { name: "telefono", label: "Teléfono de los padres", type: "text" },
+      { name: "email_jugador", label: "Correo del jugador", type: "email" },
+      { name: "telefono_jugador", label: "Teléfono del jugador", type: "text" },
+      { name: "informes_a", label: "Los informes se envían", type: "select", options: A_QUIEN, default: "PADRES", required: true },
+      { name: "calendarios_a", label: "Los calendarios de torneos se envían", type: "select", options: A_QUIEN, default: "PADRES", required: true,
+        help: "También lo puede elegir su entrenador. Si a quien se le envía no tiene correo puesto, no sale." },
       { name: "fecha_alta", label: "Fecha de alta", type: "date", help: "El día que empieza a entrenar. Hasta esa fecha no entra en los entrenamientos. Vacío = desde siempre." },
       { name: "fecha_baja", label: "Fecha de baja", type: "date", help: "Último día que entrena. Vacío = sigue en activo." },
       { name: "consentimiento_rgpd", label: "Consentimiento RGPD (datos de salud)", type: "bool" },
@@ -192,6 +201,9 @@ export const RESOURCES = {
     ],
     fields: [
       { name: "nombre", label: "Nombre", type: "text", required: true },
+      // Los mismos que en Club › Personas y en WhatsApp › Entrenadores (18/12/2026).
+      { name: "email", label: "Correo", type: "email", soloEditar: true, ve: (u) => u?.perfil === "direccion", help: "El de su usuario en la app." },
+      { name: "telefono", label: "Móvil", type: "text", ve: (u) => u?.perfil === "direccion", help: "El de WhatsApp. Si cambias el número, hay que volver a marcar su permiso en WhatsApp › Entrenadores." },
       { name: "turno_manana", label: "Da clase por la mañana en", type: "fk", endpoint: "turnos", optionLabel: turnoLabel, filtra: esManana, help: "Vacío = cualquiera: entra siempre que haya jugadores suyos disponibles." },
       { name: "turno_tarde", label: "Da clase por la tarde en", type: "fk", endpoint: "turnos", optionLabel: turnoLabel, filtra: esTarde, help: "Vacío = cualquiera: entra siempre que haya jugadores suyos disponibles." },
       { name: "solo_con", label: "Solo entra en pista con", type: "mfk", endpoint: "jugadores", optionLabel: (o) => o.nombre, help: "Vacío = entrena como cualquiera. Si marcas a alguien, mañana y tarde solo lleva una pista con jugadores de esta lista (el motor intenta juntarlos); si no viene ninguno o ya están cubiertos, se queda en el banquillo." },

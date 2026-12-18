@@ -6,11 +6,13 @@ import {
   altaEquipoTardes, bajaEquipoTardes, bajaJugadorTardes, crearJugadorTardes, editarJugadorTardes,
   getEquipoTardes, getJugadoresTardes, reactivarJugadorTardes,
 } from "../../../lib/api";
+import { A_QUIEN } from "../../../lib/envios";
 import { fmtLarga } from "../../../lib/torneos";
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const VACIO = { nombre: "", sexo: "", fecha_nacimiento: "", fecha_alta: hoy(), email: "", quien_1: "", email_2: "",
-  quien_2: "", idioma: "ES" };
+  quien_2: "", telefono: "", email_jugador: "", telefono_jugador: "", informes_a: "PADRES", calendarios_a: "PADRES",
+  idioma: "ES" };
 
 /** Alta o cambios de un jugador. Las fechas vacías se mandan como null. */
 function FichaJugador({ inicial, onGuardar, onCancelar }) {
@@ -39,16 +41,26 @@ function FichaJugador({ inicial, onGuardar, onCancelar }) {
         </label>
         <label>Fecha de nacimiento<input type="date" value={f.fecha_nacimiento || ""} onChange={cambia("fecha_nacimiento")} /></label>
         <label>Fecha de alta<input type="date" value={f.fecha_alta || ""} onChange={cambia("fecha_alta")} /></label>
-        <label>Email de la familia<input type="email" value={f.email} onChange={cambia("email")} /></label>
+        <label>Email de los padres<input type="email" value={f.email} onChange={cambia("email")} /></label>
         <label>¿Quién es?<input value={f.quien_1} onChange={cambia("quien_1")} placeholder="Madre, padre…" /></label>
-        <label>Segundo email (opcional)<input type="email" value={f.email_2} onChange={cambia("email_2")} /></label>
+        <label>Segundo email de los padres (opcional)<input type="email" value={f.email_2} onChange={cambia("email_2")} /></label>
         <label>¿Quién es?<input value={f.quien_2} onChange={cambia("quien_2")} placeholder="Madre, padre…" /></label>
+        <label>Teléfono de los padres<input type="tel" value={f.telefono} onChange={cambia("telefono")} /></label>
         <label>Idioma del informe para la familia
           <select value={f.idioma} onChange={cambia("idioma")}>
             <option value="ES">Español</option>
             <option value="EN">Inglés</option>
           </select>
         </label>
+        <label>Email del jugador<input type="email" value={f.email_jugador} onChange={cambia("email_jugador")} /></label>
+        <label>Teléfono del jugador<input type="tel" value={f.telefono_jugador} onChange={cambia("telefono_jugador")} /></label>
+        {[["informes_a", "Los informes se envían"], ["calendarios_a", "Los calendarios de torneos se envían"]].map(([k, t]) => (
+          <label key={k}>{t}
+            <select value={f[k]} onChange={cambia(k)}>
+              {A_QUIEN.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+        ))}
       </div>
       <p className="eval-nota">
         El informe se hace siempre en español; el idioma solo cambia el PDF que se envía a la familia.
@@ -94,8 +106,14 @@ function FilaJugador({ j, onCambio }) {
       <div className="inf-fila-partes">
         <span className="inf-asignado">Entrenador: <b>{j.evaluador?.nombre || "sin asignar"}</b></span>
         <span className="inf-asignado">
-          Familia: <b>{[j.email, j.email_2].filter(Boolean).join(" · ") || "sin email"}</b>
+          Padres: <b>{[j.email, j.email_2, j.telefono].filter(Boolean).join(" · ") || "sin contacto"}</b>
         </span>
+        {(j.email_jugador || j.telefono_jugador) && (
+          <span className="inf-asignado">Jugador: <b>{[j.email_jugador, j.telefono_jugador].filter(Boolean).join(" · ")}</b></span>
+        )}
+        {[["informes_a", "Informes"], ["calendarios_a", "Calendarios"]].map(([k, t]) => j[k] !== "PADRES" && (
+          <span key={k} className="inf-asignado">{t}: <b>{A_QUIEN.find((o) => o.value === j[k])?.label.toLowerCase()}</b></span>
+        ))}
       </div>
       <div className="inf-fila-pie">
         {modo === "baja" ? (

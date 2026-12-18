@@ -149,6 +149,29 @@ class InformeTests(Base):
         self.enviar_informe()
         self.assertEqual(self.enviados()[0]["template"]["language"], {"code": "en"})
 
+    def test_va_a_quien_se_ha_elegido(self):
+        """18/12/2026: a los padres, al jugador o a los dos, y cada cosa por su lado."""
+        self.contacto()
+        Contacto.objects.create(jugador=self.ana, telefono=PADRE, de="JUGADOR", acepta=True)
+        for a, moviles in (("PADRES", [MADRE]), ("JUGADOR", [PADRE]), ("AMBOS", [MADRE, PADRE])):
+            self.ana.informes_a = a
+            self.assertEqual([c.telefono for c in servicio.contactos_de(self.ana, "INFORME")], moviles)
+            self.assertEqual([c.telefono for c in servicio.contactos_de(self.ana, "CALENDARIO")], [MADRE])
+        Jugador.objects.filter(pk=self.ana.pk).update(informes_a="JUGADOR", email_jugador="ana@x.es")
+        self.inf.refresh_from_db()
+        d = self.api(self.u_dir).get(f"/api/informes/{self.inf.id}/").data
+        self.assertEqual([c["quien"] for c in d["whatsapp"]["contactos"]], ["Jugador"])
+        self.inf = Informe.objects.get(pk=self.inf.pk)
+        self.assertEqual([(m.telefono, m.quien) for m in self.enviar_informe()], [(PADRE, "Jugador")])
+
+    def test_si_se_cambia_a_quien_va_mientras_espera_no_sale(self):
+        self.contacto()
+        informes.enviar(self.inf, self.u_dir)
+        Jugador.objects.filter(pk=self.ana.pk).update(informes_a="JUGADOR")
+        servicio.despachar_pendientes()
+        self.assertEqual(Mensaje.objects.get().estado, "ANULADO")
+        self.assertEqual(self.peticiones, [])
+
     def test_sin_permiso_o_de_baja_no_se_le_escribe(self):
         self.contacto(acepta=False)
         c = self.contacto(PADRE, "Padre")
@@ -669,6 +692,21 @@ class PantallaTests(Base):
         c.refresh_from_db()
         self.assertEqual((c.acepta_en, c.quien, c.recibe), (cuando, "Mamá", False))
         self.assertEqual(Contacto.objects.count(), 1)
+
+    def test_el_movil_del_jugador_va_aparte(self):
+        Jugador.objects.filter(pk=self.ana.pk).update(telefono_jugador="622334455")
+        url = f"/api/whatsapp/familias/{self.ana.id}/"
+        padres = [{"telefono": "600112233", "acepta": True}, {"telefono": "611223344", "acepta": True}]
+        suyo = {"telefono": "622334455", "de": "JUGADOR", "acepta": True}
+        fila = next(f for f in self.api(self.u_adm).get("/api/whatsapp/familias/").data if f["jugador"] == self.ana.id)
+        self.assertEqual((fila["sugerido_jugador"], fila["calendarios_a"]), ("+34 622 33 44 55", "PADRES"))
+        r = self.api(self.u_adm).put(url, {"contactos": [*padres, suyo]}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([c["de"] for c in r.data["contactos"]], ["PADRES", "PADRES", "JUGADOR"])
+        self.assertEqual(r.data["sugerido_jugador"], "")
+        dos = [suyo, {"telefono": "633445566", "de": "JUGADOR"}]
+        self.assertEqual(self.api(self.u_adm).put(url, {"contactos": dos}, format="json").status_code, 400)
+        self.assertEqual(self.api(self.u_adm).put(url, {"contactos": [{**suyo, "de": "ABUELA"}]}, format="json").status_code, 400)
 
     def test_un_movil_que_no_vale(self):
         url = f"/api/whatsapp/familias/{self.ana.id}/"

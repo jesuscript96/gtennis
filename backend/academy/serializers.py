@@ -1,4 +1,6 @@
+from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from .models import (
     Aviso,
@@ -22,6 +24,7 @@ from .models import (
     Turno,
     VacacionesEntrenador,
 )
+from .permissions import es_administracion, es_coach, es_direccion
 
 
 class PistaSerializer(serializers.ModelSerializer):
@@ -60,6 +63,65 @@ class DivisionSerializer(serializers.ModelSerializer):
 
 class EntrenadorSerializer(serializers.ModelSerializer):
     turnos_display = serializers.SerializerMethodField()
+    # Su correo y su móvil (18/12/2026). No son datos nuevos: el correo es el de
+    # su usuario (Club › Personas) y el móvil, el de WhatsApp › Entrenadores.
+    email = serializers.EmailField(required=False, allow_blank=True, write_only=True)
+    telefono = serializers.CharField(required=False, allow_blank=True, max_length=30, write_only=True)
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # Un entrenador ve la lista de sus compañeros, pero no sus contactos.
+        u = getattr(self.context.get("request"), "user", None)
+        if u is not None and u.is_authenticated and (
+                es_direccion(u) or es_administracion(u) or es_coach(u) or obj.user_id == u.pk):
+            from whatsapp.telefonos import bonito
+
+            movil = getattr(obj, "whatsapp", None)
+            data["email"] = obj.user.email if obj.user_id else ""
+            data["telefono"] = bonito(movil.telefono) if movil else ""
+        return data
+
+    def _guardar_contacto(self, ent, email, telefono):
+        from whatsapp.telefonos import TelefonoMalo, normalizar
+        from whatsapp.views import guardar_entrenador
+
+        user = self.context["request"].user
+        movil = getattr(ent, "whatsapp", None)
+        if email is not None and email != (ent.user.email if ent.user_id else ""):
+            if not es_direccion(user):
+                raise PermissionDenied("El correo de un entrenador lo cambia dirección.")
+            if not ent.user_id:
+                raise serializers.ValidationError(
+                    {"email": "No tiene usuario en la app: créaselo antes de ponerle el correo."})
+            ent.user.email = email
+            ent.user.save(update_fields=["email"])
+        if telefono is None:
+            return
+        try:
+            nuevo = normalizar(telefono) if telefono.strip() else ""
+        except TelefonoMalo as e:
+            raise serializers.ValidationError({"telefono": str(e)})
+        if nuevo == (movil.telefono if movil else ""):
+            return
+        # Desde ese móvil se declaran faltas por WhatsApp.
+        if not es_direccion(user):
+            raise PermissionDenied("El móvil de un entrenador lo cambia dirección.")
+        # Con otro número hay que volver a pedirle permiso para escribirle.
+        guardar_entrenador(ent, {"telefono": nuevo, "acepta": False}, user)
+
+    @transaction.atomic
+    def create(self, validated_data):
+        email, telefono = validated_data.pop("email", None), validated_data.pop("telefono", None)
+        ent = super().create(validated_data)
+        self._guardar_contacto(ent, email, telefono)
+        return Entrenador.objects.get(pk=ent.pk)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        email, telefono = validated_data.pop("email", None), validated_data.pop("telefono", None)
+        ent = super().update(instance, validated_data)
+        self._guardar_contacto(ent, email, telefono)
+        return Entrenador.objects.get(pk=ent.pk)
 
     class Meta:
         model = Entrenador
@@ -67,7 +129,7 @@ class EntrenadorSerializer(serializers.ModelSerializer):
             "id", "nombre", "activo", "disponibilidad_notas", "disponible_semana",
             "foto_url", "gestiona_todos_jugadores", "turno_manana", "turno_tarde",
             "turnos_display", "reserva", "orden_banquillo", "solo_manual", "division_desde",
-            "division_hasta", "solo_con",
+            "division_hasta", "solo_con", "email", "telefono",
         ]
         # «Disponible esta semana» ya no se cambia aquí (10/11/2026): lo que no
         # puede va en su calendario. Se deja de solo lectura.
@@ -211,9 +273,9 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
     )
     cogestores_nombres = serializers.SerializerMethodField()
     horario = HorarioJugadorSerializer(many=True, required=False)
-    # Correos de la familia (14/12/2026): `email` es el primero y este, el
-    # segundo, que se guarda con los datos del informe. Son adonde van los
-    # informes de rendimiento.
+    # Correos de los padres (14/12/2026): `email` es el primero y este, el
+    # segundo, que se guarda con los datos del informe. El del jugador es
+    # `email_jugador`; a quién va cada cosa, en `academy.envios`.
     email_2 = serializers.EmailField(required=False, allow_blank=True)
 
     def get_cogestores_nombres(self, obj):
@@ -230,20 +292,20 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
 
         if email_2 is not None:
             informes.guardar_email_2(j, email_2)
-        if (j.email, antes[1] if email_2 is None else email_2) != antes:
+        if (j.email, antes[1] if email_2 is None else email_2, j.email_jugador, j.informes_a) != antes:
             # Los informes aprobados y sin enviar van a los correos nuevos.
             informes.ficha_a_informes(j)
 
     def create(self, validated_data):
         email_2 = validated_data.pop("email_2", None)
         j = super().create(validated_data)
-        self._correos(j, ("", ""), email_2)
+        self._correos(j, ("", "", "", j.informes_a), email_2)
         return j
 
     def update(self, instance, validated_data):
         email_2 = validated_data.pop("email_2", None)
         datos = getattr(instance, "datos_informe", None)
-        antes = (instance.email, datos.email_2 if datos else "")
+        antes = (instance.email, datos.email_2 if datos else "", instance.email_jugador, instance.informes_a)
         j = super().update(instance, validated_data)
         self._correos(j, antes, email_2)
         return j
@@ -253,6 +315,7 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
         fields = [
             "id", "nombre", "codigo_cliente", "categoria", "edad",
             "fecha_nacimiento", "es_menor", "email", "email_2", "telefono",
+            "email_jugador", "telefono_jugador", "informes_a", "calendarios_a",
             "consentimiento_rgpd", "division", "division_nivel",
             "entrenador_responsable", "entrenador_nombre", "cogestores",
             "cogestores_nombres", "escuela", "escuela_nombre", "foto_url",

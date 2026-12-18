@@ -405,6 +405,11 @@ class Jugador(models.Model):
         ALTO_RENDIMIENTO = "ALTO_RENDIMIENTO", "Alto rendimiento"
         PROFESIONAL = "PROFESIONAL", "Profesional nacional"
 
+    class Envio(models.TextChoices):
+        PADRES = "PADRES", "A los padres"
+        JUGADOR = "JUGADOR", "Al jugador"
+        AMBOS = "AMBOS", "A los padres y al jugador"
+
     nombre = models.CharField(max_length=120)
     # Código de cliente del software de gestión de la escuela. Clave estable
     # para reconciliar contra los Excel de alumnos (fuente de la verdad).
@@ -436,8 +441,19 @@ class Jugador(models.Model):
         null=True, blank=True, verbose_name="Fecha de baja",
         help_text="Último día que entrena. Vacío = sigue en activo.",
     )
+    # Contactos (18/12/2026): `email` y `telefono` son de los padres (todo lo
+    # que había hasta entonces se da por suyo; su segundo correo está en
+    # `evaluaciones.DatosInforme`) y los del jugador van aparte. A quién va
+    # cada cosa se elige por separado: ver `academy.envios`.
     email = models.EmailField(blank=True)
     telefono = models.CharField(max_length=60, blank=True)
+    email_jugador = models.EmailField(blank=True, db_default="", verbose_name="Correo del jugador")
+    telefono_jugador = models.CharField(max_length=60, blank=True, db_default="",
+                                        verbose_name="Teléfono del jugador")
+    informes_a = models.CharField(max_length=8, choices=Envio.choices, default=Envio.PADRES, db_default=Envio.PADRES,
+                                  verbose_name="Los informes se envían")
+    calendarios_a = models.CharField(max_length=8, choices=Envio.choices, default=Envio.PADRES,
+                                     db_default=Envio.PADRES, verbose_name="Los calendarios se envían")
     # GDPR Art. 9 + minors: explicit consent required to store health states.
     consentimiento_rgpd = models.BooleanField(default=False)
     division = models.ForeignKey(

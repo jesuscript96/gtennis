@@ -10,6 +10,7 @@ import {
 import FotoJugador from "../../../../components/FotoJugador";
 import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
 import ReunionInforme from "../../../../components/ReunionInforme";
+import { correoDe, filasVacias } from "../../../../lib/envios";
 import { ESTADO_INFORME, abrirParte, textoParte } from "../../../../lib/informes";
 import { fmtLarga } from "../../../../lib/torneos";
 import { confirmar } from "../../../../lib/preguntar";
@@ -78,7 +79,7 @@ function Validar({ inf, onCambio }) {
   const [modo, setModo] = useState(null); // null | "aprobar" | "devolver"
   const [dest, setDest] = useState(() =>
     inf.destinatarios.length ? inf.destinatarios
-      : inf.destinatarios_propuestos.length ? inf.destinatarios_propuestos : [{ email: "", quien: "Familia" }]);
+      : inf.destinatarios_propuestos.length ? inf.destinatarios_propuestos : filasVacias(inf.informes_a));
   const [partes, setPartes] = useState([]);
   const [nota, setNota] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -123,7 +124,7 @@ function Validar({ inf, onCambio }) {
             <div key={i} className="inf-dest">
               <input type="email" placeholder="correo@ejemplo.com" value={d.email}
                 onChange={(e) => cambia(i, "email", e.target.value)} />
-              <input type="text" placeholder="Quién (madre, padre…)" value={d.quien}
+              <input type="text" placeholder="Quién (madre, padre, jugador…)" value={d.quien}
                 onChange={(e) => cambia(i, "quien", e.target.value)} />
               <button type="button" className="btn ghost sm" aria-label="Quitar"
                 onClick={() => setDest((x) => x.filter((_, j) => j !== i))}>Quitar</button>
@@ -194,7 +195,7 @@ function Validar({ inf, onCambio }) {
  * (14/12/2026). Lo guarda también en la ficha del jugador. */
 function CorreoFamilia({ inf, onCambio, onCerrar, cancelable }) {
   const [dest, setDest] = useState(() =>
-    inf.para_familia.length ? inf.para_familia : [{ email: "", quien: "Familia" }]);
+    inf.para_familia.length ? inf.para_familia : filasVacias(inf.informes_a));
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
   const cambia = (i, k, v) => setDest((d) => d.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
@@ -207,12 +208,12 @@ function CorreoFamilia({ inf, onCambio, onCerrar, cancelable }) {
   }
   return (
     <form className="inf-form" onSubmit={guardar}>
-      <label>Correo de la familia</label>
+      <label>A quién se envía</label>
       {dest.map((d, i) => (
         <div key={i} className="inf-dest">
           <input type="email" placeholder="correo@ejemplo.com" value={d.email} autoFocus={i === 0}
             onChange={(e) => cambia(i, "email", e.target.value)} />
-          <input type="text" placeholder="Quién (madre, padre…)" value={d.quien}
+          <input type="text" placeholder="Quién (madre, padre, jugador…)" value={d.quien}
             onChange={(e) => cambia(i, "quien", e.target.value)} />
           <button type="button" className="btn ghost sm" aria-label="Quitar"
             onClick={() => setDest((x) => x.filter((_, j) => j !== i))}>Quitar</button>
@@ -257,9 +258,9 @@ function Enviado({ inf, onCambio }) {
       <p className="eval-nota">
         Validado por <b>{inf.validado_por_nombre}</b> el {fecha(inf.validado_en)}.
         {inf.enviado_en
-          ? <> Enviado a la familia ({para}) el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
+          ? <> Enviado a {para} el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
           : para ? <> Aún no se ha enviado a {para}{deFicha ? " (el correo de su ficha)" : ""}.</>
-          : <> <b>Falta el correo de la familia.</b>{inf.puede_enviar
+          : <> <b>Falta el {correoDe(inf.informes_a)}.</b>{inf.puede_enviar
             ? " Añádelo aquí o en su ficha (Jugadores): en cuanto lo tenga, se puede enviar."
             : " Se añade en su ficha (Jugadores)."}</>}
         {inf.enviado_en && inf.enviado_sin_reunion && <> Salió antes de la reunión con el jugador.</>}

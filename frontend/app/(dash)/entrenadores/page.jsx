@@ -24,6 +24,8 @@ function MiFicha({ id }) {
   if (error) return <p className="err">{error}</p>;
   if (!e) return <p className="msg">Cargando…</p>;
   const filas = [
+    ["Correo", e.email || "—"],
+    ["Móvil", e.telefono || "—"],
     ["Franjas", e.turnos_display || "Cualquiera"],
     ["Grupo de divisiones", e.division_desde || e.division_hasta ? `D${e.division_desde ?? "?"}–D${e.division_hasta ?? "?"}` : "Cualquiera"],
     ["Banquillo", e.reserva ? `Sí${e.orden_banquillo ? ` · sale el ${e.orden_banquillo}º` : ""}` : "No"],
@@ -38,7 +40,7 @@ function MiFicha({ id }) {
         </tbody></table>
       </div>
       <p className="help" style={{ marginTop: 16 }}>
-        Lo cambian dirección y tu head coach. Los días que no puedes venir, apúntalos en tu calendario,
+        Lo cambian dirección y tu head coach (el correo y el móvil, solo dirección). Los días que no puedes venir, apúntalos en tu calendario,
         en <Link href="/mi-agenda">Hoy</Link>.
       </p>
     </div>

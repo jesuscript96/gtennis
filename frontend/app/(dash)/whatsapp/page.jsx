@@ -15,11 +15,13 @@ import { PildoraWa, horaWa } from "../../../components/EstadoWhatsApp";
 import { confirmar } from "../../../lib/preguntar";
 
 const CIRCUITO = { alto_rendimiento: "Alto rendimiento", tardes: "Competición de tardes", invitado: "Invitados" };
+// Los móviles a los que de verdad se escribe, según a quién se envía (18/12/2026).
+const cuentan = (f) => f.contactos.filter((c) => [f.informes_a, f.calendarios_a].some((a) => a === "AMBOS" || a === c.de));
 const FILTROS = [
   { v: "", label: "Todas", si: () => true },
-  { v: "sin", label: "Sin móvil", si: (f) => !f.contactos.length },
-  { v: "permiso", label: "Falta el permiso", si: (f) => f.contactos.length > 0 && !f.contactos.some((c) => c.acepta) },
-  { v: "reciben", label: "Lo reciben", si: (f) => f.contactos.some((c) => c.recibe) },
+  { v: "sin", label: "Sin móvil", si: (f) => !cuentan(f).length },
+  { v: "permiso", label: "Falta el permiso", si: (f) => cuentan(f).length > 0 && !cuentan(f).some((c) => c.acepta) },
+  { v: "reciben", label: "Lo reciben", si: (f) => cuentan(f).some((c) => c.recibe) },
   { v: "baja", label: "De baja", si: (f) => f.contactos.some((c) => c.baja_en) },
 ];
 const MODO_AYUDA = {
@@ -30,24 +32,34 @@ const MODO_AYUDA = {
 const META_ESTADO = { APPROVED: ["ok", "Aprobada"], PENDING: ["pend", "En revisión"], REJECTED: ["no", "Rechazada"],
   PAUSED: ["no", "Parada por Meta"], DISABLED: ["no", "Desactivada"], IN_APPEAL: ["pend", "Recurrida"] };
 
-const vacio = { telefono: "", quien: "", acepta: false };
-const aFilas = (f) => [0, 1].map((i) => ({ ...vacio, ...(f.contactos[i] || {}) }));
+// Hasta dos móviles de los padres y uno del jugador (18/12/2026). A cuál se
+// escribe lo dice «a quién se envía» de su ficha.
+const vacio = (de) => ({ telefono: "", de, quien: "", acepta: false });
+const aFilas = (f) => {
+  const de = (x) => f.contactos.filter((c) => c.de === x);
+  return [0, 1].map((i) => ({ ...vacio("PADRES"), ...de("PADRES")[i] })).concat({ ...vacio("JUGADOR"), ...de("JUGADOR")[0] });
+};
 const igual = (a, b) => a.telefono === b.telefono && a.quien === b.quien && a.acepta === b.acepta;
+const A = { PADRES: "a los padres", JUGADOR: "al jugador", AMBOS: "a los padres y al jugador" };
 
 function Familia({ f, onGuardada }) {
   const [filas, setFilas] = useState(() => aFilas(f));
-  const [segunda, setSegunda] = useState(f.contactos.length > 1);
+  // Lo elegido es enviárselo también a él: su móvil hace falta, así que se pide.
+  const seLeEnvia = [f.informes_a, f.calendarios_a].some((a) => a !== "PADRES");
+  const [masFilas, setMasFilas] = useState({ segunda: false, jugador: false });
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const antes = aFilas(f);
   const cambiada = filas.some((x, i) => !igual(x, antes[i]));
   const pon = (i, campos) => { setError(""); setFilas((v) => v.map((x, k) => (k === i ? { ...x, ...campos } : x))); };
+  const segunda = masFilas.segunda || !!antes[1].telefono;
+  const delJugador = masFilas.jugador || !!antes[2].telefono || seLeEnvia;
 
   async function guardar() {
     setOcupado(true); setError("");
     try {
       const nueva = await guardarFamiliaWhatsApp(f.jugador, filas.filter((x) => x.telefono.trim()));
-      setFilas(aFilas(nueva)); setSegunda(nueva.contactos.length > 1); onGuardada(nueva);
+      setFilas(aFilas(nueva)); setMasFilas({ segunda: false, jugador: false }); onGuardada(nueva);
     } catch (e) { setError(e.message); }
     finally { setOcupado(false); }
   }
@@ -57,29 +69,47 @@ function Familia({ f, onGuardada }) {
       <div className="wa-quien">
         <b>{f.nombre}</b>
         <div className="muted">{[f.entrenador, f.idioma === "EN" && "en inglés", !f.menor && "mayor de edad"].filter(Boolean).join(" · ")}</div>
+        {seLeEnvia && (
+          <div className="muted">
+            {f.calendarios_a === f.informes_a ? `Todo ${A[f.informes_a]}` : `Calendarios ${A[f.calendarios_a]}; informes ${A[f.informes_a]}`}
+          </div>
+        )}
       </div>
       <div className="wa-moviles">
-        {filas.slice(0, segunda ? 2 : 1).map((x, i) => (
-          <div key={i} className="wa-movil">
-            <input type="tel" inputMode="tel" placeholder="Móvil" value={x.telefono} aria-label={`Móvil ${i + 1} de ${f.nombre}`}
-              onChange={(e) => pon(i, { telefono: e.target.value })} />
-            <input placeholder={f.menor ? "Madre, padre…" : "De quién es"} value={x.quien} maxLength={40}
-              aria-label={`De quién es el móvil ${i + 1} de ${f.nombre}`} onChange={(e) => pon(i, { quien: e.target.value })} />
-            <label className="check" title="Ha dicho que quiere recibirlo por WhatsApp">
-              <input type="checkbox" checked={x.acepta} onChange={(e) => pon(i, { acepta: e.target.checked })} /> Ha dado permiso
-            </label>
-            {x.baja_en && x.acepta && <span className="pill no" title="Para volver a escribirle: quita la marca, guarda y vuelve a ponerla cuando lo pida">Se dio de baja el {horaWa(x.baja_en)}</span>}
-          </div>
-        ))}
+        {filas.map((x, i) => {
+          if ((i === 1 && !segunda) || (i === 2 && !delJugador)) return null;
+          const suyo = x.de === "JUGADOR";
+          const cual = suyo ? `Móvil de ${f.nombre}` : `Móvil ${i + 1} de los padres de ${f.nombre}`;
+          return (
+            <div key={i} className="wa-movil">
+              <input type="tel" inputMode="tel" placeholder={suyo ? "Móvil del jugador" : "Móvil de los padres"} value={x.telefono} aria-label={cual}
+                onChange={(e) => pon(i, { telefono: e.target.value })} />
+              {suyo ? <span className="wa-suyo">Jugador</span> : (
+                <input placeholder="Madre, padre…" value={x.quien} maxLength={40}
+                  aria-label={`De quién es: ${cual}`} onChange={(e) => pon(i, { quien: e.target.value })} />
+              )}
+              <label className="check" title="Ha dicho que quiere recibirlo por WhatsApp">
+                <input type="checkbox" checked={x.acepta} onChange={(e) => pon(i, { acepta: e.target.checked })} /> Ha dado permiso
+              </label>
+              {x.baja_en && x.acepta && <span className="pill no" title="Para volver a escribirle: quita la marca, guarda y vuelve a ponerla cuando lo pida">Se dio de baja el {horaWa(x.baja_en)}</span>}
+            </div>
+          );
+        })}
         <div className="wa-pie">
-          {!segunda && filas[0].telefono && <button type="button" className="link-mas" onClick={() => setSegunda(true)}>+ otro móvil</button>}
-          {f.sugerido && !filas.some((x) => x.telefono) && (
+          {!segunda && filas[0].telefono && <button type="button" className="link-mas" onClick={() => setMasFilas({ ...masFilas, segunda: true })}>+ otro de los padres</button>}
+          {!delJugador && <button type="button" className="link-mas" onClick={() => setMasFilas({ ...masFilas, jugador: true })}>+ el del jugador</button>}
+          {f.sugerido && !filas[0].telefono && (
             <button type="button" className="link-mas" onClick={() => pon(0, { telefono: f.sugerido })}>
-              Usar el de su ficha: {f.sugerido}
+              Usar el de los padres de su ficha: {f.sugerido}
             </button>
           )}
-          {!f.sugerido && f.telefono_ficha && !f.contactos.length && (
-            <span className="muted">En su ficha pone «{f.telefono_ficha}»</span>
+          {f.sugerido_jugador && delJugador && !filas[2].telefono && (
+            <button type="button" className="link-mas" onClick={() => pon(2, { telefono: f.sugerido_jugador })}>
+              Usar el del jugador de su ficha: {f.sugerido_jugador}
+            </button>
+          )}
+          {!f.sugerido && f.telefono_ficha && !antes[0].telefono && (
+            <span className="muted">En su ficha, los padres: «{f.telefono_ficha}»</span>
           )}
           {cambiada && <button type="button" className="btn sm" disabled={ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar"}</button>}
           {error && <span className="wa-error">{error}</span>}
@@ -114,8 +144,9 @@ function Familias() {
   return (
     <>
       <p className="help">
-        Cada informe y cada calendario llega a los móviles con <b>permiso</b>, además de al correo. Meta obliga a habérselo
-        pedido antes: márcalo solo cuando la familia haya dicho que sí. Si alguien contesta «BAJA», se le deja de escribir solo.
+        Cada informe y cada calendario llega a los móviles con <b>permiso</b>, además de al correo: a los de los padres, al del
+        jugador o a todos, según lo elegido en su ficha (si nadie ha elegido, a los padres). Meta obliga a habérselo
+        pedido antes: márcalo solo cuando hayan dicho que sí. Si alguien contesta «BAJA», se le deja de escribir solo.
       </p>
       <div className="toolbar correos-toolbar">
         <select value={circuito} onChange={(e) => setCircuito(e.target.value)} aria-label="Circuito">
