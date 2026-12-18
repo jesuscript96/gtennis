@@ -11,7 +11,7 @@ import { fmtLarga } from "../../../lib/torneos";
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const VACIO = { nombre: "", sexo: "", fecha_nacimiento: "", fecha_alta: hoy(), email: "", quien_1: "", email_2: "",
-  quien_2: "", telefono: "", email_jugador: "", telefono_jugador: "", informes_a: "PADRES", calendarios_a: "PADRES",
+  quien_2: "", telefono: "", telefono_2: "", email_jugador: "", telefono_jugador: "", informes_a: "PADRES", calendarios_a: "PADRES",
   idioma: "ES" };
 
 /** Alta o cambios de un jugador. Las fechas vacías se mandan como null. */
@@ -46,12 +46,7 @@ function FichaJugador({ inicial, onGuardar, onCancelar }) {
         <label>Segundo email de los padres (opcional)<input type="email" value={f.email_2} onChange={cambia("email_2")} /></label>
         <label>¿Quién es?<input value={f.quien_2} onChange={cambia("quien_2")} placeholder="Madre, padre…" /></label>
         <label>Teléfono de los padres<input type="tel" value={f.telefono} onChange={cambia("telefono")} /></label>
-        <label>Idioma del informe para la familia
-          <select value={f.idioma} onChange={cambia("idioma")}>
-            <option value="ES">Español</option>
-            <option value="EN">Inglés</option>
-          </select>
-        </label>
+        <label>Segundo teléfono de los padres (opcional)<input type="tel" value={f.telefono_2} onChange={cambia("telefono_2")} /></label>
         <label>Email del jugador<input type="email" value={f.email_jugador} onChange={cambia("email_jugador")} /></label>
         <label>Teléfono del jugador<input type="tel" value={f.telefono_jugador} onChange={cambia("telefono_jugador")} /></label>
         {[["informes_a", "Los informes se envían"], ["calendarios_a", "Los calendarios de torneos se envían"]].map(([k, t]) => (
@@ -61,6 +56,12 @@ function FichaJugador({ inicial, onGuardar, onCancelar }) {
             </select>
           </label>
         ))}
+        <label>Idioma del informe para la familia
+          <select value={f.idioma} onChange={cambia("idioma")}>
+            <option value="ES">Español</option>
+            <option value="EN">Inglés</option>
+          </select>
+        </label>
       </div>
       <p className="eval-nota">
         El informe se hace siempre en español; el idioma solo cambia el PDF que se envía a la familia.
@@ -106,7 +107,7 @@ function FilaJugador({ j, onCambio }) {
       <div className="inf-fila-partes">
         <span className="inf-asignado">Entrenador: <b>{j.evaluador?.nombre || "sin asignar"}</b></span>
         <span className="inf-asignado">
-          Padres: <b>{[j.email, j.email_2, j.telefono].filter(Boolean).join(" · ") || "sin contacto"}</b>
+          Padres: <b>{[j.email, j.email_2, j.telefono, j.telefono_2].filter(Boolean).join(" · ") || "sin contacto"}</b>
         </span>
         {(j.email_jugador || j.telefono_jugador) && (
           <span className="inf-asignado">Jugador: <b>{[j.email_jugador, j.telefono_jugador].filter(Boolean).join(" · ")}</b></span>

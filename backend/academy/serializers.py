@@ -315,7 +315,7 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
         fields = [
             "id", "nombre", "codigo_cliente", "categoria", "edad",
             "fecha_nacimiento", "es_menor", "email", "email_2", "telefono",
-            "email_jugador", "telefono_jugador", "informes_a", "calendarios_a",
+            "telefono_2", "email_jugador", "telefono_jugador", "informes_a", "calendarios_a",
             "consentimiento_rgpd", "division", "division_nivel",
             "entrenador_responsable", "entrenador_nombre", "cogestores",
             "cogestores_nombres", "escuela", "escuela_nombre", "foto_url",

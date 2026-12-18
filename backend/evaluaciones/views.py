@@ -1093,9 +1093,9 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         """Dirección (19/11/2026): los correos e idioma de las familias de todos
         los que llevan informe (tardes y Alto rendimiento), para sacarlos a un
         Excel y volver a cargarlos. POST `{filas: [{jugador, email, quien_1,
-        email_2, quien_2, idioma, telefono, email_jugador, telefono_jugador}]}`:
+        email_2, quien_2, idioma, telefono, telefono_2, email_jugador, telefono_jugador}]}`:
         cada campo que venga se guarda tal cual («» lo vacía); los que no vienen
-        no se tocan. `email`, `email_2` y `telefono` son de los padres."""
+        no se tocan. `email`, `email_2`, `telefono` y `telefono_2` son de los padres."""
         if not es_direccion(request.user):
             raise PermissionDenied("Solo dirección.")
         jugadores = {j.id: j for j in jugadores_con_fisico().select_related(
@@ -1114,7 +1114,7 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
             })
         return Response(out)
 
-    EN_LA_FICHA = ("email", "telefono", "email_jugador", "telefono_jugador")
+    EN_LA_FICHA = ("email", "telefono", "telefono_2", "email_jugador", "telefono_jugador")
 
     def _guardar_familias(self, jugadores, filas):
         from django.core.exceptions import ValidationError as ErrorDjango
@@ -1129,7 +1129,7 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 continue
             datos = {k: str(fila[k]).strip() for k in (*self.EN_LA_FICHA, "quien_1", "email_2", "quien_2", "idioma")
                      if k in fila}
-            malos = [datos[k] for k in ("telefono", "telefono_jugador") if len(datos.get(k, "")) > 60]
+            malos = [datos[k] for k in ("telefono", "telefono_2", "telefono_jugador") if len(datos.get(k, "")) > 60]
             for k in ("email", "email_2", "email_jugador"):
                 if datos.get(k):
                     try:

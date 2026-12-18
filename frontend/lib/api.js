@@ -334,8 +334,8 @@ export const getAusenciasFechas = async (jugador) =>
 export const getReglasJugador = (id) => req(`/jugadores/${id}/reglas/`);
 export const guardarReglaJugador = (id, body, method = "POST") =>
   req(`/jugadores/${id}/reglas/`, { method, body: JSON.stringify(body) });
-// A quién van sus informes y calendarios, y sus contactos (18/12/2026).
-export const getEnviosJugador = (id) => req(`/jugadores/${id}/envios/`);
+// Jugadores › Contactos y envíos: a quién van sus informes y calendarios, y sus contactos (18/12/2026).
+export const getEnvios = () => req("/jugadores/envios/");
 export const guardarEnviosJugador = (id, datos) =>
   req(`/jugadores/${id}/envios/`, { method: "PUT", body: JSON.stringify(datos) });
 export const getFaltas = async (desde, hasta) =>

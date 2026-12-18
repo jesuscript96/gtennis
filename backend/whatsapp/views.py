@@ -70,7 +70,8 @@ def _familia(j):
         "entrenador": j.entrenador_responsable.nombre if j.entrenador_responsable_id else "",
         "menor": j.edad is None or j.edad < 18,
         "contactos": [_contacto(c) for c in ya],
-        "telefono_ficha": j.telefono or "", "sugerido": de_la_ficha(j.telefono),
+        "telefono_ficha": " · ".join(t for t in (j.telefono, j.telefono_2) if t),
+        "sugeridos": list(dict.fromkeys(t for t in map(de_la_ficha, (j.telefono, j.telefono_2)) if t)),
         "telefono_jugador": j.telefono_jugador, "sugerido_jugador": de_la_ficha(j.telefono_jugador),
         "informes_a": j.informes_a, "calendarios_a": j.calendarios_a,
     }

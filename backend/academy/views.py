@@ -796,6 +796,12 @@ class JugadorViewSet(viewsets.ModelViewSet):
                 raise
         return Response(reglas.leer(jugador))
 
+    @action(detail=False, url_path="envios")
+    def lista_envios(self, request):
+        """La pestaña «Contactos y envíos» (18/12/2026): los jugadores de los que
+        quien mira puede elegir a quién va cada cosa."""
+        return Response(envios.lista(request.user))
+
     @action(detail=True, methods=["get", "put"])
     def envios(self, request, pk=None):
         """A quién van sus informes y sus calendarios: a los padres, al jugador
@@ -810,7 +816,9 @@ class JugadorViewSet(viewsets.ModelViewSet):
         if request.method == "PUT":
             jugador = envios.guardar(jugador, request.data, request)
             jugador = Jugador.objects.select_related("escuela", "datos_informe").get(pk=jugador.pk)
-        return Response(envios.leer(jugador, request.user))
+        return Response({**envios.leer(jugador, envios.puede_contactos(request.user, jugador)),
+                         # Para quien tenga abierta la pantalla de antes de la pestaña.
+                         "opciones": [{"v": v, "nombre": n} for v, n in Jugador.Envio.choices]})
 
     @action(detail=True, methods=["post"])
     def reportar_movimiento(self, request, pk=None):

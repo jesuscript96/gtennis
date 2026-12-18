@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import AsistenteEvaluacion from "../../../../components/AsistenteEvaluacion";
-import EnviosJugador from "../../../../components/EnviosJugador";
 import EvaluacionTexto, { InformeTexto } from "../../../../components/EvaluacionTexto";
 import FotoJugador from "../../../../components/FotoJugador";
 import InformeDeLaEvaluacion from "../../../../components/InformeDeLaEvaluacion";
@@ -152,7 +151,6 @@ export default function EvaluacionPage() {
             )}
             {ev.puede_borrar && <button type="button" className="btn danger" onClick={borrar}>Borrar</button>}
           </div>
-          {ev.estado === "TERMINADA" && <EnviosJugador id={ev.jugador} />}
           {drive === "subiendo" && <p className="eval-nota" role="status">Guardando en la carpeta del jugador en Drive…</p>}
           {drive?.aviso && <p className="err" role="alert">{drive.aviso}</p>}
           {error && <p className="err">{error}</p>}

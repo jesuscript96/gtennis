@@ -5,7 +5,6 @@ import Link from "next/link";
 import { getAgendaJugador, getReglasJugador, getUser, guardarReglaJugador, jugadorExtra, quitarExtra, resource } from "../lib/api";
 import { roleRank } from "../lib/perms";
 import CalendarioAusencias from "./CalendarioAusencias";
-import EnviosJugador from "./EnviosJugador";
 import PanelTurnos, { SemanaHabitual } from "./PanelTurnos";
 
 // Sigue en la lista (es de alguien) pero ya no entrena: tiene fecha de baja
@@ -108,7 +107,6 @@ export default function MisJugadores() {
             </div>
 
             {yo?.ve_reglas_jugador && <ReglasJugador jugador={j} />}
-            {(esCoach || j.relacion === "mio") && <EnviosJugador id={j.id} />}
           </div>
         )}
       </li>

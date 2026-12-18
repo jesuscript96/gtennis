@@ -50,6 +50,7 @@ function Familia({ f, onGuardada }) {
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const antes = aFilas(f);
+  const sugeridos = f.sugeridos || [];
   const cambiada = filas.some((x, i) => !igual(x, antes[i]));
   const pon = (i, campos) => { setError(""); setFilas((v) => v.map((x, k) => (k === i ? { ...x, ...campos } : x))); };
   const segunda = masFilas.segunda || !!antes[1].telefono;
@@ -98,17 +99,21 @@ function Familia({ f, onGuardada }) {
         <div className="wa-pie">
           {!segunda && filas[0].telefono && <button type="button" className="link-mas" onClick={() => setMasFilas({ ...masFilas, segunda: true })}>+ otro de los padres</button>}
           {!delJugador && <button type="button" className="link-mas" onClick={() => setMasFilas({ ...masFilas, jugador: true })}>+ el del jugador</button>}
-          {f.sugerido && !filas[0].telefono && (
-            <button type="button" className="link-mas" onClick={() => pon(0, { telefono: f.sugerido })}>
-              Usar el de los padres de su ficha: {f.sugerido}
+          {sugeridos.filter((t) => (!filas[0].telefono || !filas[1].telefono) && !filas.some((x) => x.telefono === t)).map((t) => (
+            <button key={t} type="button" className="link-mas" onClick={() => {
+              const i = filas[0].telefono ? 1 : 0;
+              pon(i, { telefono: t });
+              if (i) setMasFilas({ ...masFilas, segunda: true });
+            }}>
+              Usar el de los padres de su ficha: {t}
             </button>
-          )}
+          ))}
           {f.sugerido_jugador && delJugador && !filas[2].telefono && (
             <button type="button" className="link-mas" onClick={() => pon(2, { telefono: f.sugerido_jugador })}>
               Usar el del jugador de su ficha: {f.sugerido_jugador}
             </button>
           )}
-          {!f.sugerido && f.telefono_ficha && !antes[0].telefono && (
+          {!sugeridos.length && f.telefono_ficha && !antes[0].telefono && (
             <span className="muted">En su ficha, los padres: «{f.telefono_ficha}»</span>
           )}
           {cambiada && <button type="button" className="btn sm" disabled={ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar"}</button>}
@@ -145,7 +150,7 @@ function Familias() {
     <>
       <p className="help">
         Cada informe y cada calendario llega a los móviles con <b>permiso</b>, además de al correo: a los de los padres, al del
-        jugador o a todos, según lo elegido en su ficha (si nadie ha elegido, a los padres). Meta obliga a habérselo
+        jugador o a todos, según lo elegido en «Contactos y envíos» (si nadie ha elegido, a los padres). Meta obliga a habérselo
         pedido antes: márcalo solo cuando hayan dicho que sí. Si alguien contesta «BAJA», se le deja de escribir solo.
       </p>
       <div className="toolbar correos-toolbar">

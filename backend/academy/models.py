@@ -448,6 +448,8 @@ class Jugador(models.Model):
     email = models.EmailField(blank=True)
     telefono = models.CharField(max_length=60, blank=True)
     email_jugador = models.EmailField(blank=True, db_default="", verbose_name="Correo del jugador")
+    telefono_2 = models.CharField(max_length=60, blank=True, db_default="",
+                                  verbose_name="Segundo teléfono de los padres")
     telefono_jugador = models.CharField(max_length=60, blank=True, db_default="",
                                         verbose_name="Teléfono del jugador")
     informes_a = models.CharField(max_length=8, choices=Envio.choices, default=Envio.PADRES, db_default=Envio.PADRES,

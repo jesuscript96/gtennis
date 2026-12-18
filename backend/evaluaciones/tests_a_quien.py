@@ -140,6 +140,56 @@ class QuienEligeTests(Base):
         self.assertNotIn("x.es", self.api(self.u_patricio).get("/api/jugadores/").content.decode())
 
 
+class PestanaTests(Base):
+    """La pestaña «Contactos y envíos» de Jugadores."""
+
+    def lista(self, u):
+        r = self.api(u).get("/api/jugadores/envios/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return {x["jugador"]: x for x in r.json()}
+
+    def test_cada_uno_los_que_puede_elegir(self):
+        from .models import AsignacionInforme
+
+        todos = self.lista(self.dir)
+        self.assertLessEqual({self.ana.id, self.leo.id, self.nino.id}, set(todos))
+        for u in (self.dir, self.santi, self.pablo, self.u_patricio, self.alberto):
+            suyos = self.lista(u)
+            for pk in todos:
+                # La lista y la ficha de uno dicen lo mismo: si sale, se puede, y con los mismos datos.
+                r = self.api(u).get(f"/api/jugadores/{pk}/envios/")
+                self.assertEqual(r.status_code, 200 if pk in suyos else 403, (u.username, pk))
+                if pk in suyos:
+                    self.assertEqual(r.json()["contactos"], suyos[pk]["contactos"])
+        self.assertIn(self.ana.id, self.lista(self.u_patricio))
+        self.assertNotIn(self.leo.id, self.lista(self.u_patricio))
+        Jugador.objects.filter(pk=self.nino.pk).update(entrenador_responsable=None)
+        self.assertNotIn(self.nino.id, self.lista(self.alberto))
+        self.assertNotIn(self.nino.id, self.lista(self.santi))  # sin entrenador, pero de tardes
+        AsignacionInforme.objects.create(jugador=self.nino, evaluador=self.alberto)
+        self.assertIn(self.nino.id, self.lista(self.alberto))
+
+    def test_el_entrenador_no_recibe_los_contactos(self):
+        r = self.api(self.u_patricio).get("/api/jugadores/envios/")
+        self.assertNotIn("x.es", r.content.decode())
+        self.assertNotIn("600112233", r.content.decode())
+        fila = self.lista(self.santi)[self.ana.id]
+        self.assertEqual((fila["contactos"]["email"], fila["circuito"], fila["entrenador"]),
+                         ("madre@x.es", "alto_rendimiento", self.patricio.nombre))
+
+    def test_el_segundo_telefono_de_los_padres(self):
+        r = self.elegir(self.santi, self.ana, telefono="", telefono_2="633 44 55 66")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.data["contactos"]["telefono_2"], r.data["hay"]["padres"]["telefono"]), ("633 44 55 66", True))
+        # Se propone también en WhatsApp, sin usarlo solo.
+        fila = next(f for f in self.api(self.dir).get("/api/whatsapp/familias/").data if f["jugador"] == self.ana.id)
+        self.assertEqual((fila["sugeridos"], fila["contactos"]), (["+34 633 44 55 66"], []))
+
+    def test_un_preparador_no_tiene_a_nadie(self):
+        u = type(self.alberto).objects.create_user("prepa", password="x", role="PREPARADOR")
+        self.assertEqual(self.lista(u), {})
+
+
 class FichaEntrenadorTests(Base):
     """Su correo es el de su usuario y su móvil, el de WhatsApp."""
 

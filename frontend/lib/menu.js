@@ -54,6 +54,8 @@ export const MENU = [
     { href: "/contratos", label: "Contratos de patrocinio", ve: (u) => Boolean(u?.ve_reglas_jugador) },
     // La lista de todas a la vez (antes «Pref. superficie»), 11/11/2026.
     { href: "/preferencias-superficie", label: "Superficie", ve: (u) => Boolean(u?.ve_reglas_jugador) },
+    // Correos y teléfonos de los padres y del jugador, y a quién va cada cosa (18/12/2026).
+    { href: "/contactos", label: "Contactos y envíos" },
     // Móviles de las familias, lo que sale por WhatsApp y sus ajustes (15/12/2026).
     { href: "/whatsapp", label: "WhatsApp", ve: (u) => esDireccion(u) || esAdministracion(u) },
   ], ocultas: [{ href: "/jugador-responsables", ve: club }] },

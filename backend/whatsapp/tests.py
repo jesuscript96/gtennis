@@ -674,7 +674,7 @@ class PantallaTests(Base):
 
     def test_los_moviles_de_una_familia(self):
         fila = next(f for f in self.api(self.u_adm).get("/api/whatsapp/familias/").data if f["jugador"] == self.ana.id)
-        self.assertEqual((fila["nombre"], fila["sugerido"], fila["contactos"]), ("Ana Pérez", "+34 600 11 22 33", []))
+        self.assertEqual((fila["nombre"], fila["sugeridos"], fila["contactos"]), ("Ana Pérez", ["+34 600 11 22 33"], []))
         url = f"/api/whatsapp/familias/{self.ana.id}/"
         r = self.api(self.u_adm).put(url, {"contactos": [
             {"telefono": "600 11 22 33", "quien": "Madre", "acepta": True},
@@ -682,7 +682,7 @@ class PantallaTests(Base):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual([(c["telefono"], c["recibe"]) for c in r.data["contactos"]],
                          [("+34 600 11 22 33", True), ("+34 611 22 33 44", False)])
-        self.assertEqual(r.data["sugerido"], "")
+        self.assertEqual(r.data["sugeridos"], [])
         c = Contacto.objects.get(telefono=MADRE)
         self.assertEqual(c.anotado_por, self.u_adm)
         cuando = c.acepta_en
