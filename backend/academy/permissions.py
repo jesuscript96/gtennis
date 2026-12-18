@@ -58,6 +58,10 @@ def es_preparador(user):
     return bool(_autenticado(user) and getattr(user, "is_preparador", False))
 
 
+def es_fisio(user):
+    return bool(_autenticado(user) and getattr(user, "is_fisio", False))
+
+
 def tiene_funcion(user, codigo):
     """Dirección las tiene todas; el resto, las que tenga marcadas en Club."""
     if not _autenticado(user):
@@ -168,6 +172,28 @@ def evalua_fisico(user):
             or coordina_fisico(user) or valida_informes(user))
 
 
+def equipo_fisico(user):
+    """Lesiones, tests físicos y movilidad de Alto rendimiento (17/12/2026):
+    el fisio, los preparadores (perfil de preparador, equipo de física de Alto
+    rendimiento o quien reparte la física) y dirección. Ven todo, especifican
+    lesiones y meten tests y valoraciones de movilidad."""
+    return (es_direccion(user) or es_fisio(user) or es_preparador(user)
+            or marcada(user, FISICO_AR) or coordina_fisico(user))
+
+
+def ve_lesiones(user):
+    """Ve las lesiones: el equipo físico, todas; head coaches y entrenadores,
+    las de sus jugadores (y pueden decir que ya entrenan)."""
+    return equipo_fisico(user) or es_coach(user) or bool(
+        _autenticado(user) and getattr(user, "entrenador", None) is not None)
+
+
+def usuarios_fisio():
+    """A quién se avisa de una lesión por especificar: los fisioterapeutas."""
+    from django.contrib.auth import get_user_model
+    return list(get_user_model().objects.filter(is_active=True, role="FISIO"))
+
+
 def ve_tardes(user):
     """Ve los informes de Competición de tardes: quien evalúa su tenis o su
     física, quien los valida y quien los envía."""
@@ -240,6 +266,8 @@ def resumen(user):
         "ve_tardes": ve_tardes(user),
         "valida_alto_rendimiento": valida_alto_rendimiento(user),
         "lleva_torneos": lleva_torneos(user),
+        "equipo_fisico": equipo_fisico(user),
+        "ve_lesiones": ve_lesiones(user),
         # Compatibilidad con pantallas que aún lo leen.
         "gestion_deportiva": es_direccion(user),
     }

@@ -12,6 +12,7 @@ const NOMBRE_PERFIL = {
   entrenador: "Entrenador",
   preparador: "Preparador físico",
   administracion: "Administración",
+  fisio: "Fisioterapeuta",
 };
 
 // El menú: una entrada por cosa (13 como mucho) y, dentro, sus pestañas

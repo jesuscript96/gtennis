@@ -27,7 +27,13 @@ def quitar(fila, desde, hasta, usuario, avisando=True):
     """Quita de la falta los días de `desde` a `hasta` y devuelve lo que queda.
     ValueError si esos días no están dentro."""
     jugador, ambito, estado = fila.jugador, fila.ambito, fila.estado
+    lesion_id, fin = fila.lesion_id, fila.fecha_fin
     quedan = quitar_dias(fila, desde, hasta)
+    # «Ha vuelto» (quitar hasta el final) en una falta por lesión: si no le
+    # quedan más faltas de esa lesión, la lesión acaba ese día (17/12/2026).
+    if lesion_id and hasta >= fin:
+        from fisico.lesiones import al_volver
+        al_volver(lesion_id, desde, usuario)
     # Tardía es «llegó después del corte de su primer día»: al moverse el
     # primer día puede dejar de serlo.
     for f in quedan:

@@ -148,9 +148,9 @@ class AusenciaJugadorSerializer(serializers.ModelSerializer):
             "id", "jugador", "jugador_nombre", "fecha_inicio", "fecha_fin",
             "ambito", "ambito_display", "hora_desde", "hora_hasta", "estado",
             "estado_display", "subtipo", "subtipo_display", "nota",
-            "declarada_por", "creada_por", "apuntada_por", "created_at", "tardia",
+            "declarada_por", "creada_por", "apuntada_por", "created_at", "tardia", "lesion",
         ]
-        read_only_fields = ["declarada_por", "creada_por", "created_at", "tardia"]
+        read_only_fields = ["declarada_por", "creada_por", "created_at", "tardia", "lesion"]
 
     def validate(self, data):
         ini = data.get("fecha_inicio") or getattr(self.instance, "fecha_inicio", None)

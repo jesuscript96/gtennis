@@ -614,3 +614,27 @@ export const ensayarWhatsApp = (entrenador) => req(`/whatsapp/entrenadores/${ent
 export const getParteWhatsApp = (id) => req(`/whatsapp/partes/${id}/`);
 export const decirEnEnsayoWhatsApp = (id, datos) =>
   req(`/whatsapp/partes/${id}/decir/`, { method: "POST", body: JSON.stringify(datos) });
+
+// Físico (17/12/2026): lesiones, tests físicos y movilidad de Alto rendimiento.
+const conDatos = (metodo, datos) => ({ method: metodo, body: JSON.stringify(datos || {}) });
+export const getCatalogoLesiones = () => req("/fisico/catalogo/");
+export const getLesiones = (filtro = {}) => {
+  const q = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v)).toString();
+  return req(`/fisico/lesiones/${q ? `?${q}` : ""}`);
+};
+export const getLesion = (id) => req(`/fisico/lesiones/${id}/`);
+export const abrirLesion = (datos) => req("/fisico/lesiones/", conDatos("POST", datos));
+export const guardarLesion = (id, datos) => req(`/fisico/lesiones/${id}/`, conDatos("PATCH", datos));
+export const borrarLesion = (id) => req(`/fisico/lesiones/${id}/`, { method: "DELETE" });
+export const altaLesion = (id, datos) => req(`/fisico/lesiones/${id}/alta/`, conDatos("POST", datos));
+export const reabrirLesion = (id) => req(`/fisico/lesiones/${id}/reabrir/`, conDatos("POST"));
+export const separarLesion = (id, faltas) => req(`/fisico/lesiones/${id}/separar/`, conDatos("POST", { faltas }));
+export const juntarLesion = (id, con) => req(`/fisico/lesiones/${id}/juntar/`, conDatos("POST", { con }));
+export const getJugadoresTestsFisicos = () => req("/fisico/jugadores/");
+export const getFichaFisica = (id) => req(`/fisico/jugadores/${id}/`);
+export const guardarSesionTests = (id, datos) =>
+  (id ? req(`/fisico/sesiones/${id}/`, conDatos("PATCH", datos)) : req("/fisico/sesiones/", conDatos("POST", datos)));
+export const borrarSesionTests = (id) => req(`/fisico/sesiones/${id}/`, { method: "DELETE" });
+export const guardarValoracion = (id, datos) =>
+  (id ? req(`/fisico/valoraciones/${id}/`, conDatos("PATCH", datos)) : req("/fisico/valoraciones/", conDatos("POST", datos)));
+export const borrarValoracion = (id) => req(`/fisico/valoraciones/${id}/`, { method: "DELETE" });

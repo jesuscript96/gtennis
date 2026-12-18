@@ -42,6 +42,7 @@ def _user_payload(user):
         "is_coach": bool(getattr(user, "is_coach", False)),
         "is_preparador": bool(getattr(user, "is_preparador", False)),
         "is_administracion": bool(getattr(user, "is_administracion", False)),
+        "is_fisio": bool(getattr(user, "is_fisio", False)),
         **resumen(user),
         "entrenador_id": entrenador.id if entrenador else None,
         "entrenador": entrenador_info,
@@ -113,7 +114,7 @@ class CreateUserView(APIView):
 
         if role not in User.Role.values:
             raise ValidationError("Perfil inválido.")
-        if role in (User.Role.SUPERADMIN, User.Role.PREPARADOR, User.Role.ADMINISTRACION) \
+        if role in (User.Role.SUPERADMIN, User.Role.PREPARADOR, User.Role.ADMINISTRACION, User.Role.FISIO) \
                 and not actor.is_superadmin:
             raise PermissionDenied("Solo dirección da de alta ese perfil.")
         if not username or not password:

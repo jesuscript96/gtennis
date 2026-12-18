@@ -23,6 +23,9 @@ class User(AbstractUser):
         # 10/11/2026 (decisión 10): altas y datos de jugadores y envío de
         # informes a las familias. Sin motor ni cuadrante.
         ADMINISTRACION = "ADMINISTRACION", "Administración"
+        # 17/12/2026: especifica las lesiones que apuntan los entrenadores y
+        # pasa los tests de movilidad (app `fisico`). Sin cuadrante ni informes.
+        FISIO = "FISIO", "Fisioterapeuta"
 
     role = models.CharField(
         max_length=20, choices=Role.choices, default=Role.ENTRENADOR
@@ -46,6 +49,10 @@ class User(AbstractUser):
         return self.role == self.Role.ADMINISTRACION and not self.is_superadmin
 
     @property
+    def is_fisio(self):
+        return self.role == self.Role.FISIO and not self.is_superadmin
+
+    @property
     def is_direccion(self):
         return self.is_superadmin
 
@@ -58,6 +65,7 @@ class User(AbstractUser):
             self.Role.COACH: "head_coach",
             self.Role.PREPARADOR: "preparador",
             self.Role.ADMINISTRACION: "administracion",
+            self.Role.FISIO: "fisio",
         }.get(self.role, "entrenador")
 
     def codigos_funcion(self):

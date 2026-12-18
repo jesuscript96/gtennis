@@ -254,6 +254,13 @@ class AusenciaJugador(models.Model):
     # Declarada después del corte de su primer día (19:00 del día anterior;
     # viernes 16:30 para el sábado): no entró en la generación.
     tardia = models.BooleanField(default=False)
+    # La lesión de la que cuelga (17/12/2026, app `fisico`): la pone la app al
+    # apuntar una falta por lesión de un jugador de Alto rendimiento. Al partir
+    # la falta («Ha vuelto», quitar días) los dos trozos siguen colgando de ella.
+    lesion = models.ForeignKey(
+        "fisico.Lesion", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="faltas",
+    )
 
     class Meta:
         verbose_name = "Ausencia por fechas"

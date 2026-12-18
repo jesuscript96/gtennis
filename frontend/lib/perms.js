@@ -1,7 +1,7 @@
 "use client";
 
 import { getUser } from "./api";
-import { dondeEsta, esAdministracion, esPreparador, esEntrenador, perfil } from "./menu";
+import { dondeEsta, esAdministracion, esEntrenador, esFisio, esPreparador, perfil } from "./menu";
 
 // Perfiles (10/11/2026): dirección, head coach, entrenador, preparador físico y
 // administración. Lo fino (tocar el cuadrante, aprobar invitados, validar…)
@@ -27,6 +27,7 @@ export function puede(flag, user = getUser()) {
 
 /** A dónde va cada uno al entrar o si pide una ruta que no le toca. */
 export function inicio(user = getUser()) {
+  if (esFisio(user)) return "/fisico";
   if (esPreparador(user)) return "/evaluaciones";
   if (esAdministracion(user)) return "/jugadores";
   if (esEntrenador(user)) return "/mi-agenda";

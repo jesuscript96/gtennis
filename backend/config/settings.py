@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "torneos",
     "evaluaciones",
     "whatsapp",
+    "fisico",
 ]
 
 MIDDLEWARE = [

@@ -17,6 +17,7 @@ export const esHeadCoach = (u) => perfil(u) === "head_coach";
 export const esEntrenador = (u) => perfil(u) === "entrenador";
 export const esAdministracion = (u) => perfil(u) === "administracion";
 export const esPreparador = (u) => perfil(u) === "preparador";
+export const esFisio = (u) => perfil(u) === "fisio";
 const club = (u) => esDireccion(u) || esHeadCoach(u);
 const deportivo = (u) => club(u) || esEntrenador(u);
 // Administración ve el cuadrante y quién está ahora en pista, sin tocarlos
@@ -78,6 +79,13 @@ export const MENU = [
     { href: "/evaluaciones", label: (u) => (esPreparador(u) ? "Evaluaciones físicas" : "Evaluaciones"), ve: (u) => deportivo(u) || esPreparador(u) },
     { href: "/informes", label: "Informes", ve: (u) => Boolean(u?.ve_informes) },
     { href: "/tardes", label: "Competición de tardes", ve: (u) => Boolean(u?.coordina_informes) },
+  ] },
+  // Lesiones, tests físicos y movilidad de Alto rendimiento (17/12/2026). Las
+  // lesiones las ven también head coaches y entrenadores (las de sus
+  // jugadores); los tests y la movilidad, solo el equipo físico.
+  { key: "fisico", label: "Físico", ve: (u) => Boolean(u?.ve_lesiones), tabs: [
+    { href: "/fisico", label: "Lesiones" },
+    { href: "/fisico/jugadores", label: "Tests y movilidad", ve: (u) => Boolean(u?.equipo_fisico) },
   ] },
   { key: "club", label: "Club", ve: esDireccion, tabs: [
     { href: "/sedes", label: "Sedes" },
