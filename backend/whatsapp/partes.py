@@ -216,8 +216,10 @@ class Situacion:
         toca = les_toca(parte.fecha) if toca is None else toca
         self.les_toca = [j for j in self.suyos.values() if j.pk in toca]
         self._faltas = {}
+        # También las de hoy: si se pregunta por el lunes, puede hablar de «esta tarde».
+        desde = min(timezone.localdate(), parte.fecha - UN_DIA)
         for a in (AusenciaJugador.objects.filter(jugador__in=self.suyos, estado__in=ESTADOS_EXCLUYENTES,
-                                                 fecha_fin__gte=parte.fecha - UN_DIA).order_by("fecha_inicio", "pk")):
+                                                 fecha_fin__gte=desde).order_by("fecha_inicio", "pk")):
             self._faltas.setdefault(a.jugador_id, []).append(Falta.de_fila(a))
         if parte.ensayo:
             for c in parte.guardado:
@@ -544,7 +546,7 @@ class Charla:
             self._pasar(P.HECHO)
 
     def _estado(self, j):
-        faltas = self.sit.faltas(j.pk, self.parte.fecha, self.parte.fecha + MAXIMO_DIAS * UN_DIA)
+        faltas = self.sit.faltas(j.pk, min(self.hoy, self.parte.fecha), self.parte.fecha + MAXIMO_DIAS * UN_DIA)
         toca = "entrena ese día" if j in self.sit.les_toca else "ese día no le toca entrenar"
         return "; ".join([toca, *(f.para_claude() for f in faltas)])
 
@@ -585,6 +587,11 @@ class Charla:
             h_desde, h_hasta = (_a_hora(c.get(k) or "") for k in ("hora_desde", "hora_hasta"))
         except ValueError:
             raise ValueError(f"No me ha quedado clara la fecha de {j.nombre}.")
+        if c.get("dia") == "HOY" and desde != self.hoy:
+            # Ha dicho «hoy» o «esta tarde» y la fecha que viene es la del día por
+            # el que se pregunta (18/12/2026): manda lo que ha dicho.
+            hasta = self.hoy if hasta == desde else hasta
+            desde = self.hoy
         if c.get("accion") == "viene":
             # Solo la falta de esa parte del día: si dice que viene por la
             # tarde, la de la mañana se queda (17/12/2026).

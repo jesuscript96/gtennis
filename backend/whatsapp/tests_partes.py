@@ -527,6 +527,43 @@ class PorSuCuentaTests(Base):
         self.assertEqual(self.parte().fecha, MIE)
         self.assertIn("Eva Ruiz falta hoy, miércoles 16.", self.ultimo().texto)
 
+    def test_esta_tarde_es_hoy_aunque_se_hable_de_manana(self):
+        """18/12: Sergio dijo «esta tarde» a las 12:43 y se apuntó para el día siguiente."""
+        self.ahora = momento(JUE, 12, 43)
+        t = self.escribe("Eva no viene esta tarde", lee("cambios", cambio(self.eva, rato="TARDE")))
+        self.assertEqual(self.parte().fecha, VIE)
+        self.assertIn("• Eva Ruiz falta hoy, jueves 17, solo por la tarde", t)
+        self.assertIn("Ese cuadrante ya está hecho", t)
+        self.toca("Sí, guárdalo")
+        (f,) = self.de(self.eva)
+        self.assertEqual((f.fecha_inicio, f.fecha_fin, f.ambito), (JUE, JUE, "TARDE"))
+        # Y si al final viene: Claude ve la falta de hoy, y se quita.
+        t = self.escribe("Eva al final sí viene esta tarde", lee("cambios", cambio(self.eva, "viene", rato="TARDE")))
+        estado = next(e for pk, _, e in self.leidos[-1][1]["jugadores"] if pk == self.eva.pk)
+        self.assertIn("falta del 2026-12-17 al 2026-12-17, TARDE", estado)
+        self.assertIn("• Eva Ruiz sí viene hoy, jueves 17, por la tarde: le quito la falta.", t)
+        self.toca("Sí, guárdalo")
+        self.assertEqual(self.de(self.eva), [])
+
+    def test_si_dice_hoy_la_fecha_la_pone_la_aplicacion(self):
+        """Aunque Claude devuelva la del día por el que se pregunta."""
+        self.ahora = momento(JUE, 12, 43)
+        for desde, hasta, queda in (("2026-12-18", "2026-12-18", "hoy, jueves 17, solo por la tarde"),
+                                    ("2026-12-18", "2026-12-21", "desde hoy, jueves 17, hasta el lunes 21, solo por la")):
+            c = {**cambio(self.eva, desde=desde, hasta=hasta, rato="TARDE"), "dia": "HOY"}
+            self.assertIn(f"• Eva Ruiz falta {queda}", self.escribe("Eva no viene esta tarde", lee("cambios", c)))
+        for dia in ("OTRO", "NO_DICE"):
+            c = {**cambio(self.eva, desde="2026-12-18"), "dia": dia}
+            self.assertIn("falta mañana, viernes 18", self.escribe("Eva no viene", lee("cambios", c)))
+
+    def test_el_sabado_hablando_del_lunes_se_ven_las_faltas_de_hoy(self):
+        sabado = date(2026, 12, 19)
+        self.falta(self.eva, sabado)
+        self.ahora = momento(sabado, 12, 30)
+        t = self.escribe("Eva al final sí viene hoy", lee("cambios", cambio(self.eva, "viene", desde="2026-12-19")))
+        self.assertEqual(self.parte().fecha, date(2026, 12, 21))
+        self.assertIn("• Eva Ruiz sí viene hoy, sábado 19: le quito la falta.", t)
+
     def test_un_si_suelto_no_cierra_nada(self):
         self.ahora = momento(MIE, 13, 0)
         self.escribe("sí", lee("si"))
