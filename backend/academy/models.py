@@ -95,6 +95,62 @@ class Turno(models.Model):
         return f"{self.codigo} ({self.hora_inicio:%H:%M}-{self.hora_fin:%H:%M})"
 
 
+class PistaNoDisponible(models.Model):
+    """Una pista que un día, en una franja o el día entero, no se puede usar
+    (21/12/2026: las rápidas del Resort, ocupadas por el club los lunes de
+    10:30 a 12:30; o una pista que no se usa porque llueve un poco). El motor
+    no pone a nadie en ella y el cuadrante la enseña en gris."""
+
+    class Motivo(models.TextChoices):
+        OCUPADA = "OCUPADA", "Ocupada por el club"
+        LLUVIA = "LLUVIA", "Lluvia"
+        MANTENIMIENTO = "MANTENIMIENTO", "Mantenimiento"
+        OTRO = "OTRO", "Otro"
+
+    pista = models.ForeignKey(Pista, on_delete=models.CASCADE,
+                              related_name="no_disponible")
+    fecha = models.DateField()
+    # Sin franja = el día entero.
+    turno = models.ForeignKey(Turno, on_delete=models.CASCADE, null=True, blank=True,
+                              related_name="pistas_no_disponibles")
+    motivo = models.CharField(max_length=14, choices=Motivo.choices,
+                              default=Motivo.OCUPADA)
+    nota = models.CharField(max_length=200, blank=True)
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                   null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Pista no disponible"
+        verbose_name_plural = "Pistas no disponibles"
+        ordering = ["fecha", "pista__sede__nombre", "pista__numero", "turno__orden"]
+
+    def __str__(self):
+        cuando = self.turno.codigo if self.turno_id else "todo el día"
+        return f"{self.pista} · {self.fecha:%d/%m/%Y} · {cuando}"
+
+    @classmethod
+    def del_dia(cls, fecha, turnos):
+        """{(turno_id, pista_id)} que no se pueden usar ese día entre `turnos`
+        (ids o Turno): las de día entero cuentan en todas."""
+        ids = {getattr(t, "id", t) for t in turnos}
+        out = set()
+        for turno_id, pista_id in cls.objects.filter(fecha=fecha).values_list(
+                "turno_id", "pista_id"):
+            if turno_id is None:
+                out |= {(t, pista_id) for t in ids}
+            elif turno_id in ids:
+                out.add((turno_id, pista_id))
+        return out
+
+    @classmethod
+    def de(cls, fecha, turno_id, pista_id):
+        """La que cierra esa pista en esa franja, o None."""
+        return (cls.objects.filter(fecha=fecha, pista_id=pista_id)
+                .filter(models.Q(turno_id=turno_id) | models.Q(turno__isnull=True))
+                .order_by("turno_id").first())
+
+
 class Division(models.Model):
     """Competitive level. Neighbour rule (PRD §4.1): a player of division N may
     only pair with divisions N-1, N, N+1."""

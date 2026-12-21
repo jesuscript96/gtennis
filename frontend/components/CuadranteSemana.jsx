@@ -7,6 +7,7 @@ import {
 } from "../lib/api";
 import Avatar from "./Avatar";
 import { turnoHoras, SUPERFICIE_SHORT, SUPERFICIE_COLOR } from "../lib/format";
+import { tituloNoDisponible } from "./NoDisponibles";
 
 // Vista de semana del Cuadrante (10/11/2026; antes, la pantalla «Semana»): un
 // día por columna. Deshacer, rehacer y publicar están en la barra del
@@ -169,6 +170,12 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
   const bench = benchPlayers(panel);
   const benchFaltas = benchPlayers(panel, true);
   const benchCoaches = panel?.entrenadores_libres || [];
+  // Pistas no disponibles (21/12/2026): una línea por día bajo su cabecera, y
+  // la tarjeta en gris si aún hay alguien puesto en una.
+  const noDisp = data.no_disponibles || [];
+  const turnoId = Object.fromEntries(data.turnos.map((t) => [t.codigo, t.id]));
+  const cerrada = (s) => noDisp.find((c) => c.dia === s.dia && c.pista === s.pista
+    && (c.turno == null || c.turno === (s.turno_id ?? turnoId[s.turno])));
 
   return (
     <div>
@@ -217,6 +224,11 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                       onClick={() => onAbrirDia?.(d.idx)}>{d.nombre}</button>
                     <span className="wk-count" title={`${count} ${count === 1 ? "jugador entrena" : "jugadores entrenan"} el ${d.nombre.toLowerCase()} (cada uno contado una vez; sin contar a quien tiene falta${sede || coach || ql || turnosOff.size ? "; solo lo que dejan ver los filtros" : ""})`}>{count} jug.</span>
                   </div>
+                  {noDisp.filter((c) => c.dia === d.idx).map((c) => (
+                    <div key={c.id} className="wk-nd" title={tituloNoDisponible(c)}>
+                      🚫 P{c.pista_numero} {c.sede} · {c.turno_codigo || "todo el día"}
+                    </div>
+                  ))}
                   {list.length === 0 ? <div className="wk-empty">—</div> : (
                     data.turnos.filter((t) => byTurno[t.codigo]).map((t) => (
                       <div className="week-turno" key={t.codigo}>
@@ -224,7 +236,7 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                           <span className="wk-turno-horas">{turnoHoras(t, data.semana.fecha_inicio)}</span>
                         </div>
                         {byTurno[t.codigo].sort((a, b) => (sedeOrden[a.sede] ?? 99) - (sedeOrden[b.sede] ?? 99) || a.pista_numero - b.pista_numero).map((s) => (
-                          <Session key={s.key} s={s} dropSession={dropSession} dropPlayer={dropPlayer} dropCoach={dropCoach} editable={editable} />
+                          <Session key={s.key} s={s} nd={cerrada(s)} dropSession={dropSession} dropPlayer={dropPlayer} dropCoach={dropCoach} editable={editable} />
                         ))}
                       </div>
                     ))
@@ -295,12 +307,14 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
   );
 }
 
-function Session({ s, dropSession, dropPlayer, dropCoach, editable }) {
+function Session({ s, nd, dropSession, dropPlayer, dropCoach, editable }) {
   const color = ESTADO_COLOR[s.players[0]?.estado] || "var(--border-strong)";
   return (
-    <div className="wk-session" style={{ borderLeft: `3px solid ${color}` }}
+    <div className={`wk-session${nd ? " no-disp" : ""}`} style={{ borderLeft: `3px solid ${color}` }}
+      title={nd ? `${tituloNoDisponible(nd)}. Aún hay gente puesta.` : undefined}
       onDragOver={overOn} onDragLeave={overOff} onDrop={dropSession(s)}>
       <div className="wk-head">
+        {nd && <span className="wk-nd-aviso">🚫</span>}
         <span className="wk-pista">P{s.pista_numero}</span>
         <span className="wk-sede">{s.sede}</span>
         {s.superficie && (

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from django.utils import timezone as djtz
 from rest_framework import viewsets, status
@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from academy.models import Entrenador, Jugador, Sede, Turno
+from academy.models import Entrenador, Jugador, PistaNoDisponible, Sede, Turno
 from academy.permissions import ReadOnlyOrDireccion, TocaCuadrante, toca_cuadrante
 from engine.service import (
     _effective_state, _overrides, generate, hay_entrenamiento, regenerate_afternoon,
@@ -25,6 +25,7 @@ from .models import (
     Estado,
     Semana,
 )
+from .no_disponibles import PistaNoDisponibleSerializer, payload_del_dia
 from .serializers import (
     AusenciaJugadorSerializer,
     AsignacionSerializer,
@@ -216,6 +217,9 @@ class AhoraView(APIView):
             "sedes": _sedes_payload(qs),
             "turnos": _turnos_payload(hoy),
             "asignaciones": AsignacionSerializer(qs, many=True).data,
+            "no_disponibles": [
+                c for c in payload_del_dia(semana.fecha_inicio + timedelta(days=dia_sel))
+                if c["turno"] in (None, turno_sel.id)],
         })
 
 
@@ -326,6 +330,16 @@ class SemanaViewSet(viewsets.ModelViewSet):
             "turnos": _turnos_payload(),
             "sedes": _sedes_payload(qs),
             "asignaciones": AsignacionSerializer(qs, many=True).data,
+            # Pistas que algún día de la semana no se pueden usar (21/12/2026).
+            "no_disponibles": [
+                {**c, "dia": (date.fromisoformat(c["fecha"]) - semana.fecha_inicio).days}
+                for c in PistaNoDisponibleSerializer(
+                    PistaNoDisponible.objects.filter(
+                        fecha__gte=semana.fecha_inicio,
+                        fecha__lte=semana.fecha_inicio + timedelta(days=5),
+                    ).select_related("pista__sede", "turno", "creada_por"),
+                    many=True).data
+            ],
         })
 
     @action(detail=True, methods=["post"])
@@ -426,6 +440,9 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 "sedes": _sedes_payload(asignaciones),
                 "cerradas": _cerradas_payload(dia),
                 "asignaciones": AsignacionSerializer(asignaciones, many=True).data,
+                # Pistas que ese día no se pueden usar (21/12/2026).
+                "no_disponibles": payload_del_dia(
+                    semana.fecha_inicio + timedelta(days=dia)),
                 # Para las pestañas de los días: jugadores distintos que entrenan.
                 "jugadores_por_dia": _jugadores_por_dia(semana),
             }
@@ -851,6 +868,30 @@ def _preguntar_traslado(choques):
     }, status=409)
 
 
+def _preguntar_no_disponible(request, semana_id, dia, turno_id, pista_id):
+    """Poner a alguien a mano en una pista que esa franja no se puede usar
+    (21/12/2026): se contesta 409 y la pantalla pregunta; si sigue, la misma
+    petición con `aun_asi`. None = adelante."""
+    from academy.models import PistaNoDisponible
+
+    if request.data.get("aun_asi"):
+        return None
+    semana = Semana.objects.filter(pk=semana_id).first()
+    if semana is None:
+        return None
+    fecha = semana.fecha_inicio + timedelta(days=int(dia))
+    c = PistaNoDisponible.de(fecha, turno_id, pista_id)
+    if c is None:
+        return None
+    cuando = f"en {c.turno.codigo}" if c.turno_id else "en todo el día"
+    nota = f" ({c.nota})" if c.nota else ""
+    return Response({
+        "error": (f"La pista {c.pista.numero} ({c.pista.sede.nombre}) no está disponible "
+                  f"{cuando} ese día: {c.get_motivo_display().lower()}{nota}."),
+        "pregunta_no_disponible": True,
+    }, status=409)
+
+
 class AsignacionViewSet(viewsets.ModelViewSet):
     """Lectura para cualquier autenticado; los cambios a mano del cuadrante
     (swap, mover, manual_assign, set_coach, quitar, soltar) para quien toca el
@@ -1036,6 +1077,9 @@ class AsignacionViewSet(viewsets.ModelViewSet):
                 {"error": f"La pista está llena ({vecinas.count()}/{tope})."},
                 status=409,
             )
+        pregunta = _preguntar_no_disponible(request, a.semana_id, dia, turno.id, pista.id)
+        if pregunta is not None:
+            return pregunta
 
         a.pista = pista
         a.turno = turno
@@ -1132,6 +1176,10 @@ class AsignacionViewSet(viewsets.ModelViewSet):
                     status=409,
                 )
 
+        pregunta = _preguntar_no_disponible(request, semana_id, dia, turno_id, pista_id)
+        if pregunta is not None:
+            return pregunta
+
         with transaction.atomic():
             from .historial import registrar
             registrar(semana_id, f"Mover una pista entera ({DIAS_TXT[int(desde_dia)]})",
@@ -1200,6 +1248,9 @@ class AsignacionViewSet(viewsets.ModelViewSet):
                 {"error": f"La pista está llena ({count}/{tope})."},
                 status=409,
             )
+        pregunta = _preguntar_no_disponible(request, semana_id, dia, turno_id, pista_id)
+        if pregunta is not None:
+            return pregunta
 
         # Estado efectivo del jugador ese día/turno: si está "no disponible",
         # la celda forzada conserva su color/estado en el cuadrante.

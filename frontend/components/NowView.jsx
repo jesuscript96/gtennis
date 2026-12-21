@@ -49,8 +49,11 @@ export default function NowView() {
     const c = items.find((a) => a.entrenador_nombre);
     const coach = c ? { nombre: c.entrenador_nombre, foto: c.entrenador_foto } : null;
     const cardMode = mode === "club" ? defaultSurfaceMode : mode;
+    // Pista no disponible a esta hora (21/12/2026).
+    const nd = (day?.no_disponibles || []).find((x) => x.pista === p.id
+      && (x.turno == null || x.turno === shownTurno?.id));
     return (
-      <CourtCard key={p.id} pista={{ label: `Pista ${p.numero}`, superficie: p.superficie }} players={players} coach={coach} mode={cardMode} />
+      <CourtCard key={p.id} pista={{ label: `Pista ${p.numero}`, superficie: p.superficie }} players={players} coach={coach} mode={cardMode} noDisponible={nd} />
     );
   };
 

@@ -92,6 +92,13 @@ def ve_cuadrante(user):
             or tiene_funcion(user, VE_CUADRANTE))
 
 
+def cierra_pistas(user):
+    """Marca una pista como no disponible un día o una franja (21/12/2026):
+    dirección, Administración y los head coaches, que están en el club cuando
+    llueve. Al cerrarla puede recolocar a quien ya estaba en ella."""
+    return es_direccion(user) or es_administracion(user) or es_coach(user)
+
+
 def aprueba_invitados(user):
     """Mete invitados ya aprobados y aprueba sus días. Solo dirección propone
     invitados (decisión 8); quien tiene la función cuenta como dirección para
@@ -263,6 +270,7 @@ def resumen(user):
         "toca_cuadrante": toca_cuadrante(user),
         "ve_cuadrante": ve_cuadrante(user),
         "aprueba_invitados": aprueba_invitados(user),
+        "cierra_pistas": cierra_pistas(user),
         "mueve_divisiones": mueve_divisiones(user),
         "ve_reglas_jugador": ve_reglas_jugador(user),
         "ve_todos_los_jugadores": ve_todos_los_jugadores(user),

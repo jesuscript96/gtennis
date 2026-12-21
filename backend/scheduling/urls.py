@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from . import views
+from .no_disponibles import PistaNoDisponibleViewSet
 
 router = DefaultRouter()
 router.register("semanas", views.SemanaViewSet)
@@ -9,6 +10,7 @@ router.register("ausencias-fechas", views.AusenciaJugadorViewSet, basename="ause
 router.register("disponibilidades", views.DisponibilidadViewSet, basename="disponibilidad")
 router.register("disponibilidades-entrenador", views.DisponibilidadEntrenadorViewSet, basename="disponibilidad-entrenador")
 router.register("asignaciones", views.AsignacionViewSet)
+router.register("pistas-no-disponibles", PistaNoDisponibleViewSet, basename="pista-no-disponible")
 
 urlpatterns = router.urls + [
     path("configuracion/", views.ConfiguracionView.as_view()),

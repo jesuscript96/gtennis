@@ -36,6 +36,9 @@ export const MENU = [
   { key: "cuadrante", label: "Cuadrante", ve: veCuadrante, tabs: [
     { href: "/cuadrante", label: "Cuadrante" },
     { href: "/semanas", label: "Todas las semanas" },
+    // Las pistas que el club ocupa o que no se usan por la lluvia (21/12/2026):
+    // dirección, Administración y head coaches.
+    { href: "/pistas-no-disponibles", label: "Pistas no disponibles", ve: (u) => Boolean(u?.cierra_pistas) },
   ] },
   // «Del día» (25/11/2026): las faltas de un día por grupos, pensada para el
   // móvil; es lo primero que se abre. «Semana» es la lista para apuntarlas.

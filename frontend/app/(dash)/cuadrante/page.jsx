@@ -23,12 +23,20 @@ import {
   soltarAsignacion,
   getCambios,
   resource,
+  borrarNoDisponible,
 } from "../../../lib/api";
+import { EtiquetaNoDisponible, VentanaNoDisponible, mapaNoDisponibles } from "../../../components/NoDisponibles";
 import { puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
 import { confirmar } from "../../../lib/preguntar";
 
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+// La fecha ISO del día `dia` de la semana que empieza en `lunes`.
+function fechaDelDia(lunes, dia) {
+  const [y, m, d] = String(lunes).split("-").map(Number);
+  const f = new Date(y, m - 1, d + dia);
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+}
 // Falta declarada después de colocarle: sale tachado y no se mueve a nadie.
 const tituloFalta = (f) => (f
   ? `Falta: ${f.motivo}${f.tardia ? " (avisada tras el corte)" : ""}. Muévelo a mano.`
@@ -126,6 +134,10 @@ function Inner() {
   const [showRehacerMenu, setShowRehacerMenu] = useState(false);
   // Cuántos cambios a mano se pueden deshacer, de más reciente a más antiguo.
   const [cambios, setCambios] = useState([]);
+  // Pistas no disponibles (21/12/2026): dirección, Administración y head
+  // coaches. `cerrarPista` abre la ventana para marcar una.
+  const puedeCerrar = puede("cierra_pistas");
+  const [cerrarPista, setCerrarPista] = useState(null);
 
   async function load(id, d) {
     setError(null);
@@ -284,8 +296,30 @@ function Inner() {
     setSel(null);
   }
 
+  async function abrirPista(c) {
+    const cuando = c.turno_codigo ? `en ${c.turno_codigo}` : "todo el día";
+    if (!await confirmar(`¿Volver a abrir la pista ${c.pista_numero} (${c.sede}) ${cuando}?\n\nEl motor podrá volver a usarla al rehacer.`)) return;
+    await run("abrir", () => borrarNoDisponible(c.id));
+  }
+
   if (error && !data) return <div><p className="err">{error}</p></div>;
   if (!data) return <p className="msg">Cargando cuadrante…</p>;
+
+  const ndMap = mapaNoDisponibles(data.no_disponibles, data.turnos);
+  const fechaHoy = fechaDelDia(data.semana.fecha_inicio, dia);
+  const ventanaCerrar = cerrarPista && (
+    <VentanaNoDisponible
+      titulo={`Pista ${cerrarPista.numero} no disponible · ${DIAS[dia].toLowerCase()}`}
+      sedes={data.sedes} turnos={data.turnos} fechas={[fechaHoy]} pistas={[cerrarPista.id]}
+      fijarFechas
+      onCerrar={() => setCerrarPista(null)}
+      onHecho={() => { setCerrarPista(null); load(semanaId, dia); }} />
+  );
+  const botonCerrar = (p) => puedeCerrar && (
+    <button type="button" className="nd-cerrar" title={`Marcar la pista ${p.numero} como no disponible este día`}
+      aria-label={`Pista ${p.numero} no disponible`}
+      onClick={(e) => { e.stopPropagation(); setCerrarPista(p); }}>🚫</button>
+  );
 
   const cellMap = {};
   for (const a of data.asignaciones) (cellMap[`${a.pista}_${a.turno}`] ||= []).push(a);
@@ -468,10 +502,11 @@ function Inner() {
               const ctx = { semana: semanaId, dia, turno: turno.id, pista: p.id };
               const empty = !items || items.length === 0;
               const color = empty ? "var(--border-strong)" : (ESTADO_COLOR[items[0].estado] || "var(--border-strong)");
+              const nd = ndMap[`${p.id}_${turno.id}`];
               return (
                 <div
                   key={p.id}
-                  className={`mcell${empty ? " empty" : ""}${sel ? " targetable" : ""}`}
+                  className={`mcell${empty ? " empty" : ""}${nd ? " no-disp" : ""}${sel ? " targetable" : ""}`}
                   style={{ borderLeftColor: color }}
                   onClick={() => sel && placeOnCell(ctx, items, sede.densidad_default)}
                 >
@@ -487,7 +522,9 @@ function Inner() {
                     )}
                     <Fijada items={items} onSoltar={editable ? (id) => op(() => soltarAsignacion(id)) : null} />
                     {sel && <span className="mcell-place">Colocar aquí →</span>}
+                    {!nd && !sel && botonCerrar(p)}
                   </div>
+                  <EtiquetaNoDisponible c={nd} onAbrir={puedeCerrar ? abrirPista : null} />
                   {(items || []).map((a) => {
                     const selected = sel && sel.k === "cj" && sel.asignacion === a.id;
                     return (
@@ -509,7 +546,7 @@ function Inner() {
                       <span>{items[0].entrenador_nombre}</span>
                     </div>
                   ) : null}
-                  {empty && <span className="cell-empty-hint">Libre</span>}
+                  {empty && !nd && <span className="cell-empty-hint">Libre</span>}
                 </div>
               );
             })}
@@ -578,6 +615,7 @@ function Inner() {
           )}
         </div>
         </>}
+        {ventanaCerrar}
       </div>
     );
   }
@@ -755,9 +793,12 @@ function Inner() {
                         <span className="surf-dot" title={SUPERFICIE_LABEL[p.superficie]}
                           style={{ background: SUPERFICIE_COLOR[p.superficie] }} />
                       )}
+                      {botonCerrar(p)}
                     </td>
                     {data.turnos.map((t) => (
                       <Cell editable={editable}
+                        nd={ndMap[`${p.id}_${t.id}`]}
+                        onAbrir={puedeCerrar ? abrirPista : null}
                         key={t.id}
                         cerrada={cerradas.has(`${p.id}_${t.id}`)}
                         items={cellMap[`${p.id}_${t.id}`]}
@@ -854,6 +895,7 @@ function Inner() {
         </aside>
       </div>
       </>}
+      {ventanaCerrar}
     </div>
   );
 }
@@ -874,7 +916,7 @@ function Fijada({ items, onSoltar }) {
   );
 }
 
-function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable, cerrada }) {
+function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable, cerrada, nd, onAbrir }) {
   const empty = !items || items.length === 0;
   // Pista que a esa hora no existe (el sábado de 10:00 a 11:30 solo están la
   // 1-4 del Resort): gris y sin soltar nada. Si alguien quedó puesto antes, se
@@ -888,8 +930,9 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
   }
   const color = empty ? "var(--border-strong)" : (ESTADO_COLOR[items[0].estado] || "var(--border-strong)");
   return (
-    <td className={`cell ${empty ? "empty" : ""}${!empty && items.some((a) => a.forzada) ? " forzada" : ""}`} style={{ borderLeftColor: color }}
+    <td className={`cell ${empty ? "empty" : ""}${nd ? " no-disp" : ""}${!empty && items.some((a) => a.forzada) ? " forzada" : ""}`} style={{ borderLeftColor: color }}
       onDragOver={overOn} onDragLeave={overOff} onDrop={onDropCell(ctx)}>
+      <EtiquetaNoDisponible c={nd} onAbrir={onAbrir} />
       {(items || []).map((a) => (
         <div className={`player dnd${a.falta ? " tachado" : ""}`} key={a.id} draggable={editable}
           onDragStart={(e) => setDrag(e, { k: "cj", asignacion: a.id })}
@@ -915,7 +958,7 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
           <Fijada items={items} onSoltar={onSoltar} />
         </div>
       ) : <Fijada items={items} onSoltar={onSoltar} />}
-      {empty ? <span className="cell-empty-hint">—</span> : editable ? (
+      {empty ? (nd ? null : <span className="cell-empty-hint">—</span>) : editable ? (
         <span className="cell-grip dnd" draggable
           onDragStart={(e) => setDrag(e, { k: "pista", pista: ctx.pista, turno: ctx.turno, dia: ctx.dia })}
           title="Arrastra la pista entera: se muda a una vacía o se intercambia con otra">⠿</span>

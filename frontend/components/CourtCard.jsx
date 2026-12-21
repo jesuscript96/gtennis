@@ -1,5 +1,6 @@
 "use client";
 
+import { tituloNoDisponible } from "./NoDisponibles";
 import Avatar from "./Avatar";
 import {
   ESTADO_COLOR, ESTADO_LABEL, SUPERFICIE_COLOR, SUPERFICIE_SHORT,
@@ -55,7 +56,7 @@ function CourtSvg({ superficie }) {
   );
 }
 
-export default function CourtCard({ pista, players, coach, mode }) {
+export default function CourtCard({ pista, players, coach, mode, noDisponible }) {
   const estado = players[0]?.estado || "DISPONIBLE";
   const color = ESTADO_COLOR[estado] || "#999";
   const empty = players.length === 0;
@@ -63,7 +64,8 @@ export default function CourtCard({ pista, players, coach, mode }) {
 
   return (
     <div
-      className={`court court-${mode} ${empty ? "is-empty" : ""}`}
+      className={`court court-${mode} ${empty ? "is-empty" : ""}${noDisponible ? " no-disp" : ""}`}
+      title={noDisponible ? tituloNoDisponible(noDisponible) : undefined}
       style={{ borderTop: `3px solid ${empty ? "var(--border-strong)" : color}` }}
     >
       <div className="court-top">
@@ -82,10 +84,11 @@ export default function CourtCard({ pista, players, coach, mode }) {
         )}
       </div>
       {pista.meta && <div className="court-meta">{pista.meta}</div>}
+      {noDisponible && <div className="court-meta nd">🚫 No disponible · {noDisponible.motivo_txt}</div>}
 
       <div className="court-field">
         {mode === "cancha" && <CourtSvg superficie={pista.superficie} />}
-        {empty && <div className="court-free">Libre</div>}
+        {empty && !noDisponible && <div className="court-free">Libre</div>}
 
         {players.map((p, i) => (
           <div key={p.id} className={`court-av${p.falta ? " tachado" : ""}`}

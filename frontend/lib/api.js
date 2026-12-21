@@ -215,14 +215,35 @@ async function conTraslado(path, body) {
     return req(path, { method: "POST", body: JSON.stringify({ ...body, trasladar: true }) });
   }
 }
+// Pista no disponible esa franja (21/12/2026): el servidor contesta 409 y se
+// pregunta si se pone igualmente.
+async function conNoDisponible(path, body) {
+  try {
+    return await req(path, { method: "POST", body: JSON.stringify(body) });
+  } catch (e) {
+    if (e.status !== 409 || !e.cuerpo?.pregunta_no_disponible) throw e;
+    const { confirmar } = await import("./preguntar");
+    const si = await confirmar(`${e.cuerpo.error}\n\n¿Ponerlo ahí igualmente?`,
+      { si: "Ponerlo igualmente" });
+    if (!si) return null;
+    return req(path, { method: "POST", body: JSON.stringify({ ...body, aun_asi: true }) });
+  }
+}
 export const swapAsignacion = (a, b, campo) =>
   conTraslado("/asignaciones/swap/", { a, b, campo });
-export const manualAssign = (body) =>
-  req("/asignaciones/manual_assign/", { method: "POST", body: JSON.stringify(body) });
-export const moverAsignacion = (body) =>
-  req("/asignaciones/mover/", { method: "POST", body: JSON.stringify(body) });
-export const moverPista = (body) =>
-  req("/asignaciones/mover_pista/", { method: "POST", body: JSON.stringify(body) });
+export const manualAssign = (body) => conNoDisponible("/asignaciones/manual_assign/", body);
+export const moverAsignacion = (body) => conNoDisponible("/asignaciones/mover/", body);
+export const moverPista = (body) => conNoDisponible("/asignaciones/mover_pista/", body);
+
+// --- Pistas no disponibles (21/12/2026) ---
+export const getNoDisponibles = (desde) =>
+  req(`/pistas-no-disponibles/${desde ? `?desde=${desde}` : ""}`);
+export const crearNoDisponibles = (body) =>
+  req("/pistas-no-disponibles/", { method: "POST", body: JSON.stringify(body) });
+export const borrarNoDisponible = (id) =>
+  req(`/pistas-no-disponibles/${id}/`, { method: "DELETE" });
+export const recolocarNoDisponibles = (ids) =>
+  req("/pistas-no-disponibles/recolocar/", { method: "POST", body: JSON.stringify({ ids }) });
 export const setCoach = (body) => conTraslado("/asignaciones/set_coach/", body);
 export const removeAsignacion = (id) =>
   req(`/asignaciones/${id}/`, { method: "DELETE" });

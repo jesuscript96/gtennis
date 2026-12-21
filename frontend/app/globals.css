@@ -2707,3 +2707,39 @@ table.data.fis-matriz { width: auto; min-width: 60%; }
 @media (max-width: 640px) { .envios-contactos { grid-template-columns: 1fr; } .envios-contactos input { font-size: 16px; } }
 .wa-movil .wa-suyo { width: 170px; padding: 7px 10px; font-size: 13.5px; color: var(--muted); }
 @media (max-width: 640px) { .wa-movil .wa-suyo { width: auto; } }
+
+/* Pistas no disponibles (21/12/2026): en gris rayado, con su motivo. */
+.cell.no-disp, .mcell.no-disp, .wk-session.no-disp, .court.no-disp {
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, rgba(120, 116, 108, .13) 8px 16px);
+  border-style: dashed;
+}
+.court.no-disp .court-field { opacity: .45; }
+.nd-tag {
+  display: flex; align-items: center; gap: 6px; justify-content: space-between;
+  font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 4px;
+}
+.nd-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nd-abrir {
+  flex: none; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px;
+  font-size: 10px; padding: 1px 6px; cursor: pointer; color: var(--text);
+}
+.nd-abrir:hover { border-color: var(--accent); }
+.nd-cerrar {
+  background: none; border: none; cursor: pointer; font-size: 11px; padding: 0 2px; margin-left: 4px;
+  opacity: .35; filter: grayscale(1);
+}
+.nd-cerrar:hover, .nd-cerrar:focus-visible { opacity: 1; filter: none; }
+.mcell .nd-cerrar { margin-left: auto; opacity: .5; }
+.court-meta.nd { color: var(--muted); font-weight: 600; }
+.wk-nd { font-size: 11px; color: var(--muted); margin: 0 0 4px; }
+.wk-nd-aviso { font-size: 11px; }
+.nd-caja { max-width: 36rem; max-height: calc(100vh - 32px); overflow: auto; }
+.form-nd .etiqueta { display: block; font-size: .8rem; color: #6b6b66; }
+.form-nd .nd-sede { font-size: .78rem; color: var(--muted); align-self: center; min-width: 4.5rem; }
+.form-nd .nd-quitar { background: none; border: none; color: inherit; cursor: pointer; padding: 0 0 0 2px; font-size: .9rem; line-height: 1; }
+.form-nd .nd-nueva { display: inline-flex; gap: .35rem; align-items: center; }
+.nd-form-card { padding: 1rem 1.2rem; margin-bottom: 1.5rem; overflow: visible; }
+.nd-form-card h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.pistas-nd h2 { font-size: 1rem; }
+.nd-tabla td.nd-rep { visibility: hidden; }
+@media (max-width: 640px) { .nd-tabla td.nd-rep { visibility: visible; } }

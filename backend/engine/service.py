@@ -15,6 +15,7 @@ from academy.models import (
     Contrato,
     Entrenador,
     Pista,
+    PistaNoDisponible,
     Rencilla,
     Sede,
     Turno,
@@ -349,21 +350,55 @@ def motivo_no_disponible(c, dia, turno, fecha, vacaciones, jornada, partes):
     return None
 
 
-def _jugador_motor(j, fecha, sponsors, surface_prefs, priority, solo_central,
-                   nivel_solo_tierra=0):
-    """El `Player` del solver para la ficha `j` ese día."""
-    coach = next(iter(sponsors.get(j.id, set())), None)
-    # Superficie preferida activa en la fecha (#1).
+def cargar_superficies() -> dict[int, list]:
+    """Superficies obligatorias por jugador: {jugador: [(superficie, desde,
+    hasta)]}, en el orden en que mandan (`superficie_del_dia` se queda con la
+    primera que cubre el día)."""
+    from academy.models import PreferenciaSuperficie, VisitaInvitado
+
+    # Las que tienen fechas van delante: «del 5 al 9, resina» —declarada en el
+    # calendario para preparar un torneo— manda sobre la superficie fija de la
+    # ficha.
+    surface_prefs: dict[int, list] = defaultdict(list)
+    for ps in sorted(
+        PreferenciaSuperficie.objects.filter(estricta=True),
+        key=lambda ps: (ps.fecha_desde is None and ps.fecha_hasta is None, -ps.id),
+    ):
+        surface_prefs[ps.jugador_id].append(
+            (ps.superficie, ps.fecha_desde, ps.fecha_hasta)
+        )
+    # El tipo de pista de un día de invitado va delante de todo: es solo ese
+    # día y lo ha pedido quien le invita (27/10/2026).
+    for jid, fecha, sup in VisitaInvitado.objects.filter(
+        estado=VisitaInvitado.Estado.APROBADA,
+        invitado__jugador_creado__isnull=False,
+    ).exclude(superficie="").values_list(
+        "invitado__jugador_creado_id", "fecha", "superficie"
+    ):
+        surface_prefs[jid].insert(0, (sup, fecha, fecha))
+    return surface_prefs
+
+
+def superficie_del_dia(j, fecha, surface_prefs, nivel_solo_tierra=0):
+    """La superficie que tiene que pisar la ficha `j` ese día, o None."""
     pref = None
     for sup, desde, hasta in surface_prefs.get(j.id, ()):
         if (desde is None or fecha >= desde) and (hasta is None or fecha <= hasta):
             pref = sup
             break
     # Los de arriba entrenan en tierra. Solo pisan resina si alguien se lo
-    # declara expresamente en la ficha, que es lo que hace el `if` de antes.
+    # declara expresamente en la ficha, que es lo que hace el `for` de antes.
     if (pref is None and nivel_solo_tierra and j.division
             and j.division.nivel <= nivel_solo_tierra):
         pref = "TIERRA"
+    return pref
+
+
+def _jugador_motor(j, fecha, sponsors, surface_prefs, priority, solo_central,
+                   nivel_solo_tierra=0):
+    """El `Player` del solver para la ficha `j` ese día."""
+    coach = next(iter(sponsors.get(j.id, set())), None)
+    pref = superficie_del_dia(j, fecha, surface_prefs, nivel_solo_tierra)
     arriba, abajo = HORQUILLA_VECINDAD.get(j.vecindad, (None, None))
     return Player(
         division_pref={"ARRIBA": -1, "ABAJO": 1}.get(j.pareja_division, 0),
@@ -1356,7 +1391,7 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
               vetos_coach, overrides, resort, satelites, libres_de, tomar,
               nombres, no_vigilan, es_tarde, report, directiva=frozenset(),
               atados=None, coach_share=None, sede_satelites=None,
-              responsable_de=None):
+              responsable_de=None, no_disponibles=frozenset()):
     """Quien sigue en el banquillo después del relleno forzado entra en una
     pista nueva: primero las que quedan libres en el Resort, que tiene
     preferencia hasta llenarse (22/10/2026), y solo después Satélites (por la
@@ -1423,6 +1458,10 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
     def abierta(tid, c):
         return bool(pistas.get((tid, c.id)))
 
+    def cerrada(tid, c):
+        """No disponible en esa franja (21/12/2026): no se abre."""
+        return (tid, c.id) in no_disponibles
+
     def vecinas(c):
         return [o for o in resort if o.venue_id == c.venue_id and o.number is not None
                 and c.number is not None and abs(o.number - c.number) == 1]
@@ -1450,8 +1489,10 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
         return sorted(cs, key=lambda c: c.number or 0)
 
     def resina_del_resort_ocupada(tid):
-        # La que a esa hora no hay cuenta como llena.
-        return all(abierta(tid, c) or pista_cerrada(dia, turnos[tid].codigo, c)
+        # La que a esa hora no hay, o la que está cerrada (no disponible),
+        # cuenta como llena: si no, quien necesita resina se quedaría fuera con
+        # la del Resort vacía porque no se puede usar.
+        return all(abierta(tid, c) or pista_cerrada(dia, turnos[tid].codigo, c) or cerrada(tid, c)
                    for c in resort if c.surface == "RESINA")
 
     def compartible(tid, jid):
@@ -1476,7 +1517,8 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
         lado de `cerca` si se puede (la que atiende su entrenador), si no la
         primera. None si hay que montar otra."""
         vacias = [c for c in por_numero(satelites)
-                  if c.surface == superficie and not abierta(tid, c)]
+                  if c.surface == superficie and not abierta(tid, c)
+                  and not cerrada(tid, c)]
         if cerca is not None and cerca.number is not None:
             junto = [c for c in vacias if c.number in (cerca.number - 1, cerca.number + 1)]
             if junto:
@@ -1562,6 +1604,8 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
                     continue
                 filas = pistas.get((tid, c.id), [])
                 if filas and (tid, c.id) not in abiertas_aqui:
+                    continue
+                if cerrada(tid, c):
                     continue
                 if yo.surface_pref and c.surface and c.surface != yo.surface_pref:
                     impide.add(f"solo entrena en {yo.surface_pref.lower()}")
@@ -2661,30 +2705,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
     )
 
     # Preferencias de superficie estrictas por jugador (#1).
-    from academy.models import PreferenciaSuperficie
-
-    # Las que tienen fechas van delante: «del 5 al 9, resina» —declarada en el
-    # calendario para preparar un torneo— manda sobre la superficie fija de la
-    # ficha, y `_jugador_motor` se queda con la primera que cubre el día.
-    surface_prefs: dict[int, list] = defaultdict(list)
-    for ps in sorted(
-        PreferenciaSuperficie.objects.filter(estricta=True),
-        key=lambda ps: (ps.fecha_desde is None and ps.fecha_hasta is None, -ps.id),
-    ):
-        surface_prefs[ps.jugador_id].append(
-            (ps.superficie, ps.fecha_desde, ps.fecha_hasta)
-        )
-    # El tipo de pista de un día de invitado va delante de todo: es solo ese
-    # día y lo ha pedido quien le invita (27/10/2026).
-    from academy.models import VisitaInvitado
-
-    for jid, fecha, sup in VisitaInvitado.objects.filter(
-        estado=VisitaInvitado.Estado.APROBADA,
-        invitado__jugador_creado__isnull=False,
-    ).exclude(superficie="").values_list(
-        "invitado__jugador_creado_id", "fecha", "superficie"
-    ):
-        surface_prefs[jid].insert(0, (sup, fecha, fecha))
+    surface_prefs = cargar_superficies()
 
     # Parejas preferidas (#5): HARD misma pista, SOFT bonus.
     from academy.models import PreferenciaPareja
@@ -2892,6 +2913,18 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
 
             fijas = (_pistas_fijadas(semana, dia, grupo, sigue)
                      if mantener_manual else [])
+            # Pistas no disponibles ese día (21/12/2026): nadie entra en ellas,
+            # tampoco lo fijado a mano, que vuelve a repartirse (el cierre gana
+            # al 📌).
+            no_disponibles = PistaNoDisponible.del_dia(fecha, grupo)
+            if no_disponibles:
+                desalojados = [a for a in fijas
+                               if (a.turno_id, a.pista_id) in no_disponibles]
+                if desalojados:
+                    fijas = [a for a in fijas if a not in desalojados]
+                    report.setdefault("desalojados", []).extend(
+                        {"dia": dia, "turno": a.turno.codigo, "pista": a.pista_id,
+                         "jugador": a.jugador_id} for a in desalojados)
             ocupadas = set()
             fijos = set()
             for a in fijas:
@@ -3054,7 +3087,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                     span_extra=cfg.estiron_division if es_tarde else 0,
                     edad_extra=estiron_edad(cfg, es_tarde),
                     w_relajar=cfg.peso_relajar_vecindad,
-                    ocupadas=ocupadas,
+                    ocupadas=ocupadas | no_disponibles,
                     # Sin entrenadores en todo el bloque no se mira: se coloca
                     # como siempre y se reparte a mano.
                     entrenadores_reparto=(
@@ -3327,6 +3360,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                     coach_share=coach_share,
                     sede_satelites=sede_satelites if usar_sat else None,
                     responsable_de=responsable_de,
+                    no_disponibles=no_disponibles,
                 )
                 for c in satelites:
                     courts_by_id.setdefault(c.id, c)
