@@ -66,7 +66,9 @@ function EstadoEvaluacion({ e }) {
 }
 
 /** Las reuniones que le tocan a este entrenador (02/12/2026): sus informes
- * validados en los que aún no ha confirmado la reunión con el jugador. */
+ * validados en los que aún no ha confirmado la reunión con el jugador. Desde
+ * el 21/12/2026 también los de los jugadores que lleva ahora y evaluó otro
+ * (`por_gestion`: el jugador cambió de entrenador después de la evaluación). */
 function ReunionesPendientes({ evaluaciones, onCambio }) {
   const mias = evaluaciones.filter((e) => e.informe?.estado === "VALIDADO" && e.informe.reunion?.es_mia
     && !e.informe.reunion.hecha_en);
@@ -83,7 +85,10 @@ function ReunionesPendientes({ evaluaciones, onCambio }) {
           <li key={e.id} className="card">
             <div className="reuniones-cab">
               <Link href={`/evaluaciones/${e.id}`} className="eval-lista-nombre">{e.jugador_nombre}</Link>
-              <span className="eval-lista-meta">validado · evaluación del {fmtLarga(e.fecha)}</span>
+              <span className="eval-lista-meta">
+                validado · evaluación {e.informe.reunion.por_gestion && e.nombre_evaluador
+                  ? `de ${e.nombre_evaluador} ` : ""}del {fmtLarga(e.fecha)}
+              </span>
             </div>
             <ReunionInforme informeId={e.informe.id} reunion={e.informe.reunion} titulo={false}
               onCambio={(inf) => onCambio(e.id, inf.reunion)} />

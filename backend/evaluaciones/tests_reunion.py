@@ -306,3 +306,92 @@ class RecordatoriosTests(Base):
         aviso = Aviso.objects.get(usuario=self.u_patricio)
         self.assertEqual(aviso.titulo, "Informe validado sin fecha de reunión (2)")
         self.assertIn("Ana Rojo, Eva Rojo", aviso.mensaje)
+
+
+class CambioDeEntrenadorTests(Base):
+    """21/12/2026: el jugador cambia de entrenador después de la evaluación. Aquí
+    Otro hizo el tenis de Ana y ahora la lleva Patricio (su responsable): el de
+    ahora también fija y confirma la reunión, y le llegan sus avisos."""
+
+    def hora(self, dias=0, h=9):
+        d = timezone.localdate() + timedelta(days=dias)
+        return timezone.make_aware(datetime(d.year, d.month, d.day, h, 0))
+
+    def test_el_entrenador_de_ahora_fija_y_confirma(self):
+        inf = self.informe(self.ana, evaluador=self.u_otro, validado_por=self.santi)
+        r = self.reunion(self.u_patricio, inf, cuando="2026-12-22T18:00")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["reunion"]["es_mia"], r.json()["reunion"]["por_gestion"]), (True, True))
+        r = self.reunion(self.u_patricio, inf, hecha=True)
+        self.assertEqual(r.status_code, 200, r.content)
+        inf.refresh_from_db()
+        self.assertEqual(inf.reunion_hecha_por, self.u_patricio)
+        self.assertTrue(Aviso.objects.filter(usuario=self.santi, titulo__contains="listo para enviar").exists())
+        # Sigue sin entrar al resto de Informes.
+        self.assertEqual(self.api(self.u_patricio).get(f"/api/informes/{inf.id}/").status_code, 403)
+
+    def test_quien_hizo_el_tenis_tambien_puede(self):
+        inf = self.informe(self.ana, evaluador=self.u_otro)
+        self.assertEqual(self.reunion(self.u_otro, inf, cuando="2026-12-22T18:00").status_code, 200)
+
+    def test_un_entrenador_que_no_le_lleva_no_puede(self):
+        u = User.objects.create_user(username="tercero", password="x", role=User.Role.ENTRENADOR)
+        Entrenador.objects.create(nombre="Tercero", user=u)
+        inf = self.informe(self.ana, evaluador=self.u_otro)
+        self.assertIn(self.reunion(u, inf, hecha=True).status_code, (403, 404))
+        # Ni el de ahora si ya no está activo.
+        self.patricio.activo = False
+        self.patricio.save()
+        self.assertIn(self.reunion(self.u_patricio, inf, hecha=True).status_code, (403, 404))
+        inf.refresh_from_db()
+        self.assertIsNone(inf.reunion_hecha_en)
+
+    def test_sale_en_sus_reuniones_de_evaluaciones(self):
+        inf = self.informe(self.ana, evaluador=self.u_otro)
+        ls = self.api(self.u_patricio).get("/api/evaluaciones/").json()
+        r = next(e for e in ls if e["id"] == inf.tenis_id)["informe"]["reunion"]
+        self.assertEqual((r["es_mia"], r["por_gestion"], r["puede"], r["puede_enviar_antes"]),
+                         (True, True, True, False))
+        ls = self.api(self.u_otro).get("/api/evaluaciones/").json()
+        r = next(e for e in ls if e["id"] == inf.tenis_id)["informe"]["reunion"]
+        self.assertEqual((r["es_mia"], r["por_gestion"], r["puede"]), (True, False, True))
+
+    def test_al_aprobar_avisa_a_los_dos(self):
+        inf = self.informe(self.ana, estado="PENDIENTE", evaluador=self.u_otro)
+        r = self.api(self.santi).post(f"/api/informes/{inf.id}/aprobar/", {"destinatarios": DEST}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        avisados = set(Aviso.objects.filter(titulo__contains="fija la reunión")
+                       .values_list("usuario__username", flat=True))
+        self.assertEqual(avisados, {"otro", "patricio"})
+        self.assertFalse(Aviso.objects.filter(usuario=self.u_otro, titulo__endswith="validado").exists())
+
+    def test_recordatorios_a_los_dos(self):
+        self.informe(self.ana, evaluador=self.u_otro, dias=7)
+        self.assertEqual(recordatorios.revisar_reuniones(self.hora()), 1)
+        avisados = set(Aviso.objects.filter(titulo="Informe validado sin fecha de reunión")
+                       .values_list("usuario__username", flat=True))
+        self.assertEqual(avisados, {"otro", "patricio"})
+
+    def test_a_los_14_dias_el_head_coach_una_vez(self):
+        self.informe(self.ana, evaluador=self.u_otro, dias=14)
+        recordatorios.revisar_reuniones(self.hora())
+        self.assertEqual(Aviso.objects.filter(usuario=self.santi).count(), 1)
+        self.assertEqual(Aviso.objects.filter(titulo="Reunión pendiente desde hace dos semanas").count(), 2)
+
+    def test_quien_comparte_la_gestion_puede_pero_no_se_le_apunta(self):
+        # Patricio hizo el tenis y la sigue llevando; Otro comparte su gestión.
+        self.ana.cogestores.add(self.otro)
+        inf = self.informe(self.ana, estado="PENDIENTE")
+        self.api(self.santi).post(f"/api/informes/{inf.id}/aprobar/", {"destinatarios": DEST}, format="json")
+        avisados = set(Aviso.objects.filter(titulo__contains="fija la reunión")
+                       .values_list("usuario__username", flat=True))
+        self.assertEqual(avisados, {"patricio"})
+        ls = self.api(self.u_otro).get("/api/evaluaciones/").json()
+        r = next(e for e in ls if e["id"] == inf.tenis_id)["informe"]["reunion"]
+        self.assertEqual((r["es_mia"], r["puede"]), (False, True))
+        self.assertEqual(self.reunion(self.u_otro, inf, cuando="2026-12-22T18:00").status_code, 200)
+
+    def test_si_quien_evaluo_comparte_ahora_la_gestion_no_se_avisa_al_responsable(self):
+        self.ana.cogestores.add(self.otro)
+        inf = self.informe(self.ana, evaluador=self.u_otro)
+        self.assertIsNone(informes.responsable_reunion(inf))

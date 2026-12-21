@@ -191,7 +191,8 @@ def revisar_reuniones(ahora=None):
     nuevos = 0
     pendientes = (Informe.objects.filter(estado=Informe.Estado.VALIDADO, reunion_hecha_en__isnull=True,
                                          validado_en__isnull=False)
-                  .select_related("jugador__escuela", "tenis__evaluador", "validado_por")
+                  .select_related("jugador__escuela", "jugador__entrenador_responsable__user", "tenis__evaluador",
+                                  "validado_por")
                   .order_by("validado_en", "id"))
     for inf in pendientes:
         if not inf.falta_reunion:
@@ -199,22 +200,26 @@ def revisar_reuniones(ahora=None):
         ent = informes.entrenador_reunion(inf)
         if ent is not None and not ent.is_active:
             ent = None
+        # Si el jugador ha cambiado de entrenador desde la evaluación, también
+        # el de ahora, que puede hacer la reunión (21/12/2026).
+        quienes = [u for u in (ent, informes.responsable_reunion(inf)) if u is not None]
         dias = (hoy - timezone.localtime(inf.validado_en).date()).days
         toca = []  # (etapa, referencia, [(usuario, clave del texto, texto)])
         nombre = inf.jugador.nombre
         if inf.reunion_prevista:
             prevista = timezone.localtime(inf.reunion_prevista)
-            if prevista.date() == hoy and ent is not None:
-                toca.append((Etapa.HOY, prevista.date(), [(ent, "hoy", f"{nombre} a las {prevista:%H:%M}")]))
-            elif prevista.date() < hoy and ent is not None:
-                toca.append((Etapa.CONFIRMAR, prevista.date(), [(ent, "confirmar", nombre)]))
-        elif REUNION_SIN_FECHA <= dias < REUNION_VENCIDA and ent is not None:
-            toca.append((Etapa.D7, timezone.localtime(inf.validado_en).date(), [(ent, "d7", nombre)]))
+            if prevista.date() == hoy and quienes:
+                toca.append((Etapa.HOY, prevista.date(),
+                             [(u, "hoy", f"{nombre} a las {prevista:%H:%M}") for u in quienes]))
+            elif prevista.date() < hoy and quienes:
+                toca.append((Etapa.CONFIRMAR, prevista.date(), [(u, "confirmar", nombre) for u in quienes]))
+        elif REUNION_SIN_FECHA <= dias < REUNION_VENCIDA and quienes:
+            toca.append((Etapa.D7, timezone.localtime(inf.validado_en).date(), [(u, "d7", nombre) for u in quienes]))
         if dias >= REUNION_VENCIDA:
             quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "sin entrenador"
-            avisar = [(ent, "d14", nombre)] if ent is not None else []
+            avisar = [(u, "d14", nombre) for u in quienes]
             avisar += [(u, "d14_coach", f"{nombre} ({quien})") for u in _head_coaches_reunion(inf)
-                       if ent is None or u.pk != ent.pk]
+                       if all(u.pk != q.pk for q in quienes)]
             toca.append((Etapa.D14, timezone.localtime(inf.validado_en).date(), avisar))
         for etapa, referencia, avisar in toca:
             try:

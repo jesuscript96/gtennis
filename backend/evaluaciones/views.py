@@ -719,6 +719,12 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 q |= Q(jugador__in=jugadores_que_evalua(u, base=Jugador.objects.all()))
                 # Invitados (01/12/2026): los que evalúa un entrenador de su bloque.
                 q |= Q(jugador__in=informes.invitados_que_valida(u))
+            if self.action == "reunion":
+                # La reunión la fija también el entrenador que lleva hoy al
+                # jugador, aunque no hiciera el tenis (21/12/2026).
+                ent = getattr(u, "entrenador", None)
+                if ent is not None:
+                    q |= Q(jugador__entrenador_responsable=ent) | Q(jugador__cogestores=ent)
             qs = qs.filter(q).distinct()
         p = self.request.query_params
         if p.get("estado"):
@@ -1070,11 +1076,12 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         validado. `{cuando: "2026-12-12T18:00"}` pone el día y la hora (`null`
         la quita); `{hecha: true, nota}` confirma que se ha hecho, y desde ese
         momento se puede enviar; `{hecha: false}` lo deshace. Lo hacen el
-        entrenador que hizo el tenis y quien valida el informe."""
+        entrenador que hizo el tenis, el que lleva hoy al jugador (21/12/2026)
+        y quien valida el informe."""
         inf = self.get_object()
         if not informes.puede_reunirse(request.user, inf):
-            raise PermissionDenied("La reunión la fija y la confirma el entrenador que hizo el tenis (o quien "
-                                   "valida el informe).")
+            raise PermissionDenied("La reunión la fija y la confirma el entrenador que hizo el tenis, el que lleva "
+                                   "hoy al jugador o quien valida el informe.")
         datos = request.data
         try:
             if "hecha" in datos:

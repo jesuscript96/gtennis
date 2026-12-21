@@ -384,13 +384,15 @@ def aprobar(inf, usuario, destinatarios):
     guardar_correos_en_ficha(inf.jugador, destinatarios)
     aviso_drive = guardar_en_drive(inf)
     siguiente = "" if inf.circuito == "invitado" else " El siguiente toca en unos 90 días."
-    entrenador = entrenador_reunion(inf) if inf.falta_reunion else None
-    otros = [u for u in autores(inf) if entrenador is None or u.pk != entrenador.pk]
+    # Reunión con el jugador (02/12/2026): la hace el entrenador de tenis y, si
+    # el jugador ha cambiado de entrenador desde entonces, también el de ahora.
+    reunion = [u for u in (entrenador_reunion(inf), responsable_reunion(inf)) if u is not None] \
+        if inf.falta_reunion else []
+    otros = [u for u in autores(inf) if all(u.pk != r.pk for r in reunion)]
     _avisar(otros, f"Informe de {inf.jugador.nombre} validado",
             f"Ya está validado y en la carpeta «Validados» de Drive.{siguiente}")
-    if entrenador is not None:
-        # Reunión con el jugador (02/12/2026): la tiene que hacer el entrenador de tenis.
-        _avisar([entrenador], f"Informe de {inf.jugador.nombre} validado: fija la reunión",
+    if reunion:
+        _avisar(reunion, f"Informe de {inf.jugador.nombre} validado: fija la reunión",
                 f"Ya está validado. Ahora te toca reunirte con {inf.jugador.nombre} para comentárselo: pon el día "
                 f"y la hora en Rendimiento → Evaluaciones y, cuando la hayas hecho, confirma que está hecha. "
                 f"Después se envía a la familia.{siguiente}")
@@ -869,19 +871,46 @@ def devolver(inf, usuario, partes, nota):
 # confirma. Hasta entonces el informe no sale hacia la familia, salvo que lo
 # envíe dirección o el head coach que lo valida. Los invitados no pasan por
 # reunión, y corregir el informe después no obliga a repetirla.
+# Desde el 21/12/2026 también se reúne el entrenador que lleva hoy al jugador
+# (su responsable o quien comparte la gestión): si el jugador ha cambiado de
+# entrenador después de la evaluación, la reunión la puede hacer el nuevo.
 
 def entrenador_reunion(inf):
     """Quien se reúne con el jugador: el entrenador que hizo la parte de tenis."""
     return inf.tenis.evaluador if inf.tenis_id and inf.tenis.evaluador_id else None
 
 
+def gestiona_jugador(user, jugador):
+    """`user` lleva hoy al jugador: es su entrenador responsable o comparte su gestión."""
+    ent = getattr(user, "entrenador", None) if user is not None else None
+    if ent is None or not ent.activo:
+        return False
+    return jugador.entrenador_responsable_id == ent.pk or jugador.cogestores.filter(pk=ent.pk).exists()
+
+
+def responsable_reunion(inf):
+    """El entrenador responsable de hoy, cuando el jugador ha cambiado de manos
+    desde la evaluación: quien hizo el tenis ya no le lleva (ni comparte su
+    gestión). A él también le llegan los avisos de la reunión. None si no hay
+    cambio o si no tiene usuario activo."""
+    resp = inf.jugador.entrenador_responsable
+    if resp is None or not resp.activo or resp.user_id is None or not resp.user.is_active:
+        return None
+    evaluador = entrenador_reunion(inf)
+    if evaluador is not None and (evaluador.pk == resp.user_id or gestiona_jugador(evaluador, inf.jugador)):
+        return None
+    return resp.user
+
+
 def puede_reunirse(user, inf):
-    """Fija y confirma la reunión el entrenador de tenis del informe y, en su
-    nombre, quien lo valida (dirección y el head coach)."""
+    """Fija y confirma la reunión el entrenador de tenis del informe, el que
+    lleva hoy al jugador (21/12/2026) y, en su nombre, quien lo valida
+    (dirección y el head coach)."""
     if not inf.reunion_necesaria:
         return False
     ent = entrenador_reunion(inf)
-    return (ent is not None and ent.pk == user.pk) or puede_validar(user, inf)
+    return ((ent is not None and ent.pk == user.pk) or gestiona_jugador(user, inf.jugador)
+            or puede_validar(user, inf))
 
 
 def puede_saltar_reunion(user, inf):
@@ -900,13 +929,20 @@ def datos_reunion(inf, user=None):
     # evaluaciones no los calcula para los que están a medias).
     if inf.estado != Informe.Estado.VALIDADO:
         user = None
+    evaluo = bool(user and ent and ent.pk == user.pk)
+    # Le toca porque lleva hoy al jugador y quien hizo el tenis ya no (21/12/2026).
+    # Si quien evaluó sigue llevándole, la reunión es suya: a quien comparte la
+    # gestión no se le apunta como pendiente (aunque también puede fijarla).
+    por_gestion = bool(user and not evaluo and gestiona_jugador(user, inf.jugador)
+                       and not (ent is not None and gestiona_jugador(ent, inf.jugador)))
     return {
         "prevista": local(inf.reunion_prevista),
         "hecha_en": local(inf.reunion_hecha_en),
         "hecha_por": (hecha_por.get_full_name() or hecha_por.username) if hecha_por else None,
         "nota": inf.reunion_nota,
         "entrenador": (inf.tenis.nombre_evaluador or None) if inf.tenis_id else None,
-        "es_mia": bool(user and ent and ent.pk == user.pk),
+        "es_mia": evaluo or por_gestion,
+        "por_gestion": por_gestion,
         "puede": bool(user and puede_reunirse(user, inf)),
         "puede_enviar_antes": bool(user and puede_saltar_reunion(user, inf)),
     }
