@@ -199,6 +199,7 @@ export const RESOURCES = {
       { key: "reserva", label: "Banquillo", type: "bool" },
       { key: "orden_banquillo", label: "Sale del banquillo", render: (v) => (v ? `${v}º` : "—") },
       { key: "solo_manual", label: "Solo a mano", type: "bool" },
+      { key: "siempre_con_pista", label: "Siempre con pista", type: "bool" },
     ],
     fields: [
       { name: "nombre", label: "Nombre", type: "text", required: true },
@@ -216,6 +217,8 @@ export const RESOURCES = {
       { name: "reserva", label: "Banquillo", type: "bool", help: "No entra en el reparto normal. El motor solo le saca si faltan entrenadores (según su orden en el banquillo) o si un contrato le llama; si no, se le coloca a mano desde el cuadrante." },
       { name: "orden_banquillo", label: "Orden en el banquillo", type: "number", help: "Cuando faltan entrenadores para las pistas que lo necesitan (1, 3, 4 y 6 del Resort, la resina, Sta. Bárbara), el motor saca a los del banquillo por este orden: 1 el primero. Vacío = no sale." },
       { name: "solo_manual", label: "Solo a mano", type: "bool", help: "Más estricto que el banquillo: el motor no le pone nunca, ni por contrato ni para cubrir una pista. Solo entra si lo arrastras a una pista en el cuadrante." },
+      // 21/12/2026: Alberto Sanz y Jorge Milla, los sábados en M1 y M2.
+      { name: "siempre_con_pista", label: "Siempre con pista", type: "bool", help: "Lo contrario de «Solo a mano»: en cada franja que trabaja, el motor le da pista antes que a los demás entrenadores. Qué días trabaja lo dice su horario habitual (Agenda)." },
       // Altas y bajas de entrenadores: dirección (10/11/2026).
       // Dirección, y el head coach para los de su grupo (el servidor lo comprueba).
       { name: "activo", label: "Activo", type: "bool", default: true, ve: (u) => ["direccion", "head_coach"].includes(u?.perfil) },

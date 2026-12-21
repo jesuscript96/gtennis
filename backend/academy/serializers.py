@@ -128,7 +128,8 @@ class EntrenadorSerializer(serializers.ModelSerializer):
         fields = [
             "id", "nombre", "activo", "disponibilidad_notas", "disponible_semana",
             "foto_url", "gestiona_todos_jugadores", "turno_manana", "turno_tarde",
-            "turnos_display", "reserva", "orden_banquillo", "solo_manual", "division_desde",
+            "turnos_display", "reserva", "orden_banquillo", "solo_manual",
+            "siempre_con_pista", "division_desde",
             "division_hasta", "solo_con", "email", "telefono",
         ]
         # «Disponible esta semana» ya no se cambia aquí (10/11/2026): lo que no

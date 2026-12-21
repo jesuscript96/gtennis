@@ -61,6 +61,22 @@ def _sedes_payload(asignaciones=None):
     return out
 
 
+def _cerradas_payload(dia):
+    """Las casillas («pista_franja») que ese día no existen: el sábado de
+    10:00 a 11:30 (M2) solo hay la 1-4 del Resort (21/12/2026, ver
+    `engine.service.SOLO_PISTAS`). El cuadrante las pinta en gris y no deja
+    soltar a nadie ahí."""
+    from academy.models import Pista
+    from engine.service import SOLO_PISTAS, pista_cerrada
+
+    turnos = [t for t in Turno.objects.all() if (dia, t.codigo) in SOLO_PISTAS]
+    if not turnos:
+        return []
+    pistas = list(Pista.objects.select_related("sede"))
+    return [f"{p.id}_{t.id}" for t in turnos for p in pistas
+            if pista_cerrada(dia, t.codigo, p)]
+
+
 def _turnos_payload(dia=None):
     """Las franjas del cuadrante. Con `dia`, solo las que ese día se entrenan:
     el club cierra medias jornadas (los miércoles por la tarde) y ahí no debe
@@ -408,6 +424,7 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 "dia": dia,
                 "turnos": _turnos_payload(dia),
                 "sedes": _sedes_payload(asignaciones),
+                "cerradas": _cerradas_payload(dia),
                 "asignaciones": AsignacionSerializer(asignaciones, many=True).data,
                 # Para las pestañas de los días: jugadores distintos que entrenan.
                 "jugadores_por_dia": _jugadores_por_dia(semana),

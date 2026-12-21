@@ -162,6 +162,11 @@ table.grid th { text-align: left; color: var(--muted); font-weight: 500; font-si
   padding: 9px 11px; min-height: 58px; vertical-align: top;
 }
 .cell.empty { background: var(--surface-2); border-style: dashed; }
+/* Pista que a esa hora no existe (el sábado en M2 solo la 1-4 del Resort). */
+.cell.cerrada {
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
+  border-style: solid; border-left-color: transparent !important; opacity: .7;
+}
 .cell .player { display: flex; align-items: center; gap: 7px; font-size: 13px; margin-bottom: 5px; }
 .cell .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .cell .coach { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }

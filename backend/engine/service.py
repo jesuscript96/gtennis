@@ -202,6 +202,31 @@ CERRADO = {(2, "TARDE"), (5, "TARDE")}
 # viernes por la tarde todo el mundo entrena a las 14:15.
 FRANJA_CERRADA = {(4, "T2")}
 
+# Franjas en las que solo hay algunas pistas del Resort, siempre: (día de la
+# semana, franja) -> números de pista que sí hay. Las demás del Resort y todo
+# Satélites no existen a esa hora: ni el motor ni el cuadrante las usan.
+# 21/12/2026: el sábado de 10:00 a 11:30 (M2) solo están la 1, 2, 3 y 4 del
+# Resort, de tierra.
+SOLO_PISTAS = {(5, "M2"): frozenset({1, 2, 3, 4})}
+
+
+def pista_cerrada(dia, codigo_turno, court) -> bool:
+    """¿Esta pista no existe ese día en esa franja (ver SOLO_PISTAS)? `court`
+    es un `Court` del motor o una `Pista` (con su sede)."""
+    solo = SOLO_PISTAS.get((dia, codigo_turno))
+    if solo is None:
+        return False
+    if hasattr(court, "is_satellite"):
+        satelite, numero = court.is_satellite, court.number
+    else:
+        satelite, numero = court.sede.es_satelite, court.numero
+    return satelite or numero not in solo
+
+
+def satelites_cerrados(dia, codigo_turno) -> bool:
+    """¿Ese día, en esa franja, no hay Satélites (ver SOLO_PISTAS)?"""
+    return (dia, codigo_turno) in SOLO_PISTAS
+
 # Premio por cada jugador de su lista que va en la pista de quien solo entra
 # con ellos (Dani Gimeno): que vayan juntos cuando se pueda. Por debajo de lo
 # que vale colocar a alguien, así que nunca deja a nadie fuera.
@@ -692,6 +717,12 @@ COSTE_FUERA_DE_GRUPO = 10**8
 ESCALA_GRUPO = 100
 # 4. Los porcentajes (`ESCALA_AFINIDAD`) y su entrenador de gestión.
 # 5. La carga de la semana y, a igualdad, la pista de número más bajo.
+#
+# Quien tiene «Siempre con pista» (21/12/2026: Alberto Sanz y Jorge Milla, los
+# sábados) va antes que nadie: este premio supera al color y al grupo de todos
+# los alumnos de una pista, pero no a un veto ni a cubrir una pista. No elige
+# pista: dónde va lo siguen decidiendo los escalones de arriba.
+BONUS_SIEMPRE_CON_PISTA = 10**12
 
 # Coste con el que un entrenador vetado nunca gana al hueco «sin entrenador».
 # Tiene que superar a VALOR_CUBRIR: cubrir la pista vale mucho, pero romper un
@@ -755,7 +786,7 @@ def _emparejar_entrenadores(
     peso_division=0, vetos=None, solo_si_atado=frozenset(),
     nivel_protegido=0, tolerancia_division=None, cubrir=None,
     sin_rescate=frozenset(), responsable_de=None, color_de=None,
-    banquillo_orden=None, fuera_del_resort=frozenset(),
+    banquillo_orden=None, fuera_del_resort=frozenset(), siempre=frozenset(),
 ):
     """Reparte los entrenadores de un turno: uno por pista, sin repetir.
 
@@ -820,6 +851,10 @@ def _emparejar_entrenadores(
 
     Quién va a cada pista sigue escalones (ver COSTE_*): cubrir, directiva
     solo si falta y arriba, color, grupo, porcentajes, carga.
+
+    `siempre` son los de «Siempre con pista» (21/12/2026): van antes que
+    cualquier otro entrenador (BONUS_SIEMPRE_CON_PISTA), y a qué pista lo
+    deciden los mismos escalones.
     """
     from .reparto_pistas import opciones_de_pistas, repartir_entre_sedes
 
@@ -916,6 +951,8 @@ def _emparejar_entrenadores(
                       * _fuera_de_color(courts[pista], cid, responsable_de, color_de))
             coste += ESCALA_GRUPO * _penalizacion_division(
                 courts[pista], por_id[cid], divisiones, peso_division)
+            if cid in siempre:
+                coste -= BONUS_SIEMPRE_CON_PISTA
         return (round(ESCALA_AFINIDAD * afin[(pista, cid)])
                 + ESCALA_AFINIDAD * _puntos_color(courts[pista], cid, responsable_de, color_de)
                 - 10 * load[cid] - posicion[pista] - coste)
@@ -1413,7 +1450,9 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
         return sorted(cs, key=lambda c: c.number or 0)
 
     def resina_del_resort_ocupada(tid):
-        return all(abierta(tid, c) for c in resort if c.surface == "RESINA")
+        # La que a esa hora no hay cuenta como llena.
+        return all(abierta(tid, c) or pista_cerrada(dia, turnos[tid].codigo, c)
+                   for c in resort if c.surface == "RESINA")
 
     def compartible(tid, jid):
         """(entrenador, su pista) de Satélites que en esta franja lleva una sola
@@ -1518,6 +1557,9 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
                 key=lambda c: (c in directiva, c not in viajeros,
                                not all(c in libres_en[t] for t in turnos), c != suyo))
             for n, c in enumerate(por_numero(resort)):
+                # El sábado en M2 solo hay la 1-4 (SOLO_PISTAS).
+                if pista_cerrada(dia, turnos[tid].codigo, c):
+                    continue
                 filas = pistas.get((tid, c.id), [])
                 if filas and (tid, c.id) not in abiertas_aqui:
                     continue
@@ -1533,8 +1575,9 @@ def _rescatar(semana, dia, grupo, fuera, por_id, franjas_de, cfg, vetoes,
                                      (c, libres[0], [], False, None)))
                 elif not es_tarde:
                     opciones.append(((3, 0, en_franja(tid), n, tid), (c, None, [], False, None)))
-            # Satélites (quien llama decide si este bloque los usa).
-            if sede_satelites is None:
+            # Satélites (quien llama decide si este bloque los usa), salvo
+            # en la franja en que no los hay (el sábado en M2).
+            if sede_satelites is None or satelites_cerrados(dia, turnos[tid].codigo):
                 continue
             if jid in invitados:
                 impide.add("es invitado: no va a Satélites")
@@ -2591,6 +2634,10 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
             activo=True, disponible_semana=True, solo_manual=False)
     )
     de_banquillo = {c.id for c in all_coaches if c.reserva}
+    # Los de «Siempre con pista» van los primeros (21/12/2026: Alberto Sanz y
+    # Jorge Milla, que solo trabajan el sábado por la mañana).
+    siempre_con_pista = {c.id for c in all_coaches
+                         if c.siempre_con_pista and not c.reserva}
     nombres_coach = {c.id: c.nombre for c in all_coaches}
     # Los que salen del banquillo cuando faltan entrenadores, por su orden
     # (22/10/2026): Dani Gimeno, Sergio Gallego, Iván Gallego, Jorge García.
@@ -2858,6 +2905,10 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                     ocupadas.add((a.turno_id, a.pista_id))
                     if a.entrenador_id:
                         ocupacion_coach[a.entrenador_id].append(a.turno.horas(fecha))
+            # Las pistas que a esa hora no hay (el sábado en M2, solo la 1-4
+            # del Resort): el solver no cuenta con ellas.
+            ocupadas |= {(t.id, c.id) for t in grupo for c in todas
+                         if pista_cerrada(dia, t.codigo, c)}
             # A quien se mandó al banquillo a mano no se le vuelve a poner en
             # este bloque ese día.
             if not mantener_manual:
@@ -3164,6 +3215,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
                     responsable_de=responsable_de, color_de=color_de,
                     banquillo_orden=banquillo_orden,
                     fuera_del_resort={c.id for c in turno_courts if fuera_del_resort(c)},
+                    siempre=siempre_con_pista,
                 )
                 _con_la_de_menos(entrenador_de, pistas, vigilancia_res.get(turno.id, {}),
                                  courts_by_id, atados, vetos_coach, solo_atado)

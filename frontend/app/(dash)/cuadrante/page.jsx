@@ -289,6 +289,8 @@ function Inner() {
 
   const cellMap = {};
   for (const a of data.asignaciones) (cellMap[`${a.pista}_${a.turno}`] ||= []).push(a);
+  // «pista_franja» que ese día no existen (el sábado en M2 solo la 1-4 del Resort).
+  const cerradas = new Set(data.cerradas || []);
   const publicado = data.semana.estado === "PUBLICADO";
   const porDia = Array.isArray(data.jugadores_por_dia) ? data.jugadores_por_dia : null;
   const cabecera = (
@@ -455,10 +457,13 @@ function Inner() {
           </div>
         )}
 
-        {data.sedes.map((sede) => (
+        {data.sedes.map((sede) => ({ sede, pistas: sede.pistas.filter((p) =>
+          !cerradas.has(`${p.id}_${turno.id}`) || (cellMap[`${p.id}_${turno.id}`] || []).length) }))
+          .filter(({ pistas }) => pistas.length)
+          .map(({ sede, pistas }) => (
           <div key={sede.id} className="msede">
             <div className="msede-title">{sede.nombre}{sede.es_satelite && !/sat[eé]lite/i.test(sede.nombre) ? " · satélite" : ""}</div>
-            {sede.pistas.map((p) => {
+            {pistas.map((p) => {
               const items = cellMap[`${p.id}_${turno.id}`];
               const ctx = { semana: semanaId, dia, turno: turno.id, pista: p.id };
               const empty = !items || items.length === 0;
@@ -754,6 +759,7 @@ function Inner() {
                     {data.turnos.map((t) => (
                       <Cell editable={editable}
                         key={t.id}
+                        cerrada={cerradas.has(`${p.id}_${t.id}`)}
                         items={cellMap[`${p.id}_${t.id}`]}
                         ctx={{ semana: semanaId, dia, turno: t.id, pista: p.id }}
                         densidad={sede.densidad_default}
@@ -868,8 +874,18 @@ function Fijada({ items, onSoltar }) {
   );
 }
 
-function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable }) {
+function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable, cerrada }) {
   const empty = !items || items.length === 0;
+  // Pista que a esa hora no existe (el sábado de 10:00 a 11:30 solo están la
+  // 1-4 del Resort): gris y sin soltar nada. Si alguien quedó puesto antes, se
+  // pinta normal para poder sacarlo.
+  if (cerrada && empty) {
+    return (
+      <td className="cell empty cerrada" title="A esta hora no hay esta pista">
+        <span className="cell-empty-hint">no hay pista</span>
+      </td>
+    );
+  }
   const color = empty ? "var(--border-strong)" : (ESTADO_COLOR[items[0].estado] || "var(--border-strong)");
   return (
     <td className={`cell ${empty ? "empty" : ""}${!empty && items.some((a) => a.forzada) ? " forzada" : ""}`} style={{ borderLeftColor: color }}

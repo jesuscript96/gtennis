@@ -156,6 +156,17 @@ class Entrenador(models.Model):
         help_text="El motor nunca le asigna pistas; solo se le coloca a mano "
                   "desde el cuadrante.",
     )
+    # Lo contrario: en cada franja que trabaja, el motor le da pista antes que
+    # a cualquier otro entrenador (21/12/2026: Alberto Sanz y Jorge Milla, de
+    # Competición de tardes, que los sábados llevan pista en M1 y en M2). Qué
+    # días trabaja lo dice su jornada (`HorarioEntrenador`). Pesa más que el
+    # color y el grupo, pero no rompe un veto ni deja una pista sin cubrir.
+    siempre_con_pista = models.BooleanField(
+        default=False,
+        verbose_name="Siempre con pista",
+        help_text="Cuando trabaja, el motor le da pista antes que a los demás "
+                  "entrenadores.",
+    )
     # Photo in EU object storage (S3-compatible); signed-URL ref.
     foto_url = models.URLField(blank=True)
 
