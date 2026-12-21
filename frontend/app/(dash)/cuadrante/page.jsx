@@ -440,18 +440,17 @@ function Inner() {
                       ⏩ Desde {DIAS[dia]}
                     </button>
                   )}
-                  {dia < 5 && (
-                    <button
-                      className="btn ghost sm"
-                      style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
-                      onClick={async () => {
-                        setShowRehacerMenu(false);
-                        if (await confirmar(`¿Rehacer solo ${DIAS[dia]}?`)) run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
-                      }}
-                    >
-                      📅 Solo {DIAS[dia]}
-                    </button>
-                  )}
+                  {/* Todos los días, también el sábado (21/12/2026). */}
+                  <button
+                    className="btn ghost sm"
+                    style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
+                    onClick={async () => {
+                      setShowRehacerMenu(false);
+                      if (await confirmar(`¿Rehacer solo ${DIAS[dia]}?`)) run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
+                    }}
+                  >
+                    📅 Solo {DIAS[dia]}
+                  </button>
                   {CON_TARDE(dia) && <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
@@ -705,20 +704,19 @@ function Inner() {
                   </button>
                 )}
 
-                {dia < 5 && (
-                  <button
-                    className="btn ghost sm"
-                    style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
-                    onClick={async () => {
-                      setShowRehacerMenu(false);
-                      if (await confirmar(`¿Rehacer solo el ${DIAS[dia]} (mañana y tarde)?`)) {
-                        run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
-                      }
-                    }}
-                  >
-                    📅 <b>Solo {DIAS[dia]}</b> (día completo)
-                  </button>
-                )}
+                {/* Todos los días, también el sábado (21/12/2026). */}
+                <button
+                  className="btn ghost sm"
+                  style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
+                  onClick={async () => {
+                    setShowRehacerMenu(false);
+                    if (await confirmar(`¿Rehacer solo el ${DIAS[dia]} (${CON_TARDE(dia) ? "mañana y tarde" : "ese día solo hay mañana"})?`)) {
+                      run(`gen-solo-${dia}`, () => generarSemana(semanaId, { solo_dia: dia }));
+                    }
+                  }}
+                >
+                  📅 <b>Solo {DIAS[dia]}</b> (día completo)
+                </button>
 
                 {CON_TARDE(dia) && <button
                   className="btn ghost sm"
