@@ -843,7 +843,9 @@ body.nav-locked { overflow: hidden; }
   user-select: none;
   white-space: nowrap;
 }
-.chip-ambito input { margin: 0; }
+/* La regla general de los campos (ancho 100 % y relleno) no vale para la
+   casilla: Safari la estira y el texto se monta encima (21/12/2026). */
+.chip-ambito input { margin: 0; width: auto; padding: 0; flex: none; }
 .chip-ambito.activo {
   background: var(--accent);
   border-color: var(--accent);
@@ -2737,7 +2739,15 @@ table.data.fis-matriz { width: auto; min-width: 60%; }
 .form-nd .etiqueta { display: block; font-size: .8rem; color: #6b6b66; }
 .form-nd .nd-sede { font-size: .78rem; color: var(--muted); align-self: center; min-width: 4.5rem; }
 .form-nd .nd-quitar { background: none; border: none; color: inherit; cursor: pointer; padding: 0 0 0 2px; font-size: .9rem; line-height: 1; }
-.form-nd .nd-nueva { display: inline-flex; gap: .35rem; align-items: center; }
+.form-nd .nd-nueva { display: inline-flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+.form-nd .nd-nueva input[type="date"] { width: auto; min-width: 10rem; padding: .3rem .5rem; font-size: .85rem; }
+.form-nd .nd-nueva .btn { white-space: nowrap; }
+.form-nd .fila-form select { min-width: 12rem; }
+@media (max-width: 640px) {
+  .form-nd .nd-sede { flex-basis: 100%; }
+  /* 16 px: con menos, el iPhone amplía la página al tocar el campo. */
+  .form-nd .nd-nueva input[type="date"] { font-size: 16px; }
+}
 .nd-form-card { padding: 1rem 1.2rem; margin-bottom: 1.5rem; overflow: visible; }
 .nd-form-card h2 { margin: 0 0 .5rem; font-size: 1rem; }
 .pistas-nd h2 { font-size: 1rem; }
