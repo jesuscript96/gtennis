@@ -198,3 +198,54 @@ class MigracionAlbertoYMillaTests(TestCase):
         self.assertEqual((self.milla.solo_manual, self.milla.siempre_con_pista), (True, False))
         self.assertEqual({h.dia: (h.manana, h.tarde) for h in self.milla.horario.all()},
                          {0: (True, True)})
+
+
+class RepartoConVetoTests(TestCase):
+    """21/12/2026, al rehacer el sábado 26 en prod: con 8 pistas, 14
+    entrenadores y un solo veto, OR-Tools desbordaba con el coste de lo
+    prohibido (10^16) y el reparto salía vacío: 6 pistas de M1 sin entrenador
+    con todos libres."""
+
+    def test_un_veto_no_deja_la_franja_sin_entrenadores(self):
+        from engine.service import VALOR_PROHIBIDO, _mejor_asignacion
+
+        pistas = list(range(1, 9))
+        entrenadores = list(range(100, 114))
+
+        def valor(pista, cid):
+            if (pista, cid) == (1, 100):
+                return -VALOR_PROHIBIDO
+            return -(pista * cid) % 997
+
+        with self.assertNoLogs("engine.service", level="WARNING"):
+            reparto = _mejor_asignacion(pistas, entrenadores, valor)
+        self.assertEqual(sorted(reparto), pistas)
+        self.assertEqual(len(set(reparto.values())), 8)
+        self.assertNotEqual(reparto[1], 100)
+
+    def test_vetado_en_todas_queda_sin_pista(self):
+        from engine.service import VALOR_PROHIBIDO, _mejor_asignacion
+
+        reparto = _mejor_asignacion(
+            [1, 2], [100, 101, 102],
+            lambda p, c: -VALOR_PROHIBIDO if c == 100 else 0)
+        self.assertEqual(sorted(reparto), [1, 2])
+        self.assertNotIn(100, reparto.values())
+
+    def test_un_club_grande_resuelve_sin_atajo(self):
+        """Los costes que quedan (cubrir, banquillo, directiva…) caben de
+        sobra incluso con 30 pistas y 40 entrenadores."""
+        from engine.service import (
+            COSTE_BANQUILLO, COSTE_DIRECTIVA_FUERA, VALOR_PROHIBIDO, _mejor_asignacion)
+
+        peor = -(COSTE_BANQUILLO + COSTE_DIRECTIVA_FUERA + 10**12)
+
+        def valor(pista, cid):
+            if (pista + cid) % 7 == 0:
+                return -VALOR_PROHIBIDO
+            return peor if (pista * cid) % 3 == 0 else 10**12
+
+        with self.assertNoLogs("engine.service", level="WARNING"):
+            reparto = _mejor_asignacion(list(range(30)), list(range(40)), valor)
+        self.assertEqual(len(reparto), 30)
+        self.assertTrue(all((p + c) % 7 for p, c in reparto.items()))

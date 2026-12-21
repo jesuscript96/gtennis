@@ -773,27 +773,51 @@ def _mejor_asignacion(pistas, entrenadores, valor):
     sin entrenador (si faltan) y entrenadores sin pista (si sobran), cada pista
     tiene además un hueco «sin entrenador» y cada entrenador uno «sin pista»,
     los dos a coste cero.
+
+    Lo prohibido (VALOR_PROHIBIDO: un veto…) no entra como arco: nunca ganaría
+    al hueco «sin entrenador», y su coste, de 10^16, desborda a OR-Tools en
+    cuanto el problema crece (con 8 pistas y 13 entrenadores ya no resuelve
+    por encima de ~7·10^15). Entonces devolvía un reparto vacío y la franja se
+    quedaba solo con los contratos: el sábado 26/12/2026 salieron 6 pistas de
+    M1 sin entrenador con 14 libres (21/12/2026).
     """
     from ortools.graph.python import linear_sum_assignment
 
     if not pistas or not entrenadores:
         return {}
     n_p, n_e = len(pistas), len(entrenadores)
+    valores = {}
     lsa = linear_sum_assignment.SimpleLinearSumAssignment()
     for i, pista in enumerate(pistas):
         for k, cid in enumerate(entrenadores):
-            lsa.add_arc_with_cost(i, k, -(VALOR_CUBRIR + valor(pista, cid)))
+            v = valor(pista, cid)
+            if v <= -VALOR_PROHIBIDO:
+                continue
+            valores[(i, k)] = v
+            lsa.add_arc_with_cost(i, k, -(VALOR_CUBRIR + v))
         for k in range(n_e, n_e + n_p):
             lsa.add_arc_with_cost(i, k, 0)
     for i in range(n_p, n_p + n_e):
         for k in range(n_e + n_p):
             lsa.add_arc_with_cost(i, k, 0)
-    if lsa.solve() != lsa.OPTIMAL:
-        return {}
-    return {
-        pistas[i]: entrenadores[lsa.right_mate(i)]
-        for i in range(n_p) if lsa.right_mate(i) < n_e
-    }
+    if lsa.solve() == lsa.OPTIMAL:
+        return {
+            pistas[i]: entrenadores[lsa.right_mate(i)]
+            for i in range(n_p) if lsa.right_mate(i) < n_e
+        }
+    # No debería pasar ya, pero si OR-Tools no resuelve, mejor un reparto
+    # voraz (de más a menos valor) que dejar la franja sin entrenadores.
+    import logging
+
+    logging.getLogger(__name__).warning(
+        "Reparto de entrenadores sin solución óptima (%s pistas, %s entrenadores): "
+        "se reparte por orden de valor", n_p, n_e)
+    asignado, usados = {}, set()
+    for (i, k), _v in sorted(valores.items(), key=lambda x: -x[1]):
+        if pistas[i] not in asignado and k not in usados:
+            asignado[pistas[i]] = entrenadores[k]
+            usados.add(k)
+    return asignado
 
 
 def _penalizacion_division(miembros, entrenador, divisiones, peso):
