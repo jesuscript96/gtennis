@@ -80,14 +80,18 @@ def cuando_toca(ahora=None):
     return timezone.make_aware(datetime.combine(dia, SILENCIO_HASTA))
 
 
-def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, **origen):
-    """Un mensaje por cada móvil con permiso. Devuelve los creados."""
+def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, una_vez_desde=None, **origen):
+    """Un mensaje por cada móvil con permiso. Devuelve los creados.
+    `una_vez_desde`: a quien ya se le mandó (de verdad) desde ese momento, no
+    se le repite."""
     if not salen(tipo):
         return []
     nuevos = []
     for c in contactos_de(jugador, tipo):
         ya = Mensaje.objects.filter(tipo=tipo, telefono=c.telefono, **origen).exclude(estado__in=[E.FALLIDO, E.ANULADO])
         if ya.filter(creado_en__gte=timezone.now() - REPETIDO).exists():
+            continue
+        if una_vez_desde and ya.exclude(estado=E.SIMULADO).filter(creado_en__gte=una_vez_desde).exists():
             continue
         nuevos.append(Mensaje.objects.create(
             tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.nombre, plantilla=plantilla.nombre,
@@ -114,11 +118,44 @@ def _sin_romper(fn):
 
 @_sin_romper
 def informe_enviado(inf, usuario):
-    """Acaba de salir por correo el informe `inf`."""
+    """Acaba de salir por correo el informe `inf`. A quien ya lo tiene por
+    WhatsApp (con «Enviar por WhatsApp», 21/12/2026) no se le vuelve a mandar
+    esta versión: para eso está el botón."""
     from evaluaciones.informes import idioma_pdf
 
     return _encolar(T.INFORME, plantillas.INFORME, inf.jugador, idioma_pdf(inf), [inf.jugador.nombre], usuario,
-                    informe=inf)
+                    una_vez_desde=inf.validado_en, informe=inf)
+
+
+def no_sale_por_whatsapp(jugador, tipo, ajustes=None):
+    """Por qué no le llegaría ahora por WhatsApp, o «» si le llegaría a alguien
+    de verdad (no simulado)."""
+    ajustes = ajustes or Ajustes.actuales()
+    if not (ajustes.envia_informes if tipo == T.INFORME else ajustes.envia_calendarios):
+        return ("Los informes por WhatsApp están apagados (Jugadores › WhatsApp › Ajustes)." if tipo == T.INFORME
+                else "Los calendarios por WhatsApp están apagados (Jugadores › WhatsApp › Ajustes).")
+    contactos = contactos_de(jugador, tipo)
+    if not contactos:
+        return "No tiene ningún móvil de WhatsApp con permiso (se apuntan en Jugadores › WhatsApp)."
+    if not any(sale_de_verdad(c.telefono, ajustes) for c in contactos):
+        return ("WhatsApp está en modo «Solo teléfonos de prueba» o en simulación: a esta familia no le llegaría "
+                "(lo cambia dirección en Jugadores › WhatsApp › Ajustes).")
+    return ""
+
+
+def informe_por_whatsapp(inf, usuario):
+    """«Enviar por WhatsApp» (21/12/2026): el informe sale solo por WhatsApp.
+    Si no le llegaría a nadie, lo dice (WhatsAppError) y no se apunta nada."""
+    from evaluaciones.informes import idioma_pdf
+
+    motivo = no_sale_por_whatsapp(inf.jugador, T.INFORME)
+    if motivo:
+        raise WhatsAppError(motivo)
+    nuevos = _encolar(T.INFORME, plantillas.INFORME, inf.jugador, idioma_pdf(inf), [inf.jugador.nombre], usuario,
+                      informe=inf)
+    if not nuevos:
+        raise WhatsAppError("Acaba de mandarse por WhatsApp hace un momento.")
+    return nuevos
 
 
 def _de_calendario(correo):
@@ -300,11 +337,14 @@ def _avisar_fallo(m):
     from academy.models import Aviso
 
     que = "el informe" if m.tipo == T.INFORME else "el calendario de torneos"
+    correo = "Por correo sí ha salido."
+    if m.informe_id and m.informe.enviado_canal == "WHATSAPP":
+        # Salió solo por WhatsApp (21/12/2026): no le ha llegado por ningún sitio.
+        correo = "Solo se mandó por WhatsApp: vuelve a probar o envíalo por correo desde el informe."
     Aviso.objects.create(
         usuario=m.creado_por, tipo=Aviso.Tipo.GENERAL,
         titulo=f"No ha llegado el WhatsApp de {m.jugador.nombre}"[:160],
-        mensaje=f"Era {que}, para {m.quien or 'la familia'} ({bonito(m.telefono)}). {m.error} "
-                "Por correo sí ha salido.")
+        mensaje=f"Era {que}, para {m.quien or 'la familia'} ({bonito(m.telefono)}). {m.error} {correo}")
 
 
 def despachar_pendientes(ahora=None):

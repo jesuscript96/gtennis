@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   aprobarInforme, cambiarCorreoInforme, cancelarEnvioInforme, descargarPdfInforme, devolverInforme, enviarInforme,
-  getInforme, getUser, guardarInformeEnDrive, reabrirInforme,
+  enviarInformeWhatsApp, getInforme, getUser, guardarInformeEnDrive, reabrirInforme,
 } from "../../../../lib/api";
 import FotoJugador from "../../../../components/FotoJugador";
 import EstadoWhatsApp from "../../../../components/EstadoWhatsApp";
@@ -253,16 +253,31 @@ function Enviado({ inf, onCambio }) {
   const puede = inf.puede_enviar && inf.correo_activo && para && !espera;
   const seguro = async () => !antes || await confirmar(
     `Aún no consta la reunión de ${inf.reunion.entrenador || "el entrenador"} con el jugador. ¿Enviarlo igualmente a la familia?`);
+  // Por WhatsApp (21/12/2026): desde el número de G Tennis, sin hacer falta el
+  // correo. `no_sale`: «» si le llega a alguien; si no, por qué.
+  const wa = inf.whatsapp;
+  const puedeWa = inf.puede_enviar && wa?.no_sale === "" && !espera;
+  const yaWa = !!wa?.mensajes.some((m) => !["SIMULADO", "ANULADO", "FALLIDO"].includes(m.estado));
+  const porWa = inf.enviado_en && inf.enviado_canal === "WHATSAPP";
+  const aQuienWa = (wa?.contactos || []).map((c) => `${c.quien}${c.telefono ? ` (${c.telefono})` : ""}`).join(" y ");
+  const seguroWa = () => confirmar(
+    (antes ? `Aún no consta la reunión de ${inf.reunion.entrenador || "el entrenador"} con el jugador.\n\n` : "")
+    + `¿${yaWa ? "Volver a enviar" : "Enviar"} el informe por WhatsApp a ${aQuienWa || "la familia"}?\n\n`
+    + "Sale desde el número de G Tennis con el PDF (de 22:00 a 8:00 espera a las 8:00)."
+    + (inf.enviado_en || !para ? "" : " Por correo no se envía."));
   return (
     <>
       <p className="eval-nota">
         Validado por <b>{inf.validado_por_nombre}</b> el {fecha(inf.validado_en)}.
-        {inf.enviado_en
+        {porWa
+          ? <> Enviado por WhatsApp el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
+          : inf.enviado_en
           ? <> Enviado a {para} el {fecha(inf.enviado_en)} por {inf.enviado_por_nombre}.</>
           : para ? <> Aún no se ha enviado a {para}{deFicha ? " (el correo de su ficha)" : ""}.</>
           : <> <b>Falta el {correoDe(inf.informes_a)}.</b>{inf.puede_enviar
             ? " Añádelo aquí o en su ficha (Jugadores): en cuanto lo tenga, se puede enviar."
             : " Se añade en su ficha (Jugadores)."}</>}
+        {!inf.enviado_en && !para && puedeWa && <> Mientras, se puede enviar por WhatsApp.</>}
         {inf.enviado_en && inf.enviado_sin_reunion && <> Salió antes de la reunión con el jugador.</>}
         {!inf.enviado_en && inf.puede_enviar && espera && para && (
           <> Se podrá enviar cuando {inf.reunion?.entrenador || "el entrenador"} confirme la reunión con el jugador.</>
@@ -273,7 +288,8 @@ function Enviado({ inf, onCambio }) {
         )}
       </p>
       {inf.envio_error && !inf.enviado_en && <p className="err">Último intento de envío: {inf.envio_error}</p>}
-      <EstadoWhatsApp w={inf.whatsapp} enviado={inf.enviado_en} />
+      <EstadoWhatsApp w={inf.whatsapp} enviado={inf.enviado_en} tambien={!!para} />
+      {inf.puede_enviar && wa?.no_sale && <p className="eval-nota muted">Por WhatsApp aún no: {wa.no_sale}</p>}
       {puede && <Respuestas inf={inf} />}
       {inf.puede_enviar && (editando || !para) && (
         <CorreoFamilia inf={inf} onCambio={onCambio} onCerrar={() => setEditando(false)} cancelable={!!para} />
@@ -295,6 +311,12 @@ function Enviado({ inf, onCambio }) {
           <button type="button" className="btn ghost" disabled={ocupado}
             onClick={async () => (await seguro()) && hacer(() => enviarInforme(inf.id, "ahora"))}>
             {inf.enviado_en ? "Volver a enviar ahora" : antes ? "Enviar sin esperar la reunión (ahora)" : "Enviar ahora"}
+          </button>
+        )}
+        {puedeWa && (
+          <button type="button" className={!para || porWa ? "btn" : "btn ghost"} disabled={ocupado}
+            onClick={async () => (await seguroWa()) && hacer(() => enviarInformeWhatsApp(inf.id))}>
+            {yaWa ? "Volver a enviar por WhatsApp" : antes ? "Enviar por WhatsApp sin esperar la reunión" : "Enviar por WhatsApp"}
           </button>
         )}
         {inf.puede_enviar && para && !editando && (

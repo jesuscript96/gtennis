@@ -18,14 +18,15 @@ export function PildoraWa({ m }) {
   );
 }
 
-/** Una línea por móvil: a quién le ha llegado. Sin móviles con permiso ni mensajes, nada. */
-export default function EstadoWhatsApp({ w, enviado }) {
+/** Una línea por móvil: a quién le ha llegado. Sin móviles con permiso ni mensajes, nada.
+ * `tambien`: false si no hay correo (21/12/2026), y entonces solo va por WhatsApp. */
+export default function EstadoWhatsApp({ w, enviado, tambien = true }) {
   if (!w || (!w.mensajes.length && !w.contactos.length)) return null;
   if (!w.mensajes.length) {
     if (enviado) return null;
     return (
       <p className="eval-nota">
-        También le llegará por WhatsApp a {w.contactos.map((c) => `${c.quien}${c.telefono ? ` (${c.telefono})` : ""}`).join(" y ")}.
+        {tambien ? "También le llegará" : "Le llega"} por WhatsApp a {w.contactos.map((c) => `${c.quien}${c.telefono ? ` (${c.telefono})` : ""}`).join(" y ")}.
       </p>
     );
   }

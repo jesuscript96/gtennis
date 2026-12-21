@@ -14,8 +14,8 @@ from rest_framework.response import Response
 
 from academy.models import Jugador
 from academy.permissions import (
-    coordina_fisico, coordina_informes, envia_informes, es_coach, es_direccion, evalua_fisico,
-    evalua_tenis_solo_informes, valida_alto_rendimiento, valida_informes, ve_informes, ve_tardes,
+    coordina_fisico, coordina_informes, envia_informes, es_coach, es_coordinador_tardes, es_direccion,
+    evalua_fisico, evalua_tenis_solo_informes, valida_alto_rendimiento, valida_informes, ve_informes, ve_tardes,
 )
 from academy.scope import jugadores_alto_rendimiento, jugadores_que_evalua
 
@@ -804,7 +804,9 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                          "drive": drive.carpetas(),
                          "puede_validar": valida_informes(request.user) or valida_alto_rendimiento(request.user),
                          # El head coach envía los de Alto rendimiento de su color (25/11/2026).
-                         "puede_enviar": envia_informes(request.user) or es_coach(request.user),
+                         # Y quien coordina tardes, los de tardes (21/12/2026).
+                         "puede_enviar": (envia_informes(request.user) or es_coach(request.user)
+                                          or es_coordinador_tardes(request.user)),
                          "evalua_tenis": evalua_tenis_solo_informes(request.user),
                          "evalua_fisico": evalua_fisico(request.user),
                          "puede_asignar": coordina_informes(request.user), "yo": request.user.id,
@@ -999,9 +1001,10 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({**self.get_serializer(inf).data, "aviso": aviso})
 
     def _remitente(self):
-        u, no = self.request.user, ("Envían los informes dirección, Administración, quien tenga la función y, "
-                                    "los de Alto rendimiento y los de invitados, el head coach que los valida.")
-        if not (envia_informes(u) or es_coach(u)):
+        u, no = self.request.user, ("Envían los informes dirección, Administración, quien tenga la función; "
+                                    "los de Alto rendimiento y los de invitados, el head coach que los valida, "
+                                    "y los de Competición de tardes, quien la coordina.")
+        if not (envia_informes(u) or es_coach(u) or es_coordinador_tardes(u)):
             raise PermissionDenied(no)
         inf = self.get_object()
         if not informes.puede_enviar(u, inf):
@@ -1020,6 +1023,18 @@ class InformeViewSet(viewsets.ReadOnlyModelViewSet):
                 informes.programar(inf, request.user)
             else:
                 informes.enviar(inf, request.user)
+        except informes.InformeError as e:
+            raise ValidationError({"detail": str(e)})
+        return Response(self.get_serializer(inf).data)
+
+    @action(detail=True, methods=["post"], url_path="enviar-whatsapp")
+    def enviar_whatsapp(self, request, pk=None):
+        """«Enviar por WhatsApp» (21/12/2026): sale ya (de noche, a las 8:00)
+        desde el número de G Tennis a los móviles con permiso, sin correo.
+        Lo hace quien puede enviar el informe."""
+        inf = self._remitente()
+        try:
+            informes.enviar_por_whatsapp(inf, request.user)
         except informes.InformeError as e:
             raise ValidationError({"detail": str(e)})
         return Response(self.get_serializer(inf).data)

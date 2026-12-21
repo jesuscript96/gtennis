@@ -140,9 +140,19 @@ class CorreoFamiliasTests(TestCase):
         self.assertTrue(Aviso.objects.filter(usuario=self.dir, titulo__contains="No se ha enviado").exists())
 
     def test_quien_programa_y_cancela(self):
+        # Desde el 21/12/2026 quien coordina tardes envía los de tardes (antes, 403).
+        Informe.objects.filter(pk=self.ct.pk).update(reunion_hecha_en=timezone.now())
+        c = self.api(self.alberto)
+        r = c.post(f"/api/informes/{self.ct.id}/enviar/", {"cuando": "manana"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIsNotNone(r.data["envio_programado"])
+        r = c.post(f"/api/informes/{self.ct.id}/cancelar_envio/", {}, format="json")
+        self.assertIsNone(r.data["envio_programado"])
+        # Un entrenador de tardes sin la función, no.
+        salva = User.objects.create_user(username="salva", password="x", role=User.Role.ENTRENADOR)
+        Funcion.objects.create(usuario=salva, codigo="VALIDA_INFORMES")
         for accion in ("enviar", "cancelar_envio"):
-            r = self.api(self.alberto).post(f"/api/informes/{self.ct.id}/{accion}/", {"cuando": "manana"},
-                                            format="json")
+            r = self.api(salva).post(f"/api/informes/{self.ct.id}/{accion}/", {"cuando": "manana"}, format="json")
             self.assertEqual(r.status_code, 403, accion)
 
     def test_correo_del_personal(self):

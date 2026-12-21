@@ -190,7 +190,7 @@ const AYUDA = {
       El informe trimestral: quien coordina asigna el entrenador del tenis y quien coordina la física, el
       preparador (en «Jugadores»). La física es opcional, pero si se empieza hay que terminarla antes de
       aprobarlo. Lo valida quien tiene la función «Valida informes»; después, la reunión con el jugador y el
-      envío a la familia. El siguiente toca a los 90 días de validarlo. En «Jugadores › Por hacer», a quién
+      envío a la familia, por correo o por WhatsApp (lo envían quien coordina tardes, dirección y Administración). El siguiente toca a los 90 días de validarlo. En «Jugadores › Por hacer», a quién
       le falta el informe.
     </>
   ),
@@ -247,7 +247,8 @@ function PorEnviar({ informes, q }) {
             <span className="eval-lista-nombre">{i.jugador_nombre}</span>
             <span className="eval-lista-meta">
               {i.validado_por_nombre ? `Aprobado por ${i.validado_por_nombre}` : "Aprobado"}
-              {(i.para_familia || i.destinatarios).length === 0 && ` · falta el ${correoDe(i.informes_a)}`}
+              {(i.para_familia || i.destinatarios).length === 0 && (i.whatsapp?.no_sale === ""
+                ? " · sin correo: por WhatsApp" : ` · falta el ${correoDe(i.informes_a)}`)}
               {i.falta_reunion && i.reunion?.entrenador && ` · se reúne ${i.reunion.entrenador}`}
             </span>
             {i.falta_reunion && !i.envio_programado && (
@@ -289,7 +290,7 @@ function Validados({ informes, q, carpeta, drive }) {
                 {i.validado_por_nombre && ` por ${i.validado_por_nombre}`}
               </span>
               {i.enviado_en
-                ? <span className="pill ok">Enviado el {desde(i.enviado_en)}</span>
+                ? <span className="pill ok">Enviado{i.enviado_canal === "WHATSAPP" ? " por WhatsApp" : ""} el {desde(i.enviado_en)}</span>
                 : i.envio_programado
                   ? <span className="pill ok">Sale el {desde(i.envio_programado)}</span>
                   : <span className="pill pend">Sin enviar</span>}

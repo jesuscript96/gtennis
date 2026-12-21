@@ -238,6 +238,10 @@ class Informe(models.Model):
         DEVUELTO = "DEVUELTO", "Devuelto"
         VALIDADO = "VALIDADO", "Validado"
 
+    class Canal(models.TextChoices):
+        CORREO = "CORREO", "Correo"
+        WHATSAPP = "WHATSAPP", "WhatsApp"
+
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.CASCADE, related_name="informes")
     tenis = models.OneToOneField(Evaluacion, on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name="informe")
@@ -262,6 +266,10 @@ class Informe(models.Model):
     enviado_en = models.DateTimeField(null=True, blank=True)
     enviado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
                                     blank=True, related_name="informes_enviados")
+    # Por dónde salió (21/12/2026): por correo (y además por WhatsApp a quien
+    # tenga móvil con permiso) o solo por WhatsApp, con «Enviar por WhatsApp».
+    enviado_canal = models.CharField(max_length=8, choices=Canal.choices, default=Canal.CORREO,
+                                     db_default=Canal.CORREO)
     # db_default: la versión anterior crea informes sin esta columna (despliegue).
     envio_error = models.CharField(max_length=300, blank=True, default="", db_default="")
     # Envío programado (19/11/2026): sale solo a esta hora (la mañana siguiente

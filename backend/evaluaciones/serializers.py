@@ -289,18 +289,25 @@ class InformeSerializer(serializers.ModelSerializer):
                   "circuito", "fisica_opcional", "fisico_externo", "tenis", "fisica", "idioma", "devuelto_partes", "nota_devolucion", "devuelto_por_nombre",
                   "devuelto_en", "validado_por_nombre", "validado_en", "destinatarios", "email_familia", "informes_a",
                   "destinatarios_propuestos", "para_familia", "drive_url", "drive_url_es", "drive_carpeta", "tiene_foto", "puede_validar",
-                  "puede_enviar", "enviado_en", "enviado_por_nombre", "envio_error", "correo_activo",
+                  "puede_enviar", "enviado_en", "enviado_por_nombre", "enviado_canal", "envio_error", "correo_activo",
                   "responder_a", "sin_correo_head_coach", "envio_programado", "envio_programado_por_nombre",
                   "reunion", "falta_reunion", "enviado_sin_reunion", "whatsapp", "creado", "actualizado"]
 
     def get_whatsapp(self, inf):
-        from whatsapp.servicio import a_moviles, resumen, salen
+        from whatsapp.models import Ajustes
+        from whatsapp.servicio import a_moviles, no_sale_por_whatsapp, resumen
 
-        if "wa_informes" not in self.context:
-            self.context["wa_informes"] = salen("INFORME")  # una vez por petición
+        if "wa_ajustes" not in self.context:
+            self.context["wa_ajustes"] = Ajustes.actuales()  # una vez por petición
+        ajustes = self.context["wa_ajustes"]
+        puede = self.get_puede_enviar(inf)
         # El móvil de la familia solo lo ve quien se lo puede enviar.
-        return resumen(inf.mensajes_whatsapp.all(), a_moviles(inf.jugador, "INFORME"),
-                       con_telefono=self.get_puede_enviar(inf), encendido=self.context["wa_informes"])
+        w = resumen(inf.mensajes_whatsapp.all(), a_moviles(inf.jugador, "INFORME"),
+                    con_telefono=puede, encendido=ajustes.envia_informes)
+        # «Enviar por WhatsApp» (21/12/2026): si se puede y, si no, por qué.
+        w["no_sale"] = (no_sale_por_whatsapp(inf.jugador, "INFORME", ajustes)
+                        if puede and inf.estado == Informe.Estado.VALIDADO else None)
+        return w
 
     def get_fisico_externo(self, inf):
         if "externos" not in self.context:

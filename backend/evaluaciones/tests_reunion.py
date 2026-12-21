@@ -88,14 +88,28 @@ class AprobarTests(Base):
         self.assertEqual(mail.outbox, [])
 
     def test_tardes_aprobado_por_quien_no_envia_no_avisa_hasta_la_reunion(self):
+        # Quien valida sin enviar: otro con «Valida informes», no Alberto, que
+        # desde el 21/12/2026 envía los de tardes.
+        salva = User.objects.create_user(username="salva", password="x", role=User.Role.ENTRENADOR)
+        Funcion.objects.create(usuario=salva, codigo="VALIDA_INFORMES")
+        inf = self.informe(self.nino, estado="PENDIENTE", evaluador=salva)
+        r = self.api(salva).post(f"/api/informes/{inf.id}/aprobar/", {"destinatarios": DEST}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(Aviso.objects.filter(titulo__contains="listo para enviar").exists())
+        self.assertEqual(self.reunion(salva, inf, hecha=True).status_code, 200)
+        avisados = set(Aviso.objects.filter(titulo__contains="listo para enviar").values_list("usuario__username",
+                                                                                               flat=True))
+        self.assertEqual(avisados, {"dir", "administracion", "alberto.sanz"})
+
+    def test_tardes_lo_aprueba_alberto_y_lo_envia_el(self):
         inf = self.informe(self.nino, estado="PENDIENTE", evaluador=self.alberto)
         r = self.api(self.alberto).post(f"/api/informes/{inf.id}/aprobar/", {"destinatarios": DEST}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
-        self.assertFalse(Aviso.objects.filter(titulo__contains="listo para enviar").exists())
+        self.assertTrue(r.json()["puede_enviar"])
         self.assertEqual(self.reunion(self.alberto, inf, hecha=True).status_code, 200)
-        avisados = set(Aviso.objects.filter(titulo__contains="listo para enviar").values_list("usuario__username",
-                                                                                               flat=True))
-        self.assertEqual(avisados, {"dir", "administracion"})
+        self.assertFalse(Aviso.objects.filter(titulo__contains="listo para enviar").exists())
+        self.assertEqual(self.enviar(self.alberto, inf).status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_invitado_sin_reunion(self):
         inf = self.informe(self.tom, estado="PENDIENTE")

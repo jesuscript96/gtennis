@@ -23,8 +23,8 @@ from django.utils import timezone
 from academy import envios
 from academy.models import Aviso
 from academy.permissions import (
-    COORDINA_TARDES, FISICO_AR, es_coach, es_direccion, usuarios_avisar_validar, usuarios_direccion,
-    valida_informes,
+    COORDINA_TARDES, FISICO_AR, es_coach, es_coordinador_tardes, es_direccion, usuarios_avisar_validar,
+    usuarios_direccion, valida_informes,
 )
 
 from .models import (
@@ -216,10 +216,13 @@ def puede_enviar(user, inf):
     """Quién envía este informe a la familia (o programa o cancela su envío):
     dirección, Administración y quien tenga «Envía informes», todos; el head
     coach, desde el 25/11/2026, los de Alto rendimiento que valida (los de su
-    color)."""
+    color); y quien coordina Competición de tardes, desde el 21/12/2026, los de
+    tardes (Alberto Sanz: antes solo los aprobaba)."""
     from academy.permissions import envia_informes
 
     if envia_informes(user):
+        return True
+    if inf.circuito == "tardes" and es_coordinador_tardes(user):
         return True
     # El de un invitado, el head coach que lo valida (01/12/2026).
     return inf.circuito in ("alto_rendimiento", "invitado") and es_coach(user) and puede_validar(user, inf)
@@ -562,15 +565,31 @@ def guardar_correos_en_ficha(jugador, destinatarios, que=envios.INFORMES):
     return guardados
 
 
-def usuarios_envian():
+def usuarios_envian(inf=None):
     """Quien envía los informes a las familias: dirección, Administración y
-    quien tenga la función «Envía informes»."""
+    quien tenga la función «Envía informes»; los de tardes, también quien
+    coordina Competición de tardes (21/12/2026)."""
     from django.db.models import Q
 
     from academy.permissions import ENVIA_INFORMES
 
-    return _usuarios(Q(role="SUPERADMIN") | Q(is_superuser=True) | Q(role="ADMINISTRACION")
-                     | Q(funciones__codigo=ENVIA_INFORMES))
+    q = Q(role="SUPERADMIN") | Q(is_superuser=True) | Q(role="ADMINISTRACION") | Q(funciones__codigo=ENVIA_INFORMES)
+    if inf is not None and inf.circuito == "tardes":
+        q |= Q(funciones__codigo=COORDINA_TARDES)
+    return _usuarios(q)
+
+
+def _sin_donde_enviar(inf):
+    """El «ojo» de los avisos de «listo para enviar»: sin correo ni WhatsApp
+    no se puede enviar. Con uno de los dos, nada que decir."""
+    if para_familia(inf):
+        return ""
+    from whatsapp.servicio import no_sale_por_whatsapp
+
+    if not no_sale_por_whatsapp(inf.jugador, "INFORME"):
+        return ""
+    return (f" Ojo: no tiene {envios.falta_correo(inf.jugador, envios.INFORMES)} ni WhatsApp, así que aún no se "
+            f"puede enviar.")
 
 
 def avisar_para_enviar(inf, usuario):
@@ -582,9 +601,8 @@ def avisar_para_enviar(inf, usuario):
     if puede_enviar(usuario, inf) or inf.falta_reunion:
         return
     quien = usuario.get_full_name() or usuario.username
-    falta = ("" if para_familia(inf) else
-             f" Ojo: no tiene {envios.falta_correo(inf.jugador, envios.INFORMES)}, así que aún no se puede enviar.")
-    _avisar([u for u in usuarios_envian() if u.pk != usuario.pk],
+    falta = _sin_donde_enviar(inf)
+    _avisar([u for u in usuarios_envian(inf) if u.pk != usuario.pk],
             f"Informe de {inf.jugador.nombre} aprobado: listo para enviar",
             f"Lo ha aprobado {quien}. Envíalo a la familia desde Rendimiento → Informes, en «Por enviar» "
             f"(ahora o mañana a las 8:30).{falta}")
@@ -651,6 +669,15 @@ def responder_a(inf):
     return out
 
 
+def _sin_reunion_no(inf, usuario):
+    """Primero, la reunión con el jugador (02/12/2026); dirección y el head
+    coach que lo valida pueden enviarlo antes."""
+    if inf.falta_reunion and not (usuario is not None and puede_saltar_reunion(usuario, inf)):
+        quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "el entrenador"
+        raise InformeError(f"Falta la reunión con el jugador: se podrá enviar cuando {quien} confirme que la ha "
+                           f"hecho. Dirección y el head coach pueden enviarlo antes.")
+
+
 def _listo_para_enviar(inf, usuario=None):
     if inf.estado != Informe.Estado.VALIDADO:
         raise InformeError("Solo se envían informes aprobados.")
@@ -662,12 +689,7 @@ def _listo_para_enviar(inf, usuario=None):
                            f"jugador).")
     if not correo_configurado():
         raise InformeError("El envío por correo aún no está configurado en el servidor.")
-    # Primero, la reunión con el jugador (02/12/2026); dirección y el head coach
-    # que lo valida pueden enviarlo antes.
-    if inf.falta_reunion and not (usuario is not None and puede_saltar_reunion(usuario, inf)):
-        quien = inf.tenis.nombre_evaluador if inf.tenis_id and inf.tenis.nombre_evaluador else "el entrenador"
-        raise InformeError(f"Falta la reunión con el jugador: se podrá enviar cuando {quien} confirme que la ha "
-                           f"hecho. Dirección y el head coach pueden enviarlo antes.")
+    _sin_reunion_no(inf, usuario)
     if not inf.destinatarios:
         # Sale con los correos de la ficha: quedan apuntados en el informe.
         inf.destinatarios = destinatarios
@@ -728,17 +750,47 @@ def enviar(inf, usuario):
         raise InformeError(f"No se ha podido enviar: {e}")
     inf.enviado_en = timezone.now()
     inf.enviado_por = usuario
+    inf.enviado_canal = Informe.Canal.CORREO
     inf.envio_error = ""
     inf.envio_programado = None
     inf.envio_programado_por = None
     # Queda constancia de que salió antes de la reunión (02/12/2026); un
     # reenvío después no lo borra.
     inf.enviado_sin_reunion = inf.enviado_sin_reunion or sin_reunion
-    inf.save(update_fields=["enviado_en", "enviado_por", "envio_error", "envio_programado",
+    inf.save(update_fields=["enviado_en", "enviado_por", "enviado_canal", "envio_error", "envio_programado",
                             "envio_programado_por", "enviado_sin_reunion", "actualizado"])
     # Y por WhatsApp a quien haya dado permiso, en el minuto siguiente (15/12/2026).
     from whatsapp.servicio import informe_enviado
     informe_enviado(inf, usuario)
+    return inf
+
+
+def enviar_por_whatsapp(inf, usuario):
+    """«Enviar por WhatsApp» (21/12/2026): el informe aprobado sale desde el
+    número de G Tennis, con el PDF en su idioma, a los móviles con permiso de
+    quien lo recibe (padres, jugador o los dos, como diga su ficha). No hace
+    falta el correo. Nunca de noche: de 22:00 a 8:00 espera a las 8:00.
+
+    Sin haber salido antes, o si la última vez salió solo por WhatsApp, cuenta
+    como el envío del informe; si ya salió por correo, va además."""
+    from whatsapp.servicio import WhatsAppError, informe_por_whatsapp
+
+    if inf.estado != Informe.Estado.VALIDADO:
+        raise InformeError("Solo se envían informes aprobados.")
+    _sin_reunion_no(inf, usuario)
+    sin_reunion = inf.falta_reunion
+    try:
+        informe_por_whatsapp(inf, usuario)
+    except WhatsAppError as e:
+        raise InformeError(str(e))
+    if inf.enviado_en is None or inf.enviado_canal == Informe.Canal.WHATSAPP:
+        inf.enviado_en = timezone.now()
+        inf.enviado_por = usuario
+        inf.enviado_canal = Informe.Canal.WHATSAPP
+        inf.envio_error = ""
+        inf.enviado_sin_reunion = inf.enviado_sin_reunion or sin_reunion
+        inf.save(update_fields=["enviado_en", "enviado_por", "enviado_canal", "envio_error", "enviado_sin_reunion",
+                                "actualizado"])
     return inf
 
 
@@ -918,12 +970,11 @@ def _avisar_reunion_hecha(inf, usuario):
     if inf.validado_por is not None and puede_enviar(inf.validado_por, inf):
         destinatarios = [inf.validado_por]
     else:
-        destinatarios = usuarios_envian()
+        destinatarios = usuarios_envian(inf)
     quien = usuario.get_full_name() or usuario.username
     if getattr(usuario, "entrenador", None) is not None:
         quien = usuario.entrenador.nombre
-    falta = ("" if para_familia(inf) else
-             f" Ojo: no tiene {envios.falta_correo(inf.jugador, envios.INFORMES)}, así que aún no se puede enviar.")
+    falta = _sin_donde_enviar(inf)
     _avisar([u for u in destinatarios if u.pk != usuario.pk],
             f"Informe de {inf.jugador.nombre}: reunión hecha, listo para enviar",
             f"{quien} ya se ha reunido con {inf.jugador.nombre}. Envíalo a la familia desde Rendimiento → "

@@ -560,6 +560,8 @@ export const aprobarInforme = (id, destinatarios, enviar = false) =>
 export const enviarInforme = (id, cuando = "ahora") =>
   req(`/informes/${id}/enviar/`, { method: "POST", body: JSON.stringify({ cuando }) });
 export const cancelarEnvioInforme = (id) => req(`/informes/${id}/cancelar_envio/`, { method: "POST", body: "{}" });
+// «Enviar por WhatsApp» (21/12/2026): solo por WhatsApp, desde el número de G Tennis.
+export const enviarInformeWhatsApp = (id) => req(`/informes/${id}/enviar-whatsapp/`, { method: "POST", body: "{}" });
 // Reunión con el jugador (02/12/2026): `{cuando}` pone la fecha (null la quita),
 // `{hecha: true, nota}` la confirma y `{hecha: false}` lo deshace.
 export const reunionInforme = (id, datos) =>
