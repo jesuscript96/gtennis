@@ -145,7 +145,7 @@ class EnvioAUnJugadorTests(Base):
         c = self.api(self.u_santi)
         r = c.post(self.url(self.leo), {}, format="json")
         self.assertEqual(r.status_code, 400)
-        self.assertIn("no tiene correo de la familia", r.data["detail"])
+        self.assertIn("no tiene WhatsApp con permiso ni correo de la familia", r.data["detail"])
         r = c.post(self.url(self.leo), {"destinatarios": [{"email": "no-es-un-correo"}]}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertEqual(c.post(self.url(self.leo), {"destinatarios": "x"}, format="json").status_code, 400)

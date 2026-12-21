@@ -28,10 +28,12 @@ function Vista({ id, onCerrar, onMandado }) {
   }, [id]);
 
   const correos = para.map((d) => d.email.trim()).filter(Boolean);
+  // Alto rendimiento (21/12/2026): con WhatsApp va por ahí y el correo solo si no le llega.
+  const porWa = c?.canal === "WHATSAPP";
 
   async function mandar() {
     setOcupado(true); setError("");
-    try { await mandarCalendarioJugador(id, para); onMandado(correos); }
+    try { await mandarCalendarioJugador(id, para); onMandado(porWa ? "por WhatsApp" : `a ${correos.join(" y ")}`); }
     catch (e) { setError(e.message); setOcupado(false); }
   }
   async function pdf() {
@@ -70,7 +72,10 @@ function Vista({ id, onCerrar, onMandado }) {
               <div><span className="muted">Idioma</span> {c.idioma === "EN" ? "inglés" : "español"} · <span className="mc-adj">Adjunto</span>{" "}
                 <button type="button" className="link-mas" onClick={pdf}>PDF con el calendario</button></div>
             </div>
-            {!c.destinatarios.length && (
+            {porWa && (
+              <p className="eval-nota">Va por WhatsApp con este mismo calendario en PDF. El correo de arriba solo sale si el WhatsApp no le llega.</p>
+            )}
+            {!porWa && !c.destinatarios.length && (
               <p className="aviso-correo">{c.nombre} no tiene puesto el {correoDe(c.calendarios_a)}. El que escribas se queda guardado en su ficha.</p>
             )}
             {c.por_confirmar > 0 && (
@@ -86,12 +91,12 @@ function Vista({ id, onCerrar, onMandado }) {
               </p>
             )}
             {!c.correo_activo && <p className="aviso-correo">El envío por correo no está configurado en este servidor: no saldrá.</p>}
-            <EstadoWhatsApp w={c.whatsapp} />
+            <EstadoWhatsApp w={c.whatsapp} canal={c.canal} />
             <iframe className="correo-html" title="Vista previa del correo" srcDoc={c.html} sandbox="" />
             {error && <p className="err">{error}</p>}
             <div className="actions">
               <button className="btn ghost" onClick={onCerrar}>Cancelar</button>
-              <button className="btn" disabled={ocupado || !correos.length || !c.n_torneos} onClick={mandar}>
+              <button className="btn" disabled={ocupado || (!correos.length && !porWa) || !c.n_torneos} onClick={mandar}>
                 {ocupado ? "Mandando…" : "Mandar ahora"}
               </button>
             </div>
@@ -124,9 +129,9 @@ export default function MandarCalendario({ id, info, onCambio }) {
       </p>
       {abierto && (
         <Vista id={id} onCerrar={() => setAbierto(false)}
-          onMandado={(correos) => {
+          onMandado={(adonde) => {
             setAbierto(false);
-            setAviso(`Sale en el próximo minuto a ${correos.join(" y ")}.`);
+            setAviso(`Sale en el próximo minuto ${adonde}.`);
             onCambio?.();
           }} />
       )}

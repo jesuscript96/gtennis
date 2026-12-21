@@ -72,6 +72,24 @@ CALENDARIO = Plantilla(
     ejemplo={"ES": ["Ana Pérez", "enero y febrero"], "EN": ["Ana Pérez", "January and February"]},
 )
 
+CALENDARIO_JUGADOR = Plantilla(
+    nombre="calendario_torneos_jugador_v1",
+    para_que="El calendario de torneos, al móvil del propio jugador.",
+    cuerpo={
+        "ES": (
+            "Hola. Este es tu calendario de torneos para {{1}}. En el PDF tienes las fechas, "
+            "el lugar y hasta cuándo se puede hacer cada inscripción.\n\n"
+            f"Si tienes alguna duda, escribe a {CORREO}."
+        ),
+        "EN": (
+            "Hello. This is your tournament calendar for {{1}}. The PDF includes the dates, the venue "
+            "and the entry deadline of each tournament.\n\n"
+            f"If you have any questions, write to {CORREO}."
+        ),
+    },
+    ejemplo={"ES": ["enero y febrero"], "EN": ["January and February"]},
+)
+
 CALENDARIO_ACTUALIZADO = Plantilla(
     nombre="calendario_torneos_actualizado_v1",
     para_que="Cuando el head coach manda a su grupo el calendario con cambios.",
@@ -111,7 +129,7 @@ PARTE_SIN_FALTAS = Plantilla(
     botones=("Vienen todos", "Falta alguno"),
 )
 
-A_FAMILIAS = (INFORME, CALENDARIO, CALENDARIO_ACTUALIZADO)
+A_FAMILIAS = (INFORME, CALENDARIO, CALENDARIO_JUGADOR, CALENDARIO_ACTUALIZADO)
 A_ENTRENADORES = (PARTE, PARTE_SIN_FALTAS)
 TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES}
 

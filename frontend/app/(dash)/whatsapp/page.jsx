@@ -259,9 +259,14 @@ function Ajustes({ a, setA }) {
   }
   async function cambiaModo(m) {
     if (m.v === a.modo) return;
-    const que = [a.envia_calendarios && "cada calendario", a.envia_informes && "cada informe"].filter(Boolean).join(" y ");
+    // Calendarios de alto rendimiento: solo por WhatsApp si lo tienen (21/12/2026).
+    const que = [
+      a.envia_calendarios && "los calendarios de torneos de alto rendimiento saldrán por WhatsApp a las familias con "
+        + "permiso (por correo, las que no lo tengan o si no les llega)",
+      a.envia_informes && "cada informe que se envíe por correo saldrá también por WhatsApp a las familias con permiso",
+    ].filter(Boolean).join(", y ");
     if (m.v === "ACTIVO" && !await confirmar(
-      `${que ? `Desde ahora, ${que} que se envíe por correo saldrá también por WhatsApp a las familias con permiso`
+      `${que ? `Desde ahora, ${que}`
         : "A las familias no les saldrá nada: están apagados los calendarios y los informes"}`
       + `${a.parte_activo ? ", y cada tarde se preguntará a los entrenadores quién falta" : ""}. ¿Activarlo?`)) return;
     guardar({ modo: m.v });

@@ -6,6 +6,8 @@
 // lo valida su head coach o dirección; hasta entonces se ve con los datos del
 // momento. Las normas de torneos, al final de cada correo, las escribe dirección.
 // Además, el head coach manda cuando quiera el calendario a un grupo (11/12/2026).
+// En alto rendimiento sale por WhatsApp a las familias que lo tienen y, si no o
+// si no les llega, por correo (21/12/2026).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -137,7 +139,13 @@ function VistaPrevia({ id, onCerrar, onCambio }) {
               </p>
             )}
             {c.envio_error && <p className="err">No salió: {c.envio_error}</p>}
-            <EstadoWhatsApp w={c.whatsapp} enviado={c.enviado_en} />
+            {editable && c.canal === "WHATSAPP" && (
+              <p className="eval-nota">Va por WhatsApp con este mismo calendario en PDF. El correo de arriba solo sale si el WhatsApp no le llega.</p>
+            )}
+            {editable && !c.canal && (
+              <p className="aviso-correo">No tiene WhatsApp con permiso ni correo: escribe un correo para poder validarlo.</p>
+            )}
+            <EstadoWhatsApp w={c.whatsapp} enviado={c.enviado_en} canal={c.canal} />
             <iframe className="correo-html" title="Vista previa del correo" srcDoc={c.html} sandbox="" />
             {error && <p className="err">{error}</p>}
             <div className="actions">
@@ -186,18 +194,22 @@ function MandarAlGrupo({ refresco, onVer }) {
   if (!d || (!d.grupos.length && !d.envios.length)) return null;
   // Mientras llega el del grupo recién elegido, no se enseña el anterior.
   const el = d.elegido?.grupo === grupo ? d.elegido : null;
-  const con = el ? el.jugadores.filter((j) => j.destinatarios.length) : [];
-  const sin = el ? el.jugadores.filter((j) => !j.destinatarios.length) : [];
+  const llega = (j) => j.canal === "WHATSAPP" || j.destinatarios.length > 0;
+  const con = el ? el.jugadores.filter(llega) : [];
+  const sin = el ? el.jugadores.filter((j) => !llega(j)) : [];
+  const porWa = con.filter((j) => j.canal === "WHATSAPP").length;
   const familias = (n) => `${n} familia${n === 1 ? "" : "s"}`;
 
   async function mandar() {
     if (!await confirmar(`Se manda ahora a ${familias(con.length)} de ${el.nombre} su calendario de torneos de ${d.meses}, `
-      + "cada una en su idioma, con el PDF y las normas. ¿Mandarlo?")) return;
+      + "cada una en su idioma, con el PDF y las normas"
+      + (porWa ? ` (${porWa === con.length ? "todas" : porWa} por WhatsApp; ${porWa === con.length ? "el correo, solo si no les llega" : "el resto, por correo"})` : "")
+      + ". ¿Mandarlo?")) return;
     setOcupado(true); setError(""); setAviso("");
     try {
       const r = await mandarCalendarioGrupo(el.grupo);
-      setAviso(`Saliendo: ${r.n} correo${r.n === 1 ? "" : "s"} en el próximo minuto.`
-        + (r.sin_correo.length ? ` Sin correo puesto, no les llega: ${r.sin_correo.join(", ")}.` : ""));
+      setAviso(`Saliendo: ${r.n} calendario${r.n === 1 ? "" : "s"} en el próximo minuto.`
+        + (r.sin_correo.length ? ` Sin correo ni WhatsApp, no les llega: ${r.sin_correo.join(", ")}.` : ""));
       setD(await getEnvioGrupoTorneos(el.grupo));
     } catch (e) { setError(e.message); }
     finally { setOcupado(false); }
@@ -210,8 +222,9 @@ function MandarAlGrupo({ refresco, onVer }) {
         <span className="muted">cuando haya cambios, sin esperar al día 1; a un solo jugador, desde su página en «Por jugador»</span>
       </div>
       <p className="muted mg-ayuda">
-        Cada familia recibe sus torneos de <b>{d.meses}</b> —en su idioma, con el PDF y las normas— en un correo que dice
-        que es el calendario actualizado. Sale en el minuto siguiente, sin pasar por «Por validar».
+        Cada familia recibe sus torneos de <b>{d.meses}</b> —en su idioma, con el PDF y las normas— en un mensaje que dice
+        que es el calendario actualizado: en alto rendimiento por WhatsApp si lo tiene, y si no, por correo. Sale en el
+        minuto siguiente, sin pasar por «Por validar».
       </p>
       {d.grupos.length > 0 ? (
         <div className="mg-fila">
@@ -228,9 +241,9 @@ function MandarAlGrupo({ refresco, onVer }) {
       ) : <p className="muted">Ahora mismo nadie de tu grupo tiene torneos en estas fechas.</p>}
       {el && (
         <div className="mg-quien">
-          {con.map((j) => <span key={j.jugador} className="pill gris">{j.nombre}{j.idioma === "EN" ? " · EN" : ""}</span>)}
+          {con.map((j) => <span key={j.jugador} className="pill gris">{j.nombre}{j.idioma === "EN" ? " · EN" : ""}{j.canal === "WHATSAPP" ? " · WhatsApp" : ""}</span>)}
           {sin.length > 0 && (
-            <p className="mg-sin">Sin correo puesto, no les llega: <b>{sin.map((j) => j.nombre).join(", ")}</b>. Añádelo en su ficha.</p>
+            <p className="mg-sin">Sin correo ni WhatsApp, no les llega: <b>{sin.map((j) => j.nombre).join(", ")}</b>. Añádelo en su ficha.</p>
           )}
         </div>
       )}
@@ -251,7 +264,7 @@ function MandarAlGrupo({ refresco, onVer }) {
                 <ul className="mg-filas">
                   {e.filas.map((f) => (
                     <li key={f.id}>
-                      <span>{f.nombre} <span className="muted">· {f.destinatarios.map((x) => x.email).join(", ")}</span></span>
+                      <span>{f.nombre} <span className="muted">· {f.canal === "WHATSAPP" ? "WhatsApp" : f.destinatarios.map((x) => x.email).join(", ")}</span></span>
                       <span className={`pill ${ESTADO_CLASS[f.estado]}`}>{f.estado === "VALIDADO" && f.envio_error ? "No salió" : f.estado_display}</span>
                       <button className="btn sm ghost" onClick={() => onVer(f.id)}>Ver</button>
                     </li>
@@ -285,7 +298,9 @@ export default function CorreosTorneosPage() {
 
   const filas = useMemo(() => (d?.filas || []).filter((f) =>
     (!filtro || f.estado === filtro) && f.nombre.toLowerCase().includes(q.toLowerCase())), [d, filtro, q]);
-  const listos = filas.filter((f) => f.estado === "PENDIENTE" && f.puede_validar && f.destinatarios.length);
+  // Se puede validar si le llega por algún lado: WhatsApp (alto rendimiento) o correo.
+  const llega = (f) => f.canal === "WHATSAPP" || f.destinatarios.length > 0;
+  const listos = filas.filter((f) => f.estado === "PENDIENTE" && f.puede_validar && llega(f));
   const cuenta = (e) => (d?.filas || []).filter((f) => f.estado === e).length;
 
   function alternar(id) {
@@ -318,6 +333,8 @@ export default function CorreosTorneosPage() {
         (si se valida con el mes ya empezado, lleva lo que queda de él y los dos siguientes): sus torneos (los confirmados y los que faltan por confirmar, marcados), la fecha de inscripción de cada uno
         —destacada si aún no ha pasado— y las normas de torneos, con el calendario en PDF adjunto. Sale en cuanto lo valida
         su head coach o dirección. Hasta entonces se ve con los datos del momento; al validarlo, sale tal cual.
+        En <b>alto rendimiento</b> sale por WhatsApp a las familias que lo tienen (con el mismo PDF) y, si no lo tienen o
+        no les llega, por correo.
       </p>
       {d && !d.correo_activo && <p className="aviso-correo">El envío por correo no está configurado en este servidor: se puede validar, pero no saldrá.</p>}
 
@@ -369,7 +386,7 @@ export default function CorreosTorneosPage() {
               <tbody>
                 {filas.map((f) => (
                   <tr key={f.id}>
-                    <td>{f.estado === "PENDIENTE" && f.puede_validar && f.destinatarios.length > 0 && (
+                    <td>{f.estado === "PENDIENTE" && f.puede_validar && llega(f) && (
                       <input type="checkbox" checked={sel.has(f.id)} onChange={() => alternar(f.id)} />
                     )}</td>
                     <td data-label="Jugador"><Link href={`/torneos/jugadores/${f.jugador}`}><b>{f.nombre}</b></Link>
@@ -378,10 +395,15 @@ export default function CorreosTorneosPage() {
                     <td data-label="Inscripción">{f.inscripciones_abiertas
                       ? <span className="pill insc-abierta">{f.inscripciones_abiertas} abierta{f.inscripciones_abiertas > 1 ? "s" : ""} · {fmtCorta(f.proximo_cierre)}</span>
                       : <span className="muted">—</span>}</td>
-                    <td className="td-para" data-label="Para">{f.destinatarios.length
+                    <td className="td-para" data-label="Para">{f.canal === "WHATSAPP" ? (
+                      <>
+                        <span className="pill wa-canal">WhatsApp</span> {(f.whatsapp?.contactos.length ? f.whatsapp.contactos : f.whatsapp?.mensajes || []).map((x) => x.quien).join(" y ")}
+                        {f.estado !== "ENVIADO" && f.destinatarios.length > 0 && <div className="muted correo-cuando">correo solo si no le llega</div>}
+                      </>
+                    ) : f.destinatarios.length
                       ? f.destinatarios.map((x) => x.email).join(", ")
-                      : <span className="pill no">sin correo</span>}{f.idioma === "EN" && <span className="pill gris">EN</span>}
-                      {f.whatsapp?.contactos.length > 0 && <div className="muted correo-cuando">y WhatsApp de {f.whatsapp.contactos.map((x) => x.quien).join(" y ")}</div>}</td>
+                      : <span className="pill no">{f.canal === "" && f.estado !== "ENVIADO" ? "sin correo ni WhatsApp" : "sin correo"}</span>}{f.idioma === "EN" && <span className="pill gris">EN</span>}
+                      {f.canal !== "WHATSAPP" && f.whatsapp?.contactos.length > 0 && <div className="muted correo-cuando">y WhatsApp de {f.whatsapp.contactos.map((x) => x.quien).join(" y ")}</div>}</td>
                     <td data-label="Estado">
                       <span className={`pill ${ESTADO_CLASS[f.estado]}`}>{f.estado === "VALIDADO" && f.envio_error ? "No salió" : f.estado_display}</span>
                       <div className="muted correo-cuando">

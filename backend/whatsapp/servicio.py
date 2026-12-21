@@ -5,12 +5,17 @@ El informe y el calendario salen por WhatsApp cuando salen por correo, con el
 mismo PDF y a quien haya dado permiso, si están encendidos (cada uno tiene su
 interruptor en los ajustes): se apuntan en la cola y el programador
 los manda en el minuto siguiente, nunca entre las 22:00 y las 8:00. Que
-WhatsApp falle no afecta al correo, que ya ha salido."""
+WhatsApp falle no afecta al correo, que ya ha salido.
+
+Desde el 21/12/2026, el calendario de alto rendimiento sale solo por WhatsApp
+si la familia lo tiene, y por correo si no lo tiene o si no le llega a nadie
+(`torneos.mensual.enviar` y `_respaldo`)."""
 import logging
 import re
 import unicodedata
 from datetime import datetime, time, timedelta
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -20,7 +25,7 @@ from scheduling.corte import cerrado
 
 from . import meta, plantillas, voz
 from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Recibido
-from .telefonos import bonito
+from .telefonos import bonito, sugerido
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +36,8 @@ REPETIDO = timedelta(minutes=2)  # un segundo clic no lo manda dos veces
 VENTANA = timedelta(hours=24)
 POR_MINUTO = 40
 E, T = Mensaje.Estado, Mensaje.Tipo
-CON_CALENDARIO = {plantillas.CALENDARIO.nombre, plantillas.CALENDARIO_ACTUALIZADO.nombre}
+CON_CALENDARIO = {plantillas.CALENDARIO.nombre, plantillas.CALENDARIO_JUGADOR.nombre,
+                  plantillas.CALENDARIO_ACTUALIZADO.nombre}
 
 
 class WhatsAppError(Exception):
@@ -60,15 +66,39 @@ def salen(tipo):
     return a.envia_informes if tipo == T.INFORME else a.envia_calendarios
 
 
-def a_moviles(jugador, tipo):
+def a_moviles(jugador, tipo, a_todos=False):
     """Los móviles a los que van sus informes o sus calendarios: los de los
     padres, el del jugador o todos, según lo elegido en su ficha (18/12/2026)."""
+    if a_todos:  # un envío a todos, diga lo que diga la ficha (23/12/2026)
+        return list(jugador.contactos_whatsapp.all())
     de = envios.quienes(jugador, envios.INFORMES if tipo == T.INFORME else envios.CALENDARIOS)
     return [c for c in jugador.contactos_whatsapp.all() if c.de in de]
 
 
-def contactos_de(jugador, tipo):
-    return [c for c in a_moviles(jugador, tipo) if c.recibe]
+def contactos_de(jugador, tipo, a_todos=False):
+    return [c for c in a_moviles(jugador, tipo, a_todos) if c.recibe]
+
+
+def es_del_jugador(contacto):
+    """Si ese móvil lo lee el propio jugador: está dado de alta como suyo o es
+    el que tiene como suyo en la ficha (aunque también sea el de los padres)."""
+    return contacto.de == Contacto.De.JUGADOR or (
+        contacto.telefono == sugerido(contacto.jugador.telefono_jugador))
+
+
+def aprobada(plantilla, idioma):
+    """Si Meta ya deja mandar esa plantilla. Se pregunta como mucho cada minuto;
+    si no contesta, que no."""
+    clave = f"whatsapp-aprobada-{plantilla.nombre}-{idioma}"
+    ok = cache.get(clave)
+    if ok is None:
+        try:
+            p = meta.plantillas().get((plantilla.nombre, plantillas.IDIOMA_META[idioma])) or {}
+        except meta.MetaError:
+            p = {}
+        ok = p.get("status") == "APPROVED"
+        cache.set(clave, ok, 60)
+    return ok
 
 
 def cuando_toca(ahora=None):
@@ -80,22 +110,25 @@ def cuando_toca(ahora=None):
     return timezone.make_aware(datetime.combine(dia, SILENCIO_HASTA))
 
 
-def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, una_vez_desde=None, **origen):
+def _encolar(tipo, plantilla, jugador, idioma, variables, usuario, una_vez_desde=None, a_todos=False,
+             al_jugador=None, **origen):
     """Un mensaje por cada móvil con permiso. Devuelve los creados.
+    `al_jugador`: (plantilla, variables) para el móvil del propio jugador.
     `una_vez_desde`: a quien ya se le mandó (de verdad) desde ese momento, no
     se le repite."""
     if not salen(tipo):
         return []
     nuevos = []
-    for c in contactos_de(jugador, tipo):
+    for c in contactos_de(jugador, tipo, a_todos):
+        p, v = al_jugador if al_jugador and es_del_jugador(c) else (plantilla, variables)
         ya = Mensaje.objects.filter(tipo=tipo, telefono=c.telefono, **origen).exclude(estado__in=[E.FALLIDO, E.ANULADO])
         if ya.filter(creado_en__gte=timezone.now() - REPETIDO).exists():
             continue
         if una_vez_desde and ya.exclude(estado=E.SIMULADO).filter(creado_en__gte=una_vez_desde).exists():
             continue
         nuevos.append(Mensaje.objects.create(
-            tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.nombre, plantilla=plantilla.nombre,
-            idioma=idioma, variables=variables, texto=plantilla.texto(idioma, variables),
+            tipo=tipo, jugador=jugador, telefono=c.telefono, quien=c.nombre, plantilla=p.nombre,
+            idioma=idioma, variables=v, texto=p.texto(idioma, v),
             salir_desde=cuando_toca(), creado_por=usuario, **origen))
     for x in origen.values():
         # Venía precargado de antes de enviarlo: que la pantalla vea estos.
@@ -174,6 +207,19 @@ def calendario_enviado(correo):
     plantilla, idioma, variables = _de_calendario(correo)
     return _encolar(T.CALENDARIO, plantilla, correo.jugador, idioma, variables, correo.validado_por,
                     correo_torneos=correo)
+
+
+@_sin_romper
+def calendario_por_whatsapp(correo):
+    """Alto rendimiento (21/12/2026): el calendario sale por WhatsApp en vez de
+    por correo. Devuelve los mensajes apuntados; ninguno, y va por correo.
+    Al jugador se le habla de «tu calendario» (23/12/2026) en cuanto Meta
+    apruebe ese texto; mientras, el de siempre."""
+    plantilla, idioma, variables = _de_calendario(correo)
+    suyo = plantillas.CALENDARIO_JUGADOR
+    al_jugador = ((suyo, variables[1:]) if plantilla is plantillas.CALENDARIO and aprobada(suyo, idioma) else None)
+    return _encolar(T.CALENDARIO, plantilla, correo.jugador, idioma, variables, correo.validado_por,
+                    a_todos=correo.a_todos, al_jugador=al_jugador, correo_torneos=correo)
 
 
 # ---------------------------------------------------------------- salir
@@ -266,7 +312,7 @@ def despachar(m, subidos=None, calendario=None):
         if suyo is None:
             # Se dio de baja o se quitó el móvil mientras esperaba.
             return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
-        if suyo.pk not in {c.pk for c in a_moviles(m.jugador, m.tipo)}:
+        if suyo.pk not in {c.pk for c in a_moviles(m.jugador, m.tipo, bool(m.correo_torneos_id and m.correo_torneos.a_todos))}:
             return _cerrar(m, E.ANULADO, "En la ficha del jugador se ha elegido enviarlo a otra persona.")
     if m.tipo in (T.INFORME, T.CALENDARIO) and not salen(m.tipo):
         # Se apagó mientras esperaba.
@@ -320,31 +366,50 @@ def despachar(m, subidos=None, calendario=None):
 def _cerrar(m, estado, error=""):
     m.estado, m.error = estado, error[:300]
     m.save(update_fields=["estado", "error"])
+    if estado in (E.ANULADO, E.SIMULADO):
+        _respaldo(m)
     return m
 
 
 def _fallo(m, texto, codigo=""):
     m.estado, m.error, m.codigo_error = E.FALLIDO, texto[:300], str(codigo)[:20]
     m.save(update_fields=["estado", "error", "codigo_error"])
-    _avisar_fallo(m)
+    _avisar_fallo(m, _respaldo(m))
     return m
 
 
-def _avisar_fallo(m):
-    """A quien lo mandó. El correo ya salió, así que es para que lo sepa."""
+def _respaldo(m):
+    """Alto rendimiento (21/12/2026): si el calendario que salió solo por
+    WhatsApp no le llega a nadie de la familia, sale por correo en el minuto
+    siguiente. Devuelve si es así."""
+    if m.tipo != T.CALENDARIO or not m.correo_torneos_id:
+        return False
+    from torneos import mensual
+
+    return mensual.por_correo_si_no_llega(m.correo_torneos)
+
+
+def _avisar_fallo(m, por_correo=False):
+    """A quien lo mandó, para que lo sepa: el correo ya salió o sale ahora."""
     if m.creado_por_id is None or m.tipo not in (T.INFORME, T.CALENDARIO):
         return
     from academy.models import Aviso
+    from torneos.models import CorreoTorneos
 
     que = "el informe" if m.tipo == T.INFORME else "el calendario de torneos"
-    correo = "Por correo sí ha salido."
-    if m.informe_id and m.informe.enviado_canal == "WHATSAPP":
+    if por_correo:
+        luego = "Sale ahora por correo en su lugar."
+    elif m.correo_torneos_id and m.correo_torneos.canal == CorreoTorneos.Canal.WHATSAPP:
+        luego = "Le sigue saliendo al otro móvil de la familia."
+    elif m.informe_id and m.informe.enviado_canal == "WHATSAPP":
         # Salió solo por WhatsApp (21/12/2026): no le ha llegado por ningún sitio.
-        correo = "Solo se mandó por WhatsApp: vuelve a probar o envíalo por correo desde el informe."
+        luego = "Solo se mandó por WhatsApp: vuelve a probar o envíalo por correo desde el informe."
+    else:
+        luego = "Por correo sí ha salido."
     Aviso.objects.create(
         usuario=m.creado_por, tipo=Aviso.Tipo.GENERAL,
         titulo=f"No ha llegado el WhatsApp de {m.jugador.nombre}"[:160],
-        mensaje=f"Era {que}, para {m.quien or 'la familia'} ({bonito(m.telefono)}). {m.error} {correo}")
+        mensaje=f"Era {que}, para {m.quien or 'la familia'} ({bonito(m.telefono)}). {m.error} {luego}")
 
 
 def despachar_pendientes(ahora=None):
@@ -410,7 +475,7 @@ def enviar_prueba(telefono, plantilla, idioma, usuario):
         raise WhatsAppError("Elige el mensaje que quieres probar.")
     variables = p.ejemplo[idioma]
     if p.nombre in CON_CALENDARIO:
-        variables = [variables[0], _meses_de_muestra(idioma)[2]]
+        variables = [*variables[:-1], _meses_de_muestra(idioma)[2]]
     m = Mensaje.objects.create(tipo=T.PRUEBA, telefono=telefono, quien="Prueba", plantilla=p.nombre, idioma=idioma,
                                variables=variables, texto=p.texto(idioma, variables), creado_por=usuario)
     return despachar(m)

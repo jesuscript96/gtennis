@@ -237,7 +237,7 @@ class CorreoMensualTests(Base):
         c = CorreoTorneos.objects.get(jugador=self.leo)
         r = self.api(self.u_santi).post("/api/torneos-correos/validar/", {"ids": [c.id]}, format="json")
         self.assertEqual(r.status_code, 400)
-        self.assertIn("no tiene correo", r.data["detail"])
+        self.assertIn("ni correo de la familia", r.data["detail"])
         r = self.api(self.u_santi).post("/api/torneos-correos/validar/",
                                         {"ids": [c.id], "destinatarios": [{"email": "no-vale"}]}, format="json")
         self.assertEqual(r.status_code, 400)

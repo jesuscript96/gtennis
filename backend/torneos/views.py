@@ -920,6 +920,12 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
     def _wa(self):
         return salen_por_whatsapp("CALENDARIO")
 
+    @cached_property
+    def _ajustes_wa(self):
+        from whatsapp.models import Ajustes
+
+        return Ajustes.actuales()
+
     def _fila(self, c):
         r = mensual.resumen_de(c)
         pendiente = c.estado == CorreoTorneos.Estado.PENDIENTE
@@ -930,6 +936,8 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "idioma": mensual.idioma_de(c.jugador) if pendiente else c.idioma,
             "destinatarios": mensual.destinatarios_de(c.jugador) if pendiente else c.destinatarios,
             "calendarios_a": c.jugador.calendarios_a,
+            # Por dónde sale o ha salido (21/12/2026): WHATSAPP, CORREO o «» (no tiene ninguno).
+            "canal": mensual.canal_de(c, self._ajustes_wa),
             "n_torneos": r["total"], "por_confirmar": r["por_confirmar"],
             "inscripciones_abiertas": r["inscripciones_abiertas"], "proximo_cierre": r["proximo_cierre"],
             "validado_por_nombre": nombre_de(c.validado_por), "validado_en": c.validado_en,
@@ -937,7 +945,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             "puede_validar": mensual.puede_validar(self.request.user, c),
             "de_grupo": c.envio_id is not None,
             # A quién le llega además por WhatsApp y cómo ha ido (15/12/2026).
-            "whatsapp": whatsapp_de(c.mensajes_whatsapp.all(), a_moviles(c.jugador, "CALENDARIO"),
+            "whatsapp": whatsapp_de(c.mensajes_whatsapp.all(), a_moviles(c.jugador, "CALENDARIO", c.a_todos),
                                     encendido=self._wa),
         }
 
@@ -952,7 +960,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
 
         mes = _mes(request.query_params.get("mes"))
         qs = (mensual.visibles(request.user).filter(mes=mes, envio__isnull=True)
-              .select_related("jugador__entrenador_responsable", "validado_por__entrenador")
+              .select_related("jugador__entrenador_responsable", "jugador__escuela", "validado_por__entrenador")
               .prefetch_related("jugador__cogestores", "jugador__contactos_whatsapp", "mensajes_whatsapp")
               .order_by("jugador__nombre"))
         normas = NormasTorneos.actuales()
@@ -1016,10 +1024,14 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
         """Mandar el calendario a las familias de un grupo cuando se quiera
         (11/12/2026, Sergio: «si hacen algún cambio»). GET: los grupos a los
         que puede mandar, a quién le llegaría el de `?grupo=` y los últimos
-        envíos. POST {grupo}: lo manda (sale en el minuto siguiente)."""
+        envíos. POST {grupo}: lo manda (sale en el minuto siguiente); con
+        `a_todos`, a los padres y al jugador aunque la ficha diga otra cosa, y
+        con `actualizacion` false, sin decir que hay cambios."""
         if request.method == "POST":
             clave = str(request.data.get("grupo") or "")
-            envio, n, sin_correo = self._responder(mensual.mandar_al_grupo, request.user, clave)
+            envio, n, sin_correo = self._responder(mensual.mandar_al_grupo, request.user, clave,
+                                                   request.data.get("a_todos") is True,
+                                                   request.data.get("actualizacion") is not False)
             return Response({"envio": envio.id, "grupo_nombre": envio.grupo_nombre, "n": n,
                              "sin_correo": sin_correo})
         clave = request.query_params.get("grupo") or ""
@@ -1027,8 +1039,12 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
         _, desde, hasta = mensual.tramo_de_hoy()
         elegido = None
         if clave in grupos_:
-            filas = [{"jugador": j.id, "nombre": j.nombre, "idioma": mensual.idioma_de(j),
-                      "destinatarios": mensual.destinatarios_de(j)} for j in grupos_[clave]["jugadores"]]
+            filas = []
+            for j in grupos_[clave]["jugadores"]:
+                para = mensual.destinatarios_de(j)
+                filas.append({"jugador": j.id, "nombre": j.nombre, "idioma": mensual.idioma_de(j),
+                              "destinatarios": para,
+                              "canal": mensual.canal_previsto(j, para, self._ajustes_wa)})
             elegido = {"grupo": clave, "nombre": grupos_[clave]["nombre"], "jugadores": filas}
         return Response({
             "meses": pdf_mod.lista_meses(mensual.meses_del_tramo(desde, hasta)), "desde": desde, "hasta": hasta,
@@ -1066,6 +1082,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
             # El del día 1 de este mes sigue por validar: son dos correos distintos.
             "mes_por_validar": correo.mes if pendiente else None,
             "whatsapp": whatsapp_de([], a_moviles(j, "CALENDARIO"), encendido=self._wa),
+            "canal": mensual.canal_previsto(j, correo.destinatarios, self._ajustes_wa),
             "correo_activo": correo_configurado(), "calendarios_a": j.calendarios_a,
         })
 
@@ -1076,7 +1093,7 @@ class CorreoTorneosViewSet(viewsets.ViewSet):
         envios = list(EnvioGrupo.objects.filter(correos__in=visibles).distinct()
                       .select_related("creado_por").order_by("-creado_en")[:cuantos])
         por = {e.id: [] for e in envios}
-        for c in (visibles.filter(envio__in=envios).select_related("jugador__entrenador_responsable")
+        for c in (visibles.filter(envio__in=envios).select_related("jugador__entrenador_responsable", "jugador__escuela")
                   .prefetch_related("jugador__contactos_whatsapp", "mensajes_whatsapp").order_by("jugador__nombre")):
             por[c.envio_id].append(self._fila(c))
         out = []

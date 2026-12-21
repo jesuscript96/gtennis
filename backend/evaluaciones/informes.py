@@ -55,19 +55,20 @@ def idioma_familia(jugador, defecto="ES"):
 AL_JUGADOR = "Jugador"  # el «quién» del correo del propio jugador
 
 
-def destinatarios_propuestos(jugador, que=envios.INFORMES):
+def destinatarios_propuestos(jugador, que=envios.INFORMES, a_todos=False):
     """A qué correos va `que` (informes o calendarios): los de los padres, el
     del jugador o todos, según lo elegido en su ficha (18/12/2026). Si al
-    elegido le falta el correo no se manda a otro: sale como que falta."""
+    elegido le falta el correo no se manda a otro: sale como que falta.
+    `a_todos`: a unos y a otro, diga lo que diga la ficha."""
     datos = getattr(jugador, "datos_informe", None)
     out = []
-    if envios.a_padres(jugador, que):
+    if a_todos or envios.a_padres(jugador, que):
         if jugador.email:
             out.append({"email": jugador.email, "quien": (datos.quien_1 if datos else "") or "Familia"})
         if datos and datos.email_2:
             out.append({"email": datos.email_2, "quien": datos.quien_2 or "Familia"})
     suyo = jugador.email_jugador
-    if envios.al_jugador(jugador, que) and suyo and suyo.lower() not in {d["email"].lower() for d in out}:
+    if (a_todos or envios.al_jugador(jugador, que)) and suyo and suyo.lower() not in {d["email"].lower() for d in out}:
         out.append({"email": suyo, "quien": AL_JUGADOR})
     return out
 

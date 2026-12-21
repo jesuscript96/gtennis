@@ -2533,6 +2533,8 @@ table.res-tabla td.res-notas { white-space: normal; font-size: 12px; color: var(
 .wa-error { color: var(--st-ausencia); font-size: 12px; }
 .wa-estado { font-size: 13px; display: grid; gap: 5px; margin: 8px 0 12px; }
 .pill.wa { margin-left: 0; white-space: nowrap; }
+/* Calendario de alto rendimiento que va por WhatsApp (21/12/2026). */
+.pill.wa-canal { background: #e4efe7; color: #2e6f4e; white-space: nowrap; }
 .wa-ver { font-size: 14px; padding: 0; }
 .wa-texto { white-space: pre-wrap; font-family: inherit; font-size: 13px; background: var(--surface-2); border-radius: 9px; padding: 10px 12px; margin: 8px 0 0; max-width: 460px; }
 .wa-recibidos { padding: 14px 18px; margin-bottom: 18px; }

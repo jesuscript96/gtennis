@@ -1,7 +1,9 @@
 "use client";
 
 // Junto a un informe o un calendario, si le llega también por WhatsApp y cómo
-// ha ido (15/12/2026). Con el correo no cambia nada: esto va además.
+// ha ido (15/12/2026). Con el correo no cambia nada: esto va además. Salvo el
+// calendario de alto rendimiento (21/12/2026, `canal` WHATSAPP): va solo por
+// WhatsApp y el correo sale únicamente si no le llega.
 export const ESTADO_WA = {
   PENDIENTE: "pend", ENVIANDO: "pend", ENVIADO: "gris", ENTREGADO: "ok", LEIDO: "ok",
   FALLIDO: "no", SIMULADO: "gris", ANULADO: "gris",
@@ -20,13 +22,16 @@ export function PildoraWa({ m }) {
 
 /** Una línea por móvil: a quién le ha llegado. Sin móviles con permiso ni mensajes, nada.
  * `tambien`: false si no hay correo (21/12/2026), y entonces solo va por WhatsApp. */
-export default function EstadoWhatsApp({ w, enviado, tambien = true }) {
+export default function EstadoWhatsApp({ w, enviado, canal, tambien = true }) {
   if (!w || (!w.mensajes.length && !w.contactos.length)) return null;
   if (!w.mensajes.length) {
     if (enviado) return null;
+    const a = w.contactos.map((c) => `${c.quien}${c.telefono ? ` (${c.telefono})` : ""}`).join(" y ");
     return (
       <p className="eval-nota">
-        {tambien ? "También le llegará" : "Le llega"} por WhatsApp a {w.contactos.map((c) => `${c.quien}${c.telefono ? ` (${c.telefono})` : ""}`).join(" y ")}.
+        {canal === "WHATSAPP"
+          ? <>Le llegará por WhatsApp a {a}. Por correo, solo si no le llega.</>
+          : <>{tambien ? "También le llegará" : "Le llega"} por WhatsApp a {a}.</>}
       </p>
     );
   }

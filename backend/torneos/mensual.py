@@ -18,6 +18,11 @@ una sola familia, desde la página del jugador, entrene ahora o esté de baja
 Destinatarios e idioma, los mismos que los informes: el correo de la ficha y
 el segundo de «Datos de la familia»; si la familia es de inglés, en inglés.
 Las respuestas van a gestion@ y a su head coach.
+
+Por dónde (21/12/2026): en alto rendimiento, por WhatsApp a los móviles de la
+familia con permiso, con el mismo PDF, y solo por ahí; si no tiene ninguno, o
+si el WhatsApp no le llega a nadie (falla, o en un día Meta no dice que se haya
+entregado), por correo. En Competición de tardes, por correo como siempre.
 """
 import logging
 from datetime import date, timedelta
@@ -160,10 +165,77 @@ def idioma_de(jugador):
     return idioma_familia(jugador)
 
 
-def destinatarios_de(jugador):
+def destinatarios_de(jugador, a_todos=False):
     from evaluaciones.informes import destinatarios_propuestos
 
-    return destinatarios_propuestos(jugador, envios.CALENDARIOS)
+    return destinatarios_propuestos(jugador, envios.CALENDARIOS, a_todos)
+
+
+def es_del_jugador(jugador, destinatario):
+    """Si ese correo lo lee el propio jugador: va marcado como suyo o, siendo
+    mayor de edad, es el que tiene como suyo en la ficha."""
+    from evaluaciones.informes import AL_JUGADOR
+
+    if destinatario.get("quien") == AL_JUGADOR:
+        return True
+    suyo = (jugador.email_jugador or "").lower()
+    return bool(suyo) and destinatario["email"].lower() == suyo and (jugador.edad or 0) >= 18
+
+
+# ---------------------------------------------------------------- por dónde sale
+
+# Si en un día Meta no ha dicho que el WhatsApp le haya llegado a nadie, por correo.
+SIN_ENTREGAR = timedelta(hours=24)
+
+
+def moviles_para(jugador, ajustes=None, a_todos=False):
+    """Alto rendimiento (21/12/2026): los móviles a los que el calendario le
+    llegaría de verdad por WhatsApp. Vacío en Competición de tardes, si la
+    familia no tiene móvil con permiso, si los calendarios por WhatsApp están
+    apagados o si WhatsApp no está en «Activo» para esos números: entonces va
+    por correo."""
+    from whatsapp import servicio
+    from whatsapp.models import Ajustes, Mensaje
+
+    from .serializers import es_de_tardes
+
+    if es_de_tardes(jugador):
+        return []
+    ajustes = ajustes or Ajustes.actuales()
+    if not ajustes.envia_calendarios:
+        return []
+    return [c for c in servicio.contactos_de(jugador, Mensaje.Tipo.CALENDARIO, a_todos)
+            if servicio.sale_de_verdad(c.telefono, ajustes)]
+
+
+def canal_previsto(jugador, destinatarios=None, ajustes=None):
+    """Por dónde le saldría hoy: WHATSAPP, CORREO o «» (no tiene ni lo uno ni
+    lo otro). `destinatarios`: los correos ya elegidos; si no, los de la ficha."""
+    if moviles_para(jugador, ajustes):
+        return CorreoTorneos.Canal.WHATSAPP
+    if destinatarios is None:
+        destinatarios = destinatarios_de(jugador)
+    return CorreoTorneos.Canal.CORREO if destinatarios else ""
+
+
+def canal_de(correo, ajustes=None):
+    """Por dónde ha salido `correo` o, si aún no, por dónde saldría."""
+    E_ = CorreoTorneos.Estado
+    if correo.estado == E_.ENVIADO:
+        return correo.canal or CorreoTorneos.Canal.CORREO
+    if correo.estado == E_.DESCARTADO:
+        return ""
+    if correo.canal == CorreoTorneos.Canal.CORREO:  # no le llegó el WhatsApp: sale por correo
+        return correo.canal
+    return canal_previsto(correo.jugador, correo.destinatarios if correo.estado == E_.VALIDADO else None, ajustes)
+
+
+def falta_contacto(jugador):
+    """Qué le falta para que le llegue, para decirlo en un aviso."""
+    from .serializers import es_de_tardes
+
+    correo = envios.falta_correo(jugador, envios.CALENDARIOS)
+    return correo if es_de_tardes(jugador) else f"WhatsApp con permiso ni {correo}"
 
 
 def normas(idioma):
@@ -205,6 +277,8 @@ TEXTOS = {
         "hola": "Hola:",
         "intro": "Estos son los torneos de {meses} a los que está apuntado {nombre}.",
         "intro_act": "Os mandamos actualizado el calendario de los torneos de {meses} a los que está apuntado {nombre}.",
+        "intro_jug": "Estos son tus torneos de {meses}.",
+        "intro_act_jug": "Te mandamos actualizado el calendario de tus torneos de {meses}.",
         "intro_pend": "Los marcados «Por confirmar» aún los está revisando el club; os avisaremos si cambia algo.",
         "inscripcion": "Fijaos en la fecha de inscripción de cada torneo: las que siguen abiertas van destacadas.",
         "adjunto": "Os adjuntamos también el calendario en PDF.",
@@ -216,6 +290,8 @@ TEXTOS = {
         "hola": "Hello,",
         "intro": "These are the tournaments in {meses} that {nombre} is entered in.",
         "intro_act": "Here is the updated calendar of the tournaments in {meses} that {nombre} is entered in.",
+        "intro_jug": "These are your tournaments in {meses}.",
+        "intro_act_jug": "Here is the updated calendar of your tournaments in {meses}.",
         "intro_pend": "Those marked “To be confirmed” are still being reviewed by the club; we will let you know if anything changes.",
         "inscripcion": "Please check the entry deadlines: the ones still open are highlighted.",
         "adjunto": "The calendar is also attached as a PDF.",
@@ -223,6 +299,23 @@ TEXTOS = {
         "firma": "Kind regards,\nSports management · G Tenis",
         "lugar": "Venue", "fechas": "Dates",
     },
+}
+
+
+# Al propio jugador, de tú (23/12/2026). Lo demás, igual que a los padres.
+ASUNTO_JUGADOR = {"ES": "Tus torneos de {meses} · G Tenis", "EN": "Your tournaments in {meses} · G Tenis"}
+ASUNTO_ACTUALIZADO_JUGADOR = {
+    "ES": "Calendario actualizado · Tus torneos de {meses} · G Tenis",
+    "EN": "Updated calendar · Your tournaments in {meses} · G Tenis",
+}
+TEXTOS_JUGADOR = {
+    "ES": {
+        "intro_pend": "Los marcados «Por confirmar» aún los está revisando el club; te avisaremos si cambia algo.",
+        "inscripcion": "Fíjate en la fecha de inscripción de cada torneo: las que siguen abiertas van destacadas.",
+        "adjunto": "Te adjuntamos también el calendario en PDF.",
+        "dudas": "Si tienes cualquier duda, responde a este correo: le llegará a tu head coach y a la dirección deportiva.",
+    },
+    "EN": {"dudas": "If you have any questions, just reply to this email: it will reach your head coach and our sports management team."},
 }
 
 
@@ -235,17 +328,22 @@ def _meses(c, idioma):
     return pdf.lista_meses(meses_del_tramo(desde, hasta), idioma)
 
 
-def mensaje(correo):
-    """(asunto, texto, html) del correo, sin enviarlo. El PDF va aparte (`pdf_de`)."""
+def mensaje(correo, al_jugador=False):
+    """(asunto, texto, html) del correo, sin enviarlo: el de los padres o el del
+    propio jugador. El PDF va aparte (`pdf_de`)."""
     c = contenido(correo)
     idioma = c.get("idioma") or "ES"
     meses = _meses(c, idioma)
     nombre = c["jugador"]["nombre"]
-    tx = TEXTOS[idioma]
+    tx = {**TEXTOS[idioma], **(TEXTOS_JUGADOR[idioma] if al_jugador else {})}
     t = pdf.textos(idioma)
     r = resumen(c["torneos"])
     act = bool(c.get("actualizacion"))
-    asunto = (ASUNTO_ACTUALIZADO if act else ASUNTO)[idioma].format(meses=meses, nombre=nombre)
+    if al_jugador:
+        asuntos = ASUNTO_ACTUALIZADO_JUGADOR if act else ASUNTO_JUGADOR
+    else:
+        asuntos = ASUNTO_ACTUALIZADO if act else ASUNTO
+    asunto = asuntos[idioma].format(meses=meses, nombre=nombre)
     hoy = date.today()
     filas = []
     for f in c["torneos"]:
@@ -262,7 +360,7 @@ def mensaje(correo):
         })
     datos = {
         "tx": tx, "t": t, "asunto": asunto, "torneos": filas,
-        "intro": tx["intro_act" if act else "intro"].format(meses=meses, nombre=nombre),
+        "intro": tx[("intro_act" if act else "intro") + ("_jug" if al_jugador else "")].format(meses=meses, nombre=nombre),
         "hay_pendientes": r["por_confirmar"] > 0, "hay_abiertas": r["inscripciones_abiertas"] > 0,
         "normas": pdf.normas_en_parrafos(c.get("normas") or ""), "firma": tx["firma"].split("\n"),
     }
@@ -400,8 +498,8 @@ def validar(correo, usuario, destinatarios=None):
     if not puede_validar(usuario, correo):
         raise CorreoError(f"{correo.jugador.nombre} no es de tu grupo: lo valida su head coach o dirección.")
     destinatarios = _para(correo.jugador, destinatarios)
-    if not destinatarios:
-        raise CorreoError(f"{correo.jugador.nombre} no tiene {envios.falta_correo(correo.jugador, envios.CALENDARIOS)}: "
+    if not destinatarios and not moviles_para(correo.jugador):
+        raise CorreoError(f"{correo.jugador.nombre} no tiene {falta_contacto(correo.jugador)}: "
                           "añádelo antes de validar.")
     c = contenido(correo)
     if not c["torneos"]:
@@ -413,6 +511,7 @@ def validar(correo, usuario, destinatarios=None):
     correo.validado_por = usuario
     correo.validado_en = timezone.now()
     correo.envio_error = ""
+    correo.canal = ""
     correo.save()
     return correo
 
@@ -442,7 +541,8 @@ def recuperar(correo, usuario):
     correo.contenido = {}
     correo.validado_por, correo.validado_en = None, None
     correo.envio_error = ""
-    correo.save(update_fields=["estado", "contenido", "validado_por", "validado_en", "envio_error"])
+    correo.canal = ""
+    correo.save(update_fields=["estado", "contenido", "validado_por", "validado_en", "envio_error", "canal"])
     return correo
 
 
@@ -471,37 +571,120 @@ def responder_a(jugador):
 
 
 def enviar(correo):
+    """Lo saca: en alto rendimiento, por WhatsApp si la familia lo tiene (y
+    solo por ahí); si no, por correo. Ver el principio del módulo."""
+    if correo.estado != CorreoTorneos.Estado.VALIDADO:
+        raise CorreoError("Solo salen los correos validados.")
+    if correo.canal != CorreoTorneos.Canal.CORREO and _por_whatsapp(correo):
+        return correo
+    return _por_correo(correo)
+
+
+def _por_whatsapp(correo):
+    """Lo deja en la cola de WhatsApp (sale con el programador, nunca de 22:00
+    a 8:00) y lo da por enviado. False si no tiene a quién."""
+    from whatsapp.servicio import calendario_por_whatsapp
+
+    if not moviles_para(correo.jugador, a_todos=correo.a_todos) or not calendario_por_whatsapp(correo):
+        return False
+    correo.estado, correo.canal = CorreoTorneos.Estado.ENVIADO, CorreoTorneos.Canal.WHATSAPP
+    correo.enviado_en, correo.envio_error = timezone.now(), ""
+    correo.save(update_fields=["estado", "canal", "enviado_en", "envio_error"])
+    return True
+
+
+def _por_correo(correo):
     from django.conf import settings
     from django.core.mail import EmailMultiAlternatives
 
     from evaluaciones.informes import correo_configurado
 
-    if correo.estado != CorreoTorneos.Estado.VALIDADO:
-        raise CorreoError("Solo salen los correos validados.")
+    from .serializers import es_de_tardes
+
     if not correo_configurado():
         raise CorreoError("El envío por correo aún no está configurado en el servidor.")
-    para = [d["email"] for d in correo.destinatarios if d.get("email")]
+    para = [d for d in correo.destinatarios if d.get("email")]
+    if not para:
+        # Alto rendimiento: no tenía correo y el WhatsApp no le ha llegado. Se
+        # apunta el motivo para no intentarlo (ni avisar) cada minuto.
+        correo.envio_error = (f"No le ha llegado por WhatsApp y no tiene "
+                              f"{envios.falta_correo(correo.jugador, envios.CALENDARIOS)}.")
+        correo.save(update_fields=["envio_error"])
+        raise CorreoError(correo.envio_error)
     try:
-        asunto, texto, html = mensaje(correo)
-        m = EmailMultiAlternatives(asunto, texto, settings.DEFAULT_FROM_EMAIL, para,
-                                   reply_to=responder_a(correo.jugador))
-        m.attach_alternative(html, "text/html")
         nombre_pdf, contenido_pdf = pdf_de(correo)
-        m.attach(nombre_pdf, contenido_pdf, "application/pdf")
-        m.send(fail_silently=False)
+        mensajes = []
+        for suyo in (False, True):  # uno a los padres y otro, de tú, al jugador
+            quienes = [d["email"] for d in para if es_del_jugador(correo.jugador, d) is suyo]
+            if not quienes:
+                continue
+            asunto, texto, html = mensaje(correo, al_jugador=suyo)
+            m = EmailMultiAlternatives(asunto, texto, settings.DEFAULT_FROM_EMAIL, quienes,
+                                       reply_to=responder_a(correo.jugador))
+            m.attach_alternative(html, "text/html")
+            m.attach(nombre_pdf, contenido_pdf, "application/pdf")
+            mensajes.append(m)
+        for m in mensajes:
+            m.send(fail_silently=False)
     except Exception as e:  # noqa: BLE001 — se guarda el motivo y se avisa
         log.warning("No sale el correo de torneos de %s", correo.jugador, exc_info=True)
         correo.envio_error = str(e)[:300] or e.__class__.__name__
         correo.save(update_fields=["envio_error"])
         raise CorreoError(f"No se ha podido enviar: {e}")
-    correo.estado = CorreoTorneos.Estado.ENVIADO
+    correo.estado, correo.canal = CorreoTorneos.Estado.ENVIADO, CorreoTorneos.Canal.CORREO
     correo.enviado_en = timezone.now()
     correo.envio_error = ""
-    correo.save(update_fields=["estado", "enviado_en", "envio_error"])
-    # Y por WhatsApp a quien haya dado permiso (15/12/2026).
-    from whatsapp.servicio import calendario_enviado
-    calendario_enviado(correo)
+    correo.save(update_fields=["estado", "canal", "enviado_en", "envio_error"])
+    if es_de_tardes(correo.jugador):
+        # Competición de tardes: además por WhatsApp a quien haya dado permiso
+        # (15/12/2026). En alto rendimiento, si ha ido por correo es porque el
+        # WhatsApp no tenía a quién o no llegó.
+        from whatsapp.servicio import calendario_enviado
+        calendario_enviado(correo)
     return correo
+
+
+def por_correo_si_no_llega(correo):
+    """Salió por WhatsApp y no le ha llegado a nadie de la familia (falló, se
+    anuló o se quedó en simulación): vuelve a «saliendo», ahora por correo, y
+    el programador lo manda en el minuto siguiente. Devuelve si lo ha hecho."""
+    from whatsapp.models import Mensaje
+
+    E_ = Mensaje.Estado
+    with transaction.atomic():
+        c = CorreoTorneos.objects.select_for_update().filter(
+            pk=correo.pk, estado=CorreoTorneos.Estado.ENVIADO, canal=CorreoTorneos.Canal.WHATSAPP).first()
+        if c is None or c.mensajes_whatsapp.exclude(estado__in=[E_.FALLIDO, E_.ANULADO, E_.SIMULADO]).exists():
+            return False
+        c.estado, c.canal, c.envio_error = CorreoTorneos.Estado.VALIDADO, CorreoTorneos.Canal.CORREO, ""
+        c.save(update_fields=["estado", "canal", "envio_error"])
+    return True
+
+
+def por_correo_los_que_no_llegan(ahora=None):
+    """Los que salieron por WhatsApp hace más de un día sin que Meta diga que
+    le han llegado a nadie de la familia (un móvil apagado, o que no acepta
+    mensajes de quien no conoce): también por correo. Solo si están conectados
+    los avisos de entrega de Meta: sin ellos nunca se sabría que ha llegado."""
+    from django.conf import settings
+
+    from whatsapp.models import Mensaje
+
+    if not (settings.WHATSAPP_APP_SECRET and settings.WHATSAPP_VERIFY_TOKEN):
+        return 0
+    limite = (ahora or timezone.now()) - SIN_ENTREGAR
+    E_ = Mensaje.Estado
+    n = 0
+    for c in (CorreoTorneos.objects.filter(estado=CorreoTorneos.Estado.ENVIADO, canal=CorreoTorneos.Canal.WHATSAPP,
+                                           enviado_en__lt=limite)
+              .exclude(mensajes_whatsapp__entregado_en__isnull=False)
+              .exclude(mensajes_whatsapp__estado__in=[E_.PENDIENTE, E_.ENVIANDO]).distinct()):
+        with transaction.atomic():
+            if CorreoTorneos.objects.filter(pk=c.pk, estado=CorreoTorneos.Estado.ENVIADO,
+                                            canal=CorreoTorneos.Canal.WHATSAPP).update(
+                    estado=CorreoTorneos.Estado.VALIDADO, canal=CorreoTorneos.Canal.CORREO, envio_error=""):
+                n += 1
+    return n
 
 
 def enviar_validados():
@@ -513,9 +696,11 @@ def enviar_validados():
 
     if not correo_configurado():
         return 0
+    # Los de WhatsApp que en un día no han llegado: vuelven a salir, por correo.
+    por_correo_los_que_no_llegan()
     enviados = 0
     for correo in (CorreoTorneos.objects.filter(estado=CorreoTorneos.Estado.VALIDADO, envio_error="")
-                   .select_related("jugador", "validado_por")):
+                   .select_related("jugador__escuela", "validado_por")):
         with transaction.atomic():
             # Que dos programadores no manden el mismo dos veces.
             fresco = CorreoTorneos.objects.select_for_update().filter(
@@ -526,7 +711,7 @@ def enviar_validados():
                 enviar(fresco)
                 enviados += 1
             except CorreoError as e:
-                _avisar([correo.validado_por], f"No ha salido el correo de torneos de {correo.jugador.nombre}",
+                _avisar([correo.validado_por], f"No ha salido el calendario de torneos de {correo.jugador.nombre}",
                         f"{e} En Torneos › Correos a familias puedes revisarlo y volver a validarlo.")
     return enviados
 
@@ -574,11 +759,12 @@ def grupos_para(user, grupo=None):
     return out
 
 
-def mandar_al_grupo(user, grupo):
+def mandar_al_grupo(user, grupo, a_todos=False, actualizacion=True):
     """Prepara, ya validado, un correo por familia del grupo con su calendario
     de hoy (lo que queda del mes y los dos siguientes); el programador los
     manda en el minuto siguiente. Devuelve (envío, cuántos, nombres sin
-    correo de la familia)."""
+    correo de la familia). `a_todos`: a los padres y al jugador, diga lo que
+    diga la ficha. `actualizacion`: si se dice que hay cambios."""
     g = grupos_para(user, grupo).get(grupo)
     if g is None:
         raise CorreoError("En ese grupo no tienes jugadores con torneos en estas fechas.")
@@ -593,19 +779,19 @@ def mandar_al_grupo(user, grupo):
     ahora = timezone.now()
     nuevos, sin_correo = [], []
     for j in g["jugadores"]:
-        para = destinatarios_de(j)
-        if not para:
+        para = destinatarios_de(j, a_todos)
+        if not para and not moviles_para(j, a_todos=a_todos):
             sin_correo.append(j.nombre)
             continue
-        c = _contenido(j, mes, actualizacion=True)
+        c = _contenido(j, mes, actualizacion=actualizacion)
         if not c["torneos"]:
             continue
         nuevos.append(CorreoTorneos(
             jugador=j, mes=mes, estado=CorreoTorneos.Estado.VALIDADO, contenido=c, idioma=c["idioma"],
-            destinatarios=para, validado_por=user, validado_en=ahora,
+            destinatarios=para, validado_por=user, validado_en=ahora, a_todos=a_todos,
         ))
     if not nuevos:
-        raise CorreoError(f"Ninguna familia de {g['nombre']} tiene correo: añádelo en sus fichas.")
+        raise CorreoError(f"Ninguna familia de {g['nombre']} tiene correo ni WhatsApp: añádelo en sus fichas.")
     with transaction.atomic():
         envio = EnvioGrupo.objects.create(grupo=grupo, grupo_nombre=g["nombre"], desde=desde, hasta=hasta,
                                           creado_por=user)
@@ -673,8 +859,8 @@ def mandar_al_jugador(user, jugador, destinatarios=None):
                               f"{timezone.localtime(reciente.validado_en):%H:%M}): espera un par de minutos para "
                               "mandarlo otra vez.")
         correo.destinatarios = _para(jugador, destinatarios)
-        if not correo.destinatarios:
-            raise CorreoError(f"{jugador.nombre} no tiene {envios.falta_correo(jugador, envios.CALENDARIOS)}: "
+        if not correo.destinatarios and not moviles_para(jugador):
+            raise CorreoError(f"{jugador.nombre} no tiene {falta_contacto(jugador)}: "
                               "escríbelo antes de mandarlo.")
         correo.envio = EnvioGrupo.objects.create(grupo=grupo_de_uno(jugador), grupo_nombre=jugador.nombre[:120],
                                                  desde=desde, hasta=hasta, creado_por=user)

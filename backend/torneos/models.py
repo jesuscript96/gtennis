@@ -259,6 +259,10 @@ class CorreoTorneos(models.Model):
         ENVIADO = "ENVIADO", "Enviado"
         DESCARTADO = "DESCARTADO", "No se envía"
 
+    class Canal(models.TextChoices):
+        CORREO = "CORREO", "Correo"
+        WHATSAPP = "WHATSAPP", "WhatsApp"
+
     jugador = models.ForeignKey("academy.Jugador", on_delete=models.CASCADE, related_name="correos_torneos")
     # Primer día del mes del correo: cubre ese mes y el siguiente.
     mes = models.DateField()
@@ -274,6 +278,13 @@ class CorreoTorneos(models.Model):
     validado_en = models.DateTimeField(null=True, blank=True)
     enviado_en = models.DateTimeField(null=True, blank=True)
     envio_error = models.CharField(max_length=300, blank=True)
+    # Por dónde sale (21/12/2026). En alto rendimiento, por WhatsApp si la
+    # familia lo tiene y, si no o si no le llega, por correo (`mensual.enviar`).
+    # Vacío: aún no ha salido, o salió antes de esa fecha (por correo). CORREO
+    # en uno validado: no le llegó el WhatsApp y sale ahora por correo.
+    canal = models.CharField(max_length=8, choices=Canal.choices, blank=True, default="")
+    # A los padres y al jugador, diga lo que diga la ficha (23/12/2026).
+    a_todos = models.BooleanField(default=False, db_default=False)
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
