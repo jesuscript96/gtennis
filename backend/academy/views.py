@@ -382,6 +382,10 @@ class JugadorViewSet(viewsets.ModelViewSet):
         horario = {h.dia: h for h in jugador.horario.all()}
         festivos = {(f.fecha - lunes).days: f for f in Festivo.objects.filter(
             fecha__gte=lunes, fecha__lte=lunes + timedelta(days=5))}
+        # Los cambios de horario por fechas mandan sobre el habitual.
+        from .cambio_horario import cambios_de_la_semana, resumen_dia
+        cambiados = cambios_de_la_semana(jugador, lunes)
+        horario.update(cambiados)
         for d in range(6):
             if sesiones[d]:
                 continue
@@ -438,6 +442,7 @@ class JugadorViewSet(viewsets.ModelViewSet):
                 "extras": sorted(extras[d]),
                 "festivo": None if d not in festivos else {
                     "ambito": festivos[d].ambito, "nombre": festivos[d].nombre},
+                "cambio_horario": resumen_dia(cambiados[d]) if d in cambiados else None,
                 "ausencia": None if baja is None else {
                     "estado": baja.get_estado_display(),
                     "ambito": baja.get_ambito_display(),

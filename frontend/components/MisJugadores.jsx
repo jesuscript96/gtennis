@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getAgendaJugador, getReglasJugador, getUser, guardarReglaJugador, jugadorExtra, quitarExtra, resource } from "../lib/api";
 import { roleRank } from "../lib/perms";
 import CalendarioAusencias from "./CalendarioAusencias";
+import CambiosHorario from "./CambiosHorario";
 import PanelTurnos, { SemanaHabitual } from "./PanelTurnos";
 
 // Sigue en la lista (es de alguien) pero ya no entrena: tiene fecha de baja
@@ -192,7 +193,7 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
   if (!datos) return <p className="hint">Cargando su agenda…</p>;
 
   const hoy = datos.hoy;
-  const conAlgo = datos.dias.some((d) => d.sesiones.length || (d.extras || []).length || d.festivo);
+  const conAlgo = datos.dias.some((d) => d.sesiones.length || (d.extras || []).length || d.festivo || d.cambio_horario);
   // El miércoles por la tarde el club no abre: ese día solo hay mañanas.
   const franjasDe = (d) => (d.dia === 2 ? ["M1", "M2"] : ["M1", "M2", "T1", "T2"]);
   // Solo de hoy en adelante: apuntarle «además» un día que ya pasó no sirve.
@@ -265,8 +266,13 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
                       <span className="chip-baja">Festivo{d.festivo.ambito === "MANANA" ? " (mañana)" : d.festivo.ambito === "TARDE" ? " (tarde)" : ""}{d.festivo.nombre ? ` · ${d.festivo.nombre}` : ""}</span>
                     )}
                     {d.ausencia && <span className="chip-baja">{d.ausencia.estado}</span>}
+                    {d.cambio_horario && (
+                      <span className="chip-cambio" title="Cambio de horario entre unas fechas">
+                        {d.cambio_horario}
+                      </span>
+                    )}
                     {!d.alta && <span className="chip-baja">aún no está de alta</span>}
-                    {d.sesiones.length === 0 && !(d.extras || []).length && !d.ausencia && !d.festivo && d.alta && (
+                    {d.sesiones.length === 0 && !(d.extras || []).length && !d.ausencia && !d.festivo && !d.cambio_horario && d.alta && (
                       <span className="vacio">—</span>
                     )}
                     {d.sesiones.map((s, i) => (
@@ -340,6 +346,12 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
             {mensaje && <p className="ok-msg">{mensaje}</p>}
             {error && datos && <p className="error">{error}</p>}
             <p className="hint">Si algún día no viene, márcalo en Faltas, más abajo.</p>
+          </section>
+
+          <section>
+            <h4>Cambio de horario entre unas fechas</h4>
+            <CambiosHorario jugador={jugador} turnos={turnos} puedeCambiar={cambiaHorario}
+              onCambio={cargar} />
           </section>
 
           <section>

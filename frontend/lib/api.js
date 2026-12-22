@@ -270,6 +270,13 @@ export async function crearFestivos(body) {
     return req("/festivos/", { method: "POST", body: JSON.stringify({ ...body, confirmar: true }) });
   }
 }
+// --- Cambios de horario por fechas (22/12/2026) ---
+export const getCambiosHorario = async (jugador) =>
+  rows(await req(entera(`/cambios-horario/?jugador=${jugador}`)));
+export const guardarCambioHorario = (body, id) =>
+  req(id ? `/cambios-horario/${id}/` : "/cambios-horario/",
+    { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
+export const borrarCambioHorario = (id) => req(`/cambios-horario/${id}/`, { method: "DELETE" });
 export const setCoach = (body) => conTraslado("/asignaciones/set_coach/", body);
 export const removeAsignacion = (id) =>
   req(`/asignaciones/${id}/`, { method: "DELETE" });

@@ -2769,3 +2769,24 @@ table.data.fis-matriz { width: auto; min-width: 60%; }
   margin: 0 0 6px; padding: 4px 8px; border: 1px dashed var(--border-strong); border-radius: 6px;
   font-size: 12px; font-weight: 600;
 }
+
+/* Cambio de horario por fechas (22/12/2026) */
+.cambio-horario { border: 1px solid var(--border); border-radius: var(--r); padding: .55rem .7rem; margin: 0 0 .5rem; font-size: .85rem; }
+.cambio-horario .ch-cab { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cambio-horario .ch-botones { margin-left: auto; display: flex; gap: .3rem; }
+.cambio-horario ul { list-style: none; margin: .35rem 0 0; padding: 0; font-size: .8rem; }
+.cambio-horario li span { display: inline-block; width: 2.2rem; color: var(--muted); }
+.cambio-horario .hint { margin: .35rem 0 0; }
+.form-cambio-horario { margin-bottom: .6rem; }
+.form-cambio-horario .fila-form { margin: .2rem 0 .4rem; }
+.form-cambio-horario input[type="date"] { width: auto; min-width: 9.5rem; }
+.form-cambio-horario .ch-fechas { display: block; color: var(--muted); font-size: .7rem; }
+.form-cambio-horario tr.todos td { background: var(--surface-2); font-weight: 600; }
+.form-cambio-horario .ch-nota { display: block; margin: .6rem 0; font-size: .8rem; color: #6b6b66; }
+.card.cambios-card { margin-top: 1rem; padding: .9rem 1rem; }
+.card.cambios-card h2 { margin: 0 0 .3rem; font-size: 1rem; }
+.chip-cambio { font-size: .74rem; padding: .12rem .5rem; border-radius: 999px; border: 1px dashed #b08a2e; color: #8a6a1f; }
+@media (max-width: 640px) {
+  .form-cambio-horario input { font-size: 16px; }
+  .form-cambio-horario .tabla-dias td:last-child { display: none; }
+}

@@ -1,6 +1,7 @@
 from rest_framework.routers import DefaultRouter
 
 from . import views
+from .cambio_horario import CambioHorarioViewSet
 
 router = DefaultRouter()
 router.register("sedes", views.SedeViewSet)
@@ -11,6 +12,7 @@ router.register("entrenadores", views.EntrenadorViewSet)
 router.register("coaches", views.CoachViewSet)
 router.register("mi-agenda", views.MiAgendaViewSet, basename="mi-agenda")
 router.register("jugadores", views.JugadorViewSet)
+router.register("cambios-horario", CambioHorarioViewSet, basename="cambio-horario")
 router.register("rencillas", views.RencillaViewSet)
 router.register("contratos", views.ContratoViewSet)
 router.register("responsables", views.ResponsableJugadorViewSet)

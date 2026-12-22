@@ -822,6 +822,52 @@ class HorarioJugador(models.Model):
         return f"{self.jugador} · {self.get_dia_display()}: {m} / {t}"
 
 
+class CambioHorario(models.Model):
+    """Un horario distinto durante unas fechas (22/12/2026, Vanusa en Navidad:
+    del 23 al 30 viene en M1 o M2, la que salga). Dentro del rango manda sobre
+    el horario habitual; al acabar vuelve solo al de siempre. Las faltas y los
+    «viene además» mandan sobre él, igual que sobre el habitual."""
+
+    jugador = models.ForeignKey(
+        "Jugador", on_delete=models.CASCADE, related_name="cambios_horario")
+    fecha_inicio = models.DateField()
+    fecha_fin = models.DateField()
+    nota = models.CharField(max_length=200, blank=True)
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Cambio de horario por fechas"
+        verbose_name_plural = "Cambios de horario por fechas"
+        ordering = ["fecha_inicio", "id"]
+
+    def __str__(self):
+        return f"{self.jugador} · {self.fecha_inicio}–{self.fecha_fin}"
+
+
+class CambioHorarioDia(models.Model):
+    """Qué hace un día de la semana dentro de un `CambioHorario`. Las mismas
+    tres respuestas por bloque que `HorarioJugador`. Un día sin fila sigue con
+    su horario habitual."""
+
+    cambio = models.ForeignKey(CambioHorario, on_delete=models.CASCADE, related_name="dias")
+    dia = models.PositiveSmallIntegerField(choices=HorarioJugador.DIAS)
+    entrena_manana = models.BooleanField(default=True)
+    turno_manana = models.ForeignKey(
+        "Turno", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    entrena_tarde = models.BooleanField(default=True)
+    turno_tarde = models.ForeignKey(
+        "Turno", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "Día de un cambio de horario"
+        verbose_name_plural = "Días de un cambio de horario"
+        unique_together = ("cambio", "dia")
+        ordering = ["dia"]
+
+
 class ResponsableJugador(models.Model):
     """Con quién entrena un alumno y en qué proporción (`academy.pesos`).
 

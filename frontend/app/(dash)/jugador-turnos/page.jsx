@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import CambiosHorario from "../../../components/CambiosHorario";
 import PanelTurnos from "../../../components/PanelTurnos";
 import { resource } from "../../../lib/api";
 
@@ -51,8 +52,12 @@ function Contenido() {
   const params = useSearchParams();
   const id = params.get("jugador");
   const [jugador, setJugador] = useState(null);
+  const [turnos, setTurnos] = useState([]);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    resource("turnos").list().then(setTurnos).catch((e) => setError(e.message));
+  }, []);
   useEffect(() => {
     if (!id) return;
     resource("jugadores").get(id)
@@ -74,7 +79,16 @@ function Contenido() {
       </p>
       {error && <p className="err">{error}</p>}
       {jugador
-        ? <div className="card"><PanelTurnos jugador={jugador} /></div>
+        ? (<>
+          <div className="card"><PanelTurnos jugador={jugador} onGuardado={setJugador} /></div>
+          <div className="card cambios-card">
+            <h2>Cambio de horario entre unas fechas</h2>
+            <p className="hint">
+              Para cuando unos días entrena a otras horas. Al acabar vuelve solo a su horario habitual.
+            </p>
+            <CambiosHorario jugador={jugador} turnos={turnos} puedeCambiar />
+          </div>
+        </>)
         : !error && <p className="msg">Cargando…</p>}
     </div>
   );

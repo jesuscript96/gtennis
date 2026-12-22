@@ -2488,11 +2488,17 @@ def _dias_de_invitados():
 
 
 def _horario_del_dia(horario, invitados, fecha, dia, turno_por_codigo):
-    """El horario de la semana con los invitados de ese día: el invitado viene
-    en los bloques que se marcaron para esa fecha y ningún otro día."""
-    if not invitados:
+    """El horario de la semana tal como queda ese día: con los cambios de
+    horario por fechas (22/12/2026) y con los invitados, que vienen en los
+    bloques que se marcaron para esa fecha y ningún otro día."""
+    from academy.cambio_horario import horarios_cambiados
+
+    cambios = horarios_cambiados(fecha)
+    if not invitados and not cambios:
         return horario
     hoy = dict(horario)
+    for jid, fila in cambios.items():
+        hoy[(jid, dia)] = fila
     for jid, fechas in invitados.items():
         fila = fechas.get(fecha.isoformat()) or {}
         man, tar = fila.get("manana"), fila.get("tarde")
