@@ -85,6 +85,8 @@ class AsignacionSerializer(serializers.ModelSerializer):
     # Falta declarada para esa franja después de colocarle: sale tachado, sin
     # mover a nadie (01/10/2026). Nulo si viene.
     falta = serializers.SerializerMethodField()
+    # A qué satélite se fue, si es de «Satélites» y se ha indicado (22/12/2026).
+    satelite = serializers.SerializerMethodField()
 
     class Meta:
         model = Asignacion
@@ -93,11 +95,16 @@ class AsignacionSerializer(serializers.ModelSerializer):
             "pista_numero", "pista_superficie", "sede", "jugador", "jugador_nombre",
             "jugador_foto", "division_nivel", "entrenador", "entrenador_nombre",
             "entrenador_foto", "estado", "manual", "falta", "forzada",
-            "motivo_forzado",
+            "motivo_forzado", "satelite",
         ]
 
     def get_falta(self, obj):
         return falta_de(obj, self.context.setdefault("_faltas", {}))
+
+    def get_satelite(self, obj):
+        from .satelites import satelite_de
+
+        return satelite_de(obj, self.context.setdefault("_satelites", {}))
 
 
 def falta_de(asignacion, cache):

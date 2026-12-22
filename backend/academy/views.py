@@ -354,9 +354,10 @@ class JugadorViewSet(viewsets.ModelViewSet):
                     companeros[(otro.dia, otro.turno_id, otro.pista_id)].append(
                         otro.jugador.nombre
                     )
+            from scheduling.satelites import satelite_de
             from scheduling.serializers import falta_de
 
-            faltas = {}
+            faltas, satelites = {}, {}
             for a in mias:
                 inicio, fin = a.turno.horas(lunes + timedelta(days=a.dia))
                 sesiones[a.dia].append({
@@ -365,7 +366,7 @@ class JugadorViewSet(viewsets.ModelViewSet):
                     "hora_inicio": inicio.strftime("%H:%M"),
                     "hora_fin": fin.strftime("%H:%M"),
                     "pista": a.pista.numero,
-                    "sede": a.pista.sede.nombre,
+                    "sede": satelite_de(a, satelites) or a.pista.sede.nombre,
                     "es_satelite": a.pista.sede.es_satelite,
                     "entrenador": a.entrenador.nombre if a.entrenador_id else None,
                     "estado": a.estado,
@@ -1729,10 +1730,11 @@ class MiAgendaViewSet(viewsets.ViewSet):
         )
         # Se devuelve lo mismo que pinta el cuadrante de dirección —foto,
         # división y estado— para que la pista se dibuje igual aquí.
+        from scheduling.satelites import satelite_de
         from scheduling.serializers import falta_de
 
         pistas = {}
-        faltas = {}
+        faltas, satelites = {}, {}
         for a in filas:
             clave = (a.turno_id, a.pista_id)
             ficha = pistas.get(clave)
@@ -1744,7 +1746,7 @@ class MiAgendaViewSet(viewsets.ViewSet):
                     "hora_inicio": inicio.strftime("%H:%M"),
                     "hora_fin": fin.strftime("%H:%M"),
                     "pista": a.pista.numero,
-                    "sede": a.pista.sede.nombre,
+                    "sede": satelite_de(a, satelites) or a.pista.sede.nombre,
                     "es_satelite": a.pista.sede.es_satelite,
                     "superficie": a.pista.superficie,
                     "superficie_nombre": a.pista.get_superficie_display(),

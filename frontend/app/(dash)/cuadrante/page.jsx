@@ -28,6 +28,7 @@ import {
 } from "../../../lib/api";
 import { EtiquetaNoDisponible, VentanaNoDisponible, mapaNoDisponibles } from "../../../components/NoDisponibles";
 import { AvisoFestivo, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
+import { SateliteDelDia, VentanaSatelite } from "../../../components/Satelites";
 import { navRole, puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
 import { confirmar } from "../../../lib/preguntar";
@@ -154,6 +155,8 @@ function Inner() {
   // Festivos (22/12/2026): los declara y los quita dirección.
   const declaraFestivos = navRole() === "direccion";
   const [ponerFestivo, setPonerFestivo] = useState(false);
+  // A qué satélite se va (22/12/2026): el bloque que se está indicando.
+  const [satelite, setSatelite] = useState(null);
 
   async function load(id, d) {
     setError(null);
@@ -182,6 +185,14 @@ function Inner() {
       .then((l) => setSemanas([...l].sort((a, b) => (a.fecha_inicio < b.fecha_inicio ? 1 : -1))))
       .catch(() => {});
   }, []);
+
+  // Se ha indicado un satélite, aquí o en la ventana de aviso de hoy.
+  useEffect(() => {
+    const recargar = () => { if (semanaId) load(semanaId, dia); };
+    window.addEventListener("gt-satelite", recargar);
+    return () => window.removeEventListener("gt-satelite", recargar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [semanaId, dia]);
 
   // La semana elegida va en la dirección (?semana=), como cuando se entra desde
   // «Todas las semanas»: así no se pierde al cambiar de día o de vista.
@@ -359,6 +370,17 @@ function Inner() {
       onHecho={() => { setPonerFestivo(false); load(semanaId, dia); }} />
   );
 
+  const sinSatelite = new Set(data.satelites_sin_indicar || []);
+  const puntoSatelite = (i) => sinSatelite.has(i)
+    && <span className="sat-punto" role="img" aria-label="Satélite sin indicar" title="Satélite sin indicar" />;
+  const satelitesDe = (sede, bloque) => /sat[eé]lite/i.test(sede.nombre) && (
+    <SateliteDelDia datos={data.satelites} bloque={bloque} editable={editable} onAbrir={setSatelite} />
+  );
+  const ventanaSatelite = satelite && (
+    <VentanaSatelite fecha={data.satelites.fecha} info={satelite} opciones={data.satelites.opciones}
+      onCerrar={() => setSatelite(null)} onHecho={() => setSatelite(null)} />
+  );
+
   const cellMap = {};
   for (const a of data.asignaciones) (cellMap[`${a.pista}_${a.turno}`] ||= []).push(a);
   // «pista_franja» que ese día no existen (el sábado en M2 solo la 1-4 del Resort).
@@ -407,7 +429,7 @@ function Inner() {
           {DIAS.map((d, i) => (
             <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}
               title={porDia ? tituloJugadores(porDia[i], d) : undefined}>
-              {d.slice(0, 3)}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}
+              {d.slice(0, 3)}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}{puntoSatelite(i)}
             </button>
           ))}
         </div>
@@ -536,7 +558,7 @@ function Inner() {
           .filter(({ pistas }) => pistas.length)
           .map(({ sede, pistas }) => (
           <div key={sede.id} className="msede">
-            <div className="msede-title">{sede.nombre}{sede.es_satelite && !/sat[eé]lite/i.test(sede.nombre) ? " · satélite" : ""}</div>
+            <div className="msede-title">{sede.nombre}{sede.es_satelite && !/sat[eé]lite/i.test(sede.nombre) ? " · satélite" : ""}{satelitesDe(sede, turno.bloque)}</div>
             {pistas.map((p) => {
               const items = cellMap[`${p.id}_${turno.id}`];
               const ctx = { semana: semanaId, dia, turno: turno.id, pista: p.id };
@@ -664,6 +686,7 @@ function Inner() {
         </>}
         {ventanaCerrar}
         {ventanaFestivo}
+        {ventanaSatelite}
       </div>
     );
   }
@@ -676,7 +699,7 @@ function Inner() {
         {vista === "dia" && DIAS.map((d, i) => (
           <button key={i} className={i === dia ? "active" : ""} onClick={() => setDia(i)}
             title={porDia ? tituloJugadores(porDia[i], d) : undefined}>
-            {d}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}
+            {d}{porDia && <span className="dia-jug">{porDia[i]} jug.</span>}{puntoSatelite(i)}
           </button>
         ))}
         <span style={{ flex: 1 }} />
@@ -833,7 +856,7 @@ function Inner() {
             </thead>
             <tbody>
               {data.sedes.map((sede) => (
-                <tr key={`h-${sede.id}`} className="sede-row"><td colSpan={data.turnos.length + 1}>{sede.nombre}{sede.es_satelite && !/sat[eé]lite/i.test(sede.nombre) ? " · satélite" : ""}</td></tr>
+                <tr key={`h-${sede.id}`} className="sede-row"><td colSpan={data.turnos.length + 1}>{sede.nombre}{sede.es_satelite && !/sat[eé]lite/i.test(sede.nombre) ? " · satélite" : ""}{satelitesDe(sede)}</td></tr>
               )).flatMap((header, si) => {
                 const sede = data.sedes[si];
                 return [header, ...sede.pistas.map((p) => (
@@ -957,6 +980,7 @@ function Inner() {
       </>}
       {ventanaCerrar}
       {ventanaFestivo}
+      {ventanaSatelite}
     </div>
   );
 }

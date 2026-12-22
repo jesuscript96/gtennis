@@ -664,3 +664,36 @@ class Festivo(models.Model):
         """Los bloques (MANANA, TARDE) que ese día son festivos."""
         f = cls.objects.filter(fecha=fecha).first()
         return f.bloques if f else frozenset()
+
+
+class SateliteUsado(models.Model):
+    """A qué satélite se fue un día, por la mañana o por la tarde (22/12/2026).
+    El motor reparte a «Satélites» sin distinguir; cuál se usa lo sabe quien
+    lleva el cuadrante la tarde antes o esa misma mañana.
+
+    La fila sin pista vale para todas las de ese bloque; una con pista, solo
+    para esa, cuando se han usado dos satélites a la vez. Va por fecha y no por
+    asignación: así se conserva aunque se rehaga el día."""
+
+    fecha = models.DateField()
+    bloque = models.CharField(max_length=10, choices=Turno.Bloque.choices)
+    pista = models.ForeignKey(Pista, on_delete=models.CASCADE, null=True, blank=True,
+                              related_name="+")
+    nombre = models.CharField(max_length=80)
+    puesto_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                   null=True, blank=True, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Satélite usado"
+        verbose_name_plural = "Satélites usados"
+        ordering = ["-fecha", "bloque", "pista"]
+        constraints = [
+            models.UniqueConstraint(fields=["fecha", "bloque"], name="satelite_por_bloque",
+                                    condition=models.Q(pista__isnull=True)),
+            models.UniqueConstraint(fields=["fecha", "bloque", "pista"],
+                                    name="satelite_por_pista"),
+        ]
+
+    def __str__(self):
+        return f"{self.fecha:%d/%m/%Y} · {self.get_bloque_display()}: {self.nombre}"

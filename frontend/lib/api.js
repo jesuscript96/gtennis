@@ -270,6 +270,15 @@ export async function crearFestivos(body) {
     return req("/festivos/", { method: "POST", body: JSON.stringify({ ...body, confirmar: true }) });
   }
 }
+// --- A qué satélite se va (22/12/2026) ---
+const conFiltros = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
+export const getSatelitesPendientes = () => req("/satelites-usados/pendientes/");
+export const getSateliteDia = (fecha) => req(`/satelites-usados/dia/?fecha=${fecha}`);
+export const guardarSatelite = (body) =>
+  req("/satelites-usados/", { method: "POST", body: JSON.stringify(body) });
+export const getSatelitesUsados = (filtros) => req(`/satelites-usados/?${conFiltros(filtros)}`);
+export const descargarExcelSatelites = (filtros) =>
+  fichero(`/satelites-usados/excel/?${conFiltros(filtros)}`, "satelites.xlsx");
 // --- Cambios de horario por fechas (22/12/2026) ---
 export const getCambiosHorario = async (jugador) =>
   rows(await req(entera(`/cambios-horario/?jugador=${jugador}`)));

@@ -28,6 +28,7 @@ from .models import (
 )
 from .festivos import FestivoSerializer, festivo_del_dia
 from .no_disponibles import PistaNoDisponibleSerializer, payload_del_dia
+from .satelites import dias_sin_indicar, payload_del_dia as satelites_del_dia
 from .serializers import (
     AusenciaJugadorSerializer,
     AsignacionSerializer,
@@ -360,6 +361,7 @@ class SemanaViewSet(viewsets.ModelViewSet):
                     fecha__lte=semana.fecha_inicio + timedelta(days=5),
                 ).select_related("creado_por"), many=True).data
             ],
+            "satelites_sin_indicar": dias_sin_indicar(semana),
         })
 
     @action(detail=True, methods=["post"])
@@ -467,6 +469,9 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 "festivo": festivo_del_dia(semana.fecha_inicio + timedelta(days=dia)),
                 # Para las pestañas de los días: jugadores distintos que entrenan.
                 "jugadores_por_dia": _jugadores_por_dia(semana),
+                # A qué satélite se va ese día y qué días faltan (22/12/2026).
+                "satelites": satelites_del_dia(semana.fecha_inicio + timedelta(days=dia)),
+                "satelites_sin_indicar": dias_sin_indicar(semana),
             }
         )
 

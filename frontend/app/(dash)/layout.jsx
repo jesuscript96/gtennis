@@ -7,6 +7,7 @@ import { canVisit, inicio } from "../../lib/perms";
 import { RUTAS_VIEJAS } from "../../lib/menu";
 import Sidebar from "../../components/Sidebar";
 import SectionTabs from "../../components/SectionTabs";
+import { AvisoSatelites } from "../../components/Satelites";
 
 // Cada cuánto, como mucho, se vuelven a pedir los permisos al navegar.
 const REFRESCO_MS = 30 * 1000;
@@ -112,6 +113,7 @@ export default function DashLayout({ children }) {
         <SectionTabs />
         {children}
       </main>
+      <AvisoSatelites />
     </div>
   );
 }

@@ -48,7 +48,7 @@ function buildSessions(asignaciones) {
     const s = (dia[`${a.turno_codigo}-${a.pista}`] ||= {
       key: `${a.dia}-${a.turno_codigo}-${a.pista}`,
       dia: a.dia, turno_id: a.turno, pista: a.pista,
-      pista_numero: a.pista_numero, sede: a.sede, turno: a.turno_codigo,
+      pista_numero: a.pista_numero, sede: a.sede, satelite: a.satelite, turno: a.turno_codigo,
       superficie: a.pista_superficie,
       players: [], coach: null,
     });
@@ -103,6 +103,14 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
     reload(semanaId, benchDay).catch((e) => setError(String(e.message || e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [semanaId]);
+
+  // Se ha indicado a qué satélite se va, en la ventana de aviso (22/12/2026).
+  useEffect(() => {
+    const recargar = () => reload().catch(() => {});
+    window.addEventListener("gt-satelite", recargar);
+    return () => window.removeEventListener("gt-satelite", recargar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [semanaId, benchDay]);
 
   useEffect(() => {
     if (semanaId) getPanel(semanaId, benchDay).then(setPanel).catch(() => {});
@@ -232,6 +240,7 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                   {(data.festivos || []).filter((f) => f.dia === d.idx).map((f) => (
                     <div key={`f-${f.id}`} className="wk-festivo">Festivo {CUANDO[f.ambito]}{f.nombre ? ` · ${f.nombre}` : ""}</div>
                   ))}
+                  {(data.satelites_sin_indicar || []).includes(d.idx) && <div className="sat-aviso">Satélite sin indicar</div>}
                   {noDisp.filter((c) => c.dia === d.idx).map((c) => (
                     <div key={c.id} className="wk-nd" title={tituloNoDisponible(c)}>
                       🚫 P{c.pista_numero} {c.sede} · {c.turno_codigo || "todo el día"}
@@ -331,7 +340,7 @@ function Session({ s, nd, dropSession, dropPlayer, dropCoach, editable }) {
       <div className="wk-head">
         {nd && <span className="wk-nd-aviso">🚫</span>}
         <span className="wk-pista">P{s.pista_numero}</span>
-        <span className="wk-sede">{s.sede}</span>
+        <span className="wk-sede">{s.satelite || s.sede}</span>
         {s.superficie && (
           <span className="wk-superficie" title={SUPERFICIE_SHORT[s.superficie]}
             style={{ background: SUPERFICIE_COLOR[s.superficie] }}>{SUPERFICIE_SHORT[s.superficie]}</span>

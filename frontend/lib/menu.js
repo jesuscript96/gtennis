@@ -41,6 +41,8 @@ export const MENU = [
     { href: "/pistas-no-disponibles", label: "Pistas no disponibles", ve: (u) => Boolean(u?.cierra_pistas) },
     // Los declara dirección; los demás que ven el cuadrante los consultan (22/12/2026).
     { href: "/festivos", label: "Festivos" },
+    // A cuál se llevó a cada jugador (22/12/2026).
+    { href: "/satelites", label: "Satélites usados" },
   ] },
   // «Del día» (25/11/2026): las faltas de un día por grupos, pensada para el
   // móvil; es lo primero que se abre. «Semana» es la lista para apuntarlas.

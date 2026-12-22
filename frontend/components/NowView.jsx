@@ -53,7 +53,7 @@ export default function NowView() {
     const nd = (day?.no_disponibles || []).find((x) => x.pista === p.id
       && (x.turno == null || x.turno === shownTurno?.id));
     return (
-      <CourtCard key={p.id} pista={{ label: `Pista ${p.numero}`, superficie: p.superficie }} players={players} coach={coach} mode={cardMode} noDisponible={nd} />
+      <CourtCard key={p.id} pista={{ label: `Pista ${p.numero}`, superficie: p.superficie, meta: items.find((a) => a.satelite)?.satelite }} players={players} coach={coach} mode={cardMode} noDisponible={nd} />
     );
   };
 
