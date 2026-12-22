@@ -2753,3 +2753,19 @@ table.data.fis-matriz { width: auto; min-width: 60%; }
 .pistas-nd h2 { font-size: 1rem; }
 .nd-tabla td.nd-rep { visibility: hidden; }
 @media (max-width: 640px) { .nd-tabla td.nd-rep { visibility: visible; } }
+
+/* Festivos (22/12/2026): la franja se ve distinta, pero se puede soltar gente. */
+.festivo-banda {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--surface); font-size: 13.5px;
+}
+.festivo-tag { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
+.cell.festivo.empty, .mcell.festivo.empty {
+  background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--border) 45%, transparent) 8px 9px);
+}
+.bench-festivo { margin-top: 12px; }
+.wk-festivo {
+  margin: 0 0 6px; padding: 4px 8px; border: 1px dashed var(--border-strong); border-radius: 6px;
+  font-size: 12px; font-weight: 600;
+}

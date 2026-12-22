@@ -623,3 +623,44 @@ class ConfiguracionMotor(models.Model):
 
     def __str__(self):
         return "Configuración del motor"
+
+
+class Festivo(models.Model):
+    """Un día, una mañana o una tarde en que el club no entrena (22/12/2026).
+    Lo declara dirección. El motor no coloca a nadie; a mano, desde el
+    cuadrante, sí se puede poner a jugadores y entrenadores."""
+
+    class Ambito(models.TextChoices):
+        DIA = "DIA", "Todo el día"
+        MANANA = "MANANA", "Por la mañana"
+        TARDE = "TARDE", "Por la tarde"
+
+    BLOQUES = {
+        "DIA": frozenset({"MANANA", "TARDE"}),
+        "MANANA": frozenset({"MANANA"}),
+        "TARDE": frozenset({"TARDE"}),
+    }
+
+    # Una fila por fecha: mañana y tarde a la vez es el día entero.
+    fecha = models.DateField(unique=True)
+    ambito = models.CharField(max_length=6, choices=Ambito.choices, default=Ambito.DIA)
+    nombre = models.CharField(max_length=80, blank=True)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                   null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["fecha"]
+
+    def __str__(self):
+        return f"{self.fecha:%d/%m/%Y} · {self.get_ambito_display()} {self.nombre}".strip()
+
+    @property
+    def bloques(self):
+        return self.BLOQUES[self.ambito]
+
+    @classmethod
+    def bloques_de(cls, fecha):
+        """Los bloques (MANANA, TARDE) que ese día son festivos."""
+        f = cls.objects.filter(fecha=fecha).first()
+        return f.bloques if f else frozenset()

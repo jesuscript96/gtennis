@@ -23,8 +23,10 @@ from .models import (
     DisponibilidadEntrenador,
     ESTADOS_EXCLUYENTES,
     Estado,
+    Festivo,
     Semana,
 )
+from .festivos import FestivoSerializer, festivo_del_dia
 from .no_disponibles import PistaNoDisponibleSerializer, payload_del_dia
 from .serializers import (
     AusenciaJugadorSerializer,
@@ -162,13 +164,23 @@ class AhoraView(APIView):
             Asignacion.objects.filter(semana=semana).values_list("dia", flat=True)
         )
         es_semana_actual = semana.fecha_inicio == monday
+        # En una franja festiva solo hay turno si se ha puesto a alguien a mano.
+        festivos = {(f.fecha - semana.fecha_inicio).days: f.bloques
+                    for f in Festivo.objects.filter(
+                        fecha__gte=semana.fecha_inicio,
+                        fecha__lte=semana.fecha_inicio + timedelta(days=5))}
+        con_gente = set(Asignacion.objects.filter(semana=semana)
+                        .values_list("dia", "turno_id")) if festivos else set()
+
+        def se_entrena(d, tr):
+            return tr.bloque not in festivos.get(d, ()) or (d, tr.id) in con_gente
 
         # 1) ¿Hay un turno EN CURSO ahora mismo? (horario según temporada)
         actual = None
         if es_semana_actual and hoy <= 5 and hoy in dias_con_datos:
             for tr in turnos:
                 ini, fin = tr.horas(now.date())
-                if ini <= t <= fin:
+                if ini <= t <= fin and se_entrena(hoy, tr):
                     actual = tr
                     break
 
@@ -187,7 +199,7 @@ class AhoraView(APIView):
             dia_sel = turno_sel = None
             for k in range(len(slots)):
                 d, tr = slots[(start + k) % len(slots)]
-                if d in dias_con_datos:
+                if d in dias_con_datos and se_entrena(d, tr):
                     dia_sel, turno_sel = d, tr
                     break
             if dia_sel is None:
@@ -340,6 +352,14 @@ class SemanaViewSet(viewsets.ModelViewSet):
                     ).select_related("pista__sede", "turno", "creada_por"),
                     many=True).data
             ],
+            # Festivos de la semana (22/12/2026).
+            "festivos": [
+                {**f, "dia": (date.fromisoformat(f["fecha"]) - semana.fecha_inicio).days}
+                for f in FestivoSerializer(Festivo.objects.filter(
+                    fecha__gte=semana.fecha_inicio,
+                    fecha__lte=semana.fecha_inicio + timedelta(days=5),
+                ).select_related("creado_por"), many=True).data
+            ],
         })
 
     @action(detail=True, methods=["post"])
@@ -443,6 +463,8 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 # Pistas que ese día no se pueden usar (21/12/2026).
                 "no_disponibles": payload_del_dia(
                     semana.fecha_inicio + timedelta(days=dia)),
+                # Festivo ese día, o null (22/12/2026).
+                "festivo": festivo_del_dia(semana.fecha_inicio + timedelta(days=dia)),
                 # Para las pestañas de los días: jugadores distintos que entrenan.
                 "jugadores_por_dia": _jugadores_por_dia(semana),
             }
@@ -506,18 +528,28 @@ class SemanaViewSet(viewsets.ModelViewSet):
         # día, altas que aún no han empezado y quien no entrena ese día.
         from engine.service import quien_viene
 
-        viene = quien_viene(semana, dia)
+        # Los de un bloque festivo no están en el banquillo —nadie les ha
+        # dejado sin pista—: salen aparte, para ponerles a mano si se quiere,
+        # aunque tengan pista en el otro bloque (22/12/2026).
+        festivos = Festivo.bloques_de(semana.fecha_inicio + timedelta(days=dia))
+        viene = (quien_viene(semana, dia, {"MANANA", "TARDE"} - festivos)
+                 if festivos else quien_viene(semana, dia))
+        en_festivo = quien_viene(semana, dia, festivos) if festivos else {}
+        ya_en_festivo = set(Asignacion.objects.filter(
+            semana=semana, dia=dia, turno__bloque__in=festivos,
+        ).values_list("jugador_id", flat=True))
 
         # Agrupar jugadores por entrenador_responsable
         by_coach = {}
         no_coach = []
         for j in players:
-            if j.id not in viene and j.id not in assigned_ids:
+            if (j.id not in viene and j.id not in en_festivo
+                    and j.id not in assigned_ids):
                 continue
             # Los que tienen falta siguen saliendo, aparte («No vienen hoy»),
             # para poder forzarles pista a mano si se quiere.
-            state, falta = viene.get(
-                j.id, (_effective_state(overrides, j.id, dia_state), False))
+            state, falta = viene.get(j.id) or en_festivo.get(j.id) or (
+                _effective_state(overrides, j.id, dia_state), False)
             entry = {
                 "id": j.id,
                 "nombre": j.nombre,
@@ -527,6 +559,11 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 "falta": falta,
                 "tiene_asignacion": j.id in assigned_ids,
                 "aviso": avisos_banquillo.get(j.id, ""),
+                # Le tocaba en el bloque festivo y no está puesto en él.
+                "festivo": (j.id in en_festivo and not en_festivo[j.id][1]
+                            and j.id not in ya_en_festivo),
+                # Le toca (también) en un bloque que sí se entrena.
+                "viene": j.id in viene,
             }
             cid = j.entrenador_responsable_id
             if cid and cid in coach_map:
@@ -942,10 +979,14 @@ class AsignacionViewSet(viewsets.ModelViewSet):
         registrar(instance.semana_id,
                   f"Quitar a {instance.jugador} ({instance.turno.codigo}, {DIAS_TXT[instance.dia]})",
                   self.request.user, self.request)
-        QuitadoAMano.objects.get_or_create(
-            semana_id=instance.semana_id, dia=instance.dia,
-            turno_id=instance.turno_id, jugador_id=instance.jugador_id,
-        )
+        # En festivo el motor no pone a nadie: no hay nada que recordar, y si
+        # luego deja de serlo, tiene que poder volver a entrar.
+        fecha = instance.semana.fecha_inicio + timedelta(days=instance.dia)
+        if instance.turno.bloque not in Festivo.bloques_de(fecha):
+            QuitadoAMano.objects.get_or_create(
+                semana_id=instance.semana_id, dia=instance.dia,
+                turno_id=instance.turno_id, jugador_id=instance.jugador_id,
+            )
         instance.delete()
 
     @action(detail=False, methods=["post"])

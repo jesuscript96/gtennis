@@ -324,7 +324,7 @@ class JugadorViewSet(viewsets.ModelViewSet):
         from datetime import date, timedelta
 
         from scheduling.models import (
-            Asignacion, AusenciaJugador, Disponibilidad, Estado, Semana,
+            Asignacion, AusenciaJugador, Disponibilidad, Estado, Festivo, Semana,
         )
 
         jugador = self.get_object()
@@ -380,6 +380,8 @@ class JugadorViewSet(viewsets.ModelViewSet):
         # la semana, que es justo cuando el entrenador la mira.
         turnos = {t.id: t for t in Turno.objects.all()}
         horario = {h.dia: h for h in jugador.horario.all()}
+        festivos = {(f.fecha - lunes).days: f for f in Festivo.objects.filter(
+            fecha__gte=lunes, fecha__lte=lunes + timedelta(days=5))}
         for d in range(6):
             if sesiones[d]:
                 continue
@@ -391,7 +393,7 @@ class JugadorViewSet(viewsets.ModelViewSet):
             dia_fecha = lunes + timedelta(days=d)
             for tid in ids:
                 t = turnos.get(tid)
-                if t is None:
+                if t is None or (d in festivos and t.bloque in festivos[d].bloques):
                     continue
                 inicio, fin = t.horas(dia_fecha)
                 sesiones[d].append({
@@ -434,6 +436,8 @@ class JugadorViewSet(viewsets.ModelViewSet):
                 "sesiones": sesiones[d],
                 "alta": jugador.en_alta(dia_fecha),
                 "extras": sorted(extras[d]),
+                "festivo": None if d not in festivos else {
+                    "ambito": festivos[d].ambito, "nombre": festivos[d].nombre},
                 "ausencia": None if baja is None else {
                     "estado": baja.get_estado_display(),
                     "ambito": baja.get_ambito_display(),
@@ -489,6 +493,12 @@ class JugadorViewSet(viewsets.ModelViewSet):
         dia = fecha.weekday()
         if dia > 5 or not hay_entrenamiento(dia, turno.bloque):
             return Response({"error": "Ese día no se entrena en esa franja."}, status=400)
+        from scheduling.models import Festivo
+
+        if request.method == "POST" and turno.bloque in Festivo.bloques_de(fecha):
+            return Response({"error": "Ese día es festivo en esa franja: si alguien "
+                                      "viene, se le pone a mano en el cuadrante."},
+                            status=400)
         lunes = fecha - timedelta(days=dia)
 
         from scheduling.avisos_corte import avisar
@@ -2216,6 +2226,7 @@ class GrupoViewSet(viewsets.ViewSet):
         from django.utils import timezone
 
         from scheduling.corte import corte
+        from scheduling.festivos import festivo_del_dia
         from scheduling.models import AusenciaJugador
 
         valor = request.query_params.get("fecha")
@@ -2300,6 +2311,7 @@ class GrupoViewSet(viewsets.ViewSet):
 
         return Response({
             "fecha": fecha.isoformat(),
+            "festivo": festivo_del_dia(fecha),
             "alcance": alcance,
             "bloques": [{"coach": b["coach"], "grupos": [columna(g) for g in b["grupos"]]}
                         for b in bloques],

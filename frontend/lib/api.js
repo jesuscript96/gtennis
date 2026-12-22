@@ -244,6 +244,32 @@ export const borrarNoDisponible = (id) =>
   req(`/pistas-no-disponibles/${id}/`, { method: "DELETE" });
 export const recolocarNoDisponibles = (ids) =>
   req("/pistas-no-disponibles/recolocar/", { method: "POST", body: JSON.stringify({ ids }) });
+
+// --- Festivos (22/12/2026) ---
+export const getFestivos = () => req("/festivos/");
+export const borrarFestivo = (id) => req(`/festivos/${id}/`, { method: "DELETE" });
+// Si ya hay gente puesta, el servidor contesta 409 y se pregunta antes de
+// quitarla. Devuelve null si se prefiere no seguir.
+export async function crearFestivos(body) {
+  try {
+    return await req("/festivos/", { method: "POST", body: JSON.stringify(body) });
+  } catch (e) {
+    if (e.status !== 409 || !e.cuerpo?.pregunta_festivo) throw e;
+    const { preguntar } = await import("./preguntar");
+    const si = await preguntar({
+      titulo: "Ya hay gente puesta en el cuadrante",
+      texto: "Al declararlo festivo se les quita de la pista, también a los fijados a mano. "
+        + "Se puede deshacer desde el cuadrante.",
+      lista: e.cuerpo.detalle,
+      opciones: [
+        { valor: true, texto: "Declararlo y quitarlos" },
+        { valor: null, texto: "Cancelar", tipo: "ghost" },
+      ],
+    });
+    if (!si) return null;
+    return req("/festivos/", { method: "POST", body: JSON.stringify({ ...body, confirmar: true }) });
+  }
+}
 export const setCoach = (body) => conTraslado("/asignaciones/set_coach/", body);
 export const removeAsignacion = (id) =>
   req(`/asignaciones/${id}/`, { method: "DELETE" });

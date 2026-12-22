@@ -8,6 +8,7 @@ import {
 import Avatar from "./Avatar";
 import { turnoHoras, SUPERFICIE_SHORT, SUPERFICIE_COLOR } from "../lib/format";
 import { tituloNoDisponible } from "./NoDisponibles";
+import { BanquilloFestivo, CUANDO } from "./Festivos";
 
 // Vista de semana del Cuadrante (10/11/2026; antes, la pantalla «Semana»): un
 // día por columna. Deshacer, rehacer y publicar están en la barra del
@@ -70,6 +71,7 @@ function benchPlayers(panel, faltas = false) {
   const out = [];
   for (const g of [...(panel.por_entrenador || []), ...(panel.sin_entrenador || [])]) {
     for (const j of g.jugadores || []) {
+      if (j.festivo && !j.viene) continue; // solo venía en la parte festiva
       if (!j.tiene_asignacion && !!j.falta === faltas) out.push({ id: j.id, nombre: j.nombre, foto: j.foto_url, division: j.division_nivel, estado: j.estado, aviso: j.aviso });
     }
   }
@@ -169,6 +171,9 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
 
   const bench = benchPlayers(panel);
   const benchFaltas = benchPlayers(panel, true);
+  const jugFestivo = [...(panel?.por_entrenador || []), ...(panel?.sin_entrenador || [])]
+    .flatMap((g) => (g.jugadores || []).filter((j) => j.festivo))
+    .sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
   const benchCoaches = panel?.entrenadores_libres || [];
   // Pistas no disponibles (21/12/2026): una línea por día bajo su cabecera, y
   // la tarjeta en gris si aún hay alguien puesto en una.
@@ -224,6 +229,9 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                       onClick={() => onAbrirDia?.(d.idx)}>{d.nombre}</button>
                     <span className="wk-count" title={`${count} ${count === 1 ? "jugador entrena" : "jugadores entrenan"} el ${d.nombre.toLowerCase()} (cada uno contado una vez; sin contar a quien tiene falta${sede || coach || ql || turnosOff.size ? "; solo lo que dejan ver los filtros" : ""})`}>{count} jug.</span>
                   </div>
+                  {(data.festivos || []).filter((f) => f.dia === d.idx).map((f) => (
+                    <div key={`f-${f.id}`} className="wk-festivo">Festivo {CUANDO[f.ambito]}{f.nombre ? ` · ${f.nombre}` : ""}</div>
+                  ))}
                   {noDisp.filter((c) => c.dia === d.idx).map((c) => (
                     <div key={c.id} className="wk-nd" title={tituloNoDisponible(c)}>
                       🚫 P{c.pista_numero} {c.sede} · {c.turno_codigo || "todo el día"}
@@ -257,7 +265,7 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
           </div>
           <div className="bench-scroll">
             <div className="bench-col-items">
-              {bench.length === 0 ? <span className="bench-empty">Todos tienen pista este día.</span> :
+              {bench.length === 0 ? <span className="bench-empty">{jugFestivo.length ? "Nadie." : "Todos tienen pista este día."}</span> :
                 bench.map((p) => (
                   <div key={p.id} className={`bench-chip dnd${noDisponible(p.estado) ? " nd" : ""}`} draggable
                     onDragStart={(e) => setDrag(e, { k: "bj", jugador: p.id })}
@@ -271,6 +279,13 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                   </div>
                 ))}
             </div>
+            <BanquilloFestivo jugadores={jugFestivo} chip={(p) => (
+              <div key={p.id} className="bench-chip dnd" draggable title={p.nombre}
+                onDragStart={(e) => setDrag(e, { k: "bj", jugador: p.id })}>
+                <Avatar nombre={p.nombre} fotoUrl={p.foto_url} kind="player" />
+                <span>{p.nombre}{p.division_nivel ? ` · D${p.division_nivel}` : ""}</span>
+              </div>
+            )} />
             {benchFaltas.length > 0 && (
               <details className="bench-faltas">
                 <summary>No vienen · {benchFaltas.length}</summary>

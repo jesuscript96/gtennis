@@ -15,7 +15,7 @@ from academy.models import Aviso, Coach
 from users.models import User
 
 from .corte import dias_cerrados, lunes_y_dia
-from .models import Asignacion, Semana
+from .models import Asignacion, Festivo, Semana
 
 DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 
@@ -42,6 +42,24 @@ def _en_pista(jugador, fecha, ambito, ahora):
     local = timezone.localtime(ahora)
     return [a for a in filas
             if fecha > local.date() or a.turno.horas(fecha)[0] > local.time()]
+
+
+def _todo_festivo(fecha, ambito):
+    """¿Son festivas todas las franjas de ese ámbito ese día?"""
+    from academy.models import Turno
+    from engine.service import hay_entrenamiento
+
+    bloques = {b for b in _franjas_turno(Turno.objects.filter(activo=True), ambito)
+               if hay_entrenamiento(fecha.weekday(), b)}
+    return bool(bloques) and bloques <= Festivo.bloques_de(fecha)
+
+
+def _franjas_turno(qs, ambito):
+    if ambito in ("MANANA", "TARDE"):
+        qs = qs.filter(bloque=ambito)
+    elif ambito and ambito != "DIA":
+        qs = qs.filter(codigo=ambito)
+    return set(qs.values_list("bloque", flat=True))
 
 
 def destinatarios_direccion():
@@ -98,6 +116,8 @@ def avisar(jugador, desde, hasta, ambito, accion, usuario=None, nota=""):
             continue  # no estaba en pista: no hay nada que mover
         if accion != "falta" and sesiones:
             continue  # ya tiene sitio
+        if accion == "quita_falta" and _todo_festivo(fecha, ambito):
+            continue  # es festivo: no hay que hacerle hueco
         dia_txt = f"{DIAS_CORTOS[fecha.weekday()]} {fecha.day}"
         franja = "" if not ambito or ambito == "DIA" else f" ({ambito.lower() if ambito in ('MANANA', 'TARDE') else ambito})"
         if accion == "falta":

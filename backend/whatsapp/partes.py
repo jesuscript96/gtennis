@@ -25,6 +25,7 @@ from academy.models import Entrenador, Jugador, VacacionesEntrenador
 from evaluaciones.ia import IANoDisponible
 from scheduling import faltas as registro
 from scheduling.corte import DOMINGO, cerrado, corte, lunes_y_dia
+from scheduling.festivos import bloques_abiertos
 from scheduling.models import ESTADOS_EXCLUYENTES, AusenciaJugador, Estado, Semana, SubtipoAusencia
 from scheduling.serializers import AusenciaJugadorSerializer
 
@@ -168,13 +169,12 @@ def _juntar(faltas):
 
 def se_entrena(fecha, rato):
     """¿Hay entreno ese día a esa hora? El miércoles por la tarde, no."""
-    from engine.service import FRANJA_CERRADA, hay_entrenamiento
+    from engine.service import FRANJA_CERRADA
 
-    dia = fecha.weekday()
-    if rato in ("DIA", "JP"):
-        return True
-    bloque = {"M": "MANANA", "T": "TARDE"}[rato[0]]
-    return hay_entrenamiento(dia, bloque) and (dia, rato) not in FRANJA_CERRADA
+    if rato == "DIA":
+        return bool(bloques_abiertos(fecha))
+    bloque = {"M": "MANANA", "J": "MANANA", "T": "TARDE"}[rato[0]]
+    return bloque in bloques_abiertos(fecha) and (fecha.weekday(), rato) not in FRANJA_CERRADA
 
 
 def _de_cambio(c):
@@ -202,7 +202,8 @@ def les_toca(fecha):
     lunes, dia = lunes_y_dia(fecha)
     if dia == DOMINGO:
         return set()
-    return set(quien_viene(Semana.objects.filter(fecha_inicio=lunes).first() or Semana(fecha_inicio=lunes), dia))
+    return set(quien_viene(Semana.objects.filter(fecha_inicio=lunes).first() or Semana(fecha_inicio=lunes), dia,
+                           bloques_abiertos(fecha)))
 
 
 class Situacion:
@@ -483,14 +484,11 @@ class Charla:
 
     def _elegido(self, pk):
         """Ha tocado un nombre de la lista."""
-        from engine.service import hay_entrenamiento
-
         if pk not in self.sit.suyos:
             return self._preguntar("Ese jugador ya no está en tu grupo.")
         if self.parte.propuesta.get("modo") == "viene":
             return self._proponer([{**self._falta(pk, "DIA"), "accion": "viene", "hasta": ""}], modo="viene")
-        dia = self.parte.fecha.weekday()
-        if hay_entrenamiento(dia, "MANANA") and hay_entrenamiento(dia, "TARDE"):
+        if len(bloques_abiertos(self.parte.fecha)) == 2:
             return self._pasar(P.RATO, {"jugador": pk})
         self._proponer([self._falta(pk, "DIA")])
 

@@ -31,6 +31,7 @@ from scheduling.models import (
     Disponibilidad,
     DisponibilidadEntrenador,
     Estado,
+    Festivo,
     QuitadoAMano,
     Semana,
 )
@@ -2503,7 +2504,7 @@ def _horario_del_dia(horario, invitados, fecha, dia, turno_por_codigo):
     return hoy
 
 
-def quien_viene(semana, dia):
+def quien_viene(semana, dia, bloques=None):
     """Quién debería entrenar ese día, para el banquillo del cuadrante
     (19/11/2026): {jugador_id: (estado, falta)}.
 
@@ -2517,13 +2518,17 @@ def quien_viene(semana, dia):
     Quien no sale aquí no viene ese día: invitados de otros días, altas que
     aún no han empezado, bajas pasadas o un día que no le toca entrenar. Antes
     el banquillo los enseñaba a todos.
+
+    `bloques` limita la cuenta a la mañana o a la tarde. Los festivos no se
+    miran aquí: quien llama decide qué bloques pide.
     """
     from academy.models import Escuela, HorarioJugador, Jugador
 
     fecha = semana.fecha_inicio + timedelta(days=dia)
     turnos = sorted(
         (t for t in Turno.objects.filter(activo=True)
-         if hay_entrenamiento(dia, t.bloque) and (dia, t.codigo) not in FRANJA_CERRADA),
+         if hay_entrenamiento(dia, t.bloque) and (dia, t.codigo) not in FRANJA_CERRADA
+         and (bloques is None or t.bloque in bloques)),
         key=lambda t: t.hora_inicio,
     )
     if not turnos:
@@ -2835,6 +2840,7 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
         pairs_declaradas_dia = pairs_declaradas - libres
         # Entrenadores fuera por vacaciones ese día (#11) y overrides del día (#10).
         fecha = semana.fecha_inicio + timedelta(days=dia)
+        festivos = Festivo.bloques_de(fecha)
         # Ausencias del entrenador ese día. Pueden ser de un bloque o de una
         # franja («el martes no puede a las 8:30»): se miran turno a turno.
         vac_de = defaultdict(list)
@@ -2937,6 +2943,25 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
 
             fijas = (_pistas_fijadas(semana, dia, grupo, sigue)
                      if mantener_manual else [])
+            # Festivo (22/12/2026): el motor no coloca a nadie. Solo se queda
+            # lo que dirección haya puesto a mano, también en una pista marcada
+            # como no disponible: aquí no hay a dónde repartirlo.
+            if bloque in festivos:
+                Asignacion.objects.filter(
+                    semana=semana, dia=dia, turno__in=grupo,
+                ).exclude(pk__in=[a.pk for a in fijas]).delete()
+                for a in fijas:
+                    player_sessions[a.jugador_id] += 1
+                    sesiones_hoy[a.jugador_id] += 1
+                    sesiones_bloque[(a.jugador_id, bloque)] += 1
+                    if a.entrenador_id:
+                        coach_share[(a.jugador_id, a.entrenador_id)] += 1
+                for a in {(a.turno_id, a.entrenador_id): a
+                          for a in fijas if a.entrenador_id}.values():
+                    ocupacion_coach[a.entrenador_id].append(a.turno.horas(fecha))
+                for turno in grupo:
+                    report["dias"].setdefault(dia, {})[turno.codigo] = "FESTIVO"
+                continue
             # Pistas no disponibles ese día (21/12/2026): nadie entra en ellas,
             # tampoco lo fijado a mano, que vuelve a repartirse (el cierre gana
             # al 📌).

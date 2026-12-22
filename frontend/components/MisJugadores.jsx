@@ -192,7 +192,7 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
   if (!datos) return <p className="hint">Cargando su agenda…</p>;
 
   const hoy = datos.hoy;
-  const conAlgo = datos.dias.some((d) => d.sesiones.length || (d.extras || []).length);
+  const conAlgo = datos.dias.some((d) => d.sesiones.length || (d.extras || []).length || d.festivo);
   // El miércoles por la tarde el club no abre: ese día solo hay mañanas.
   const franjasDe = (d) => (d.dia === 2 ? ["M1", "M2"] : ["M1", "M2", "T1", "T2"]);
   // Solo de hoy en adelante: apuntarle «además» un día que ya pasó no sirve.
@@ -228,7 +228,8 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
         <h3>Hoy{hoy ? ` · ${hoy.nombre}` : ""}</h3>
         {!hoy || !hoy.sesiones.length ? (
           <p className="hint">
-            {hoy && hoy.ausencia
+            {hoy && hoy.festivo ? `Festivo${hoy.festivo.nombre ? `: ${hoy.festivo.nombre}` : ""}. No hay entrenamiento.`
+              : hoy && hoy.ausencia
               ? `No entrena: ${hoy.ausencia.estado.toLowerCase()}.`
               : "Hoy no le toca entrenar."}
           </p>
@@ -260,9 +261,12 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
                 <li key={d.dia} className={d.es_hoy ? "hoy" : ""}>
                   <span className="dia">{d.nombre.slice(0, 3)}</span>
                   <div className="celdas">
+                    {d.festivo && (
+                      <span className="chip-baja">Festivo{d.festivo.ambito === "MANANA" ? " (mañana)" : d.festivo.ambito === "TARDE" ? " (tarde)" : ""}{d.festivo.nombre ? ` · ${d.festivo.nombre}` : ""}</span>
+                    )}
                     {d.ausencia && <span className="chip-baja">{d.ausencia.estado}</span>}
                     {!d.alta && <span className="chip-baja">aún no está de alta</span>}
-                    {d.sesiones.length === 0 && !(d.extras || []).length && !d.ausencia && d.alta && (
+                    {d.sesiones.length === 0 && !(d.extras || []).length && !d.ausencia && !d.festivo && d.alta && (
                       <span className="vacio">—</span>
                     )}
                     {d.sesiones.map((s, i) => (

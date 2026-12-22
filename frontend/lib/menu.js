@@ -39,6 +39,8 @@ export const MENU = [
     // Las pistas que el club ocupa o que no se usan por la lluvia (21/12/2026):
     // dirección, Administración y head coaches.
     { href: "/pistas-no-disponibles", label: "Pistas no disponibles", ve: (u) => Boolean(u?.cierra_pistas) },
+    // Los declara dirección; los demás que ven el cuadrante los consultan (22/12/2026).
+    { href: "/festivos", label: "Festivos" },
   ] },
   // «Del día» (25/11/2026): las faltas de un día por grupos, pensada para el
   // móvil; es lo primero que se abre. «Semana» es la lista para apuntarlas.

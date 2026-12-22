@@ -251,6 +251,11 @@ export default function FaltasDelDiaPage() {
       {error && <p className="err">{error}</p>}
       {!datos ? (!error && <p className="msg">Cargando…</p>) : (
         <div className={`fd-cuerpo${cargando ? " fd-cargando" : ""}`} aria-busy={cargando}>
+          {datos.festivo && (
+            <p className="festivo-banda">
+              <b>Festivo {{ DIA: "todo el día", MANANA: "por la mañana", TARDE: "por la tarde" }[datos.festivo.ambito]}{datos.festivo.nombre ? ` · ${datos.festivo.nombre}` : ""}</b>
+            </p>
+          )}
           <p className="fd-resumen">
             {datos.total_faltan === 0
               ? <>Nadie falta · {deQuien}</>

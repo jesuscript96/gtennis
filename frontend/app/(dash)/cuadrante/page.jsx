@@ -24,9 +24,11 @@ import {
   getCambios,
   resource,
   borrarNoDisponible,
+  borrarFestivo,
 } from "../../../lib/api";
 import { EtiquetaNoDisponible, VentanaNoDisponible, mapaNoDisponibles } from "../../../components/NoDisponibles";
-import { puede } from "../../../lib/perms";
+import { AvisoFestivo, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
+import { navRole, puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
 import { confirmar } from "../../../lib/preguntar";
 
@@ -79,6 +81,8 @@ function benchPlayers(panel, faltas = false) {
   const out = [];
   for (const g of [...(panel.por_entrenador || []), ...(panel.sin_entrenador || [])]) {
     for (const j of g.jugadores || []) {
+      // Los que solo venían en la parte festiva van aparte (`benchFestivo`).
+      if (j.festivo && !j.viene) continue;
       if (!j.tiene_asignacion && !!j.falta === faltas) {
         out.push({ id: j.id, nombre: j.nombre, foto: j.foto_url, division: j.division_nivel, coach: g.entrenador?.nombre, estado: j.estado, aviso: j.aviso });
       }
@@ -86,6 +90,15 @@ function benchPlayers(panel, faltas = false) {
   }
   out.sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
   return out;
+}
+
+// Los que entrenarían en la parte festiva del día y no están puestos en ella.
+// Pueden tener pista en la otra parte.
+function benchFestivo(panel) {
+  return [...(panel?.por_entrenador || []), ...(panel?.sin_entrenador || [])]
+    .flatMap((g) => (g.jugadores || []).filter((j) => j.festivo).map((j) => (
+      { id: j.id, nombre: j.nombre, foto: j.foto_url, division: j.division_nivel, coach: g.entrenador?.nombre, estado: j.estado })))
+    .sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
 }
 
 // El miércoles por la tarde y el sábado no hay tarde: no se ofrece rehacerla.
@@ -138,6 +151,9 @@ function Inner() {
   // coaches. `cerrarPista` abre la ventana para marcar una.
   const puedeCerrar = puede("cierra_pistas");
   const [cerrarPista, setCerrarPista] = useState(null);
+  // Festivos (22/12/2026): los declara y los quita dirección.
+  const declaraFestivos = navRole() === "direccion";
+  const [ponerFestivo, setPonerFestivo] = useState(false);
 
   async function load(id, d) {
     setError(null);
@@ -302,6 +318,11 @@ function Inner() {
     await run("abrir", () => borrarNoDisponible(c.id));
   }
 
+  async function quitarFestivo() {
+    if (!await confirmar(`¿Quitar el festivo del ${DIAS[dia].toLowerCase()}?\n\nEse día vuelve a entrenarse. Para que el motor coloque a la gente hay que rehacerlo.`)) return;
+    await run("festivo", () => borrarFestivo(data.festivo.id));
+  }
+
   if (error && !data) return <div><p className="err">{error}</p></div>;
   if (!data) return <p className="msg">Cargando cuadrante…</p>;
 
@@ -319,6 +340,23 @@ function Inner() {
     <button type="button" className="nd-cerrar" title={`Marcar la pista ${p.numero} como no disponible este día`}
       aria-label={`Pista ${p.numero} no disponible`}
       onClick={(e) => { e.stopPropagation(); setCerrarPista(p); }}>🚫</button>
+  );
+
+  const festivo = data.festivo || null;
+  const jugFestivo = benchFestivo(panel);
+  const pasado = fechaHoy < new Date().toLocaleDateString("sv-SE");
+  const bandaFestivo = (
+    <AvisoFestivo f={festivo} editable={editable} onQuitar={declaraFestivos ? quitarFestivo : null} />
+  );
+  // Con media jornada festiva todavía se puede declarar la otra media.
+  const botonFestivo = declaraFestivos && !pasado && festivo?.ambito !== "DIA" && (
+    <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => setPonerFestivo(true)}
+      title="Declarar festivo este día, la mañana o la tarde">Festivo…</button>
+  );
+  const ventanaFestivo = ponerFestivo && (
+    <VentanaFestivo titulo={`Festivo · ${DIAS[dia].toLowerCase()} ${fechaCorta(fechaHoy)}`} fecha={fechaHoy}
+      onCerrar={() => setPonerFestivo(false)}
+      onHecho={() => { setPonerFestivo(false); load(semanaId, dia); }} />
   );
 
   const cellMap = {};
@@ -375,11 +413,12 @@ function Inner() {
         </div>
         <div className="controls mscroll">
           {turnos.map((t, i) => (
-            <button key={t.id} className={i === tIdx ? "active" : ""} onClick={() => setTurnoIdx(i)}>{t.codigo}</button>
+            <button key={t.id} className={i === tIdx ? "active" : ""} onClick={() => setTurnoIdx(i)}>{t.codigo}{esFestivo(festivo, t) ? " · festivo" : ""}</button>
           ))}
         </div>
-        {editable && <div className="controls">
-          <button
+        {(editable || botonFestivo) && <div className="controls">
+          {botonFestivo}
+          {editable && <><button
             className="btn ghost sm"
             disabled={!!busy || cambios.length === 0}
             onClick={deshacerConAviso}
@@ -478,10 +517,12 @@ function Inner() {
             <button className="btn sm" disabled={!!busy} onClick={() => run("pub", () => publicarSemana(semanaId))}>
               {busy === "pub" ? "…" : "Publicar"}
             </button>
-          )}
+          )}</>}
         </div>}
 
         {error && <p className="err">{error}</p>}
+
+        {bandaFestivo}
 
         {editable && sel && (
           <div className="tap-hint">
@@ -505,7 +546,7 @@ function Inner() {
               return (
                 <div
                   key={p.id}
-                  className={`mcell${empty ? " empty" : ""}${nd ? " no-disp" : ""}${sel ? " targetable" : ""}`}
+                  className={`mcell${empty ? " empty" : ""}${nd ? " no-disp" : ""}${esFestivo(festivo, turno) ? " festivo" : ""}${sel ? " targetable" : ""}`}
                   style={{ borderLeftColor: color }}
                   onClick={() => sel && placeOnCell(ctx, items, sede.densidad_default)}
                 >
@@ -556,7 +597,7 @@ function Inner() {
           <div className="bench-title">Banquillo · sin pista <span className="bench-count">{bench.length}</span></div>
           {sel && sel.k === "cj" && <div className="bench-side-hint">Toca aquí para quitar de la pista</div>}
           <div className="bench-items">
-            {bench.length === 0 ? <span className="bench-empty">Todos tienen pista.</span> :
+            {bench.length === 0 ? <span className="bench-empty">{festivo ? "Nadie." : "Todos tienen pista."}</span> :
               bench.map((p) => {
                 const selected = sel && sel.k === "bj" && sel.jugador === p.id;
                 return (
@@ -572,6 +613,13 @@ function Inner() {
                 );
               })}
           </div>
+          <BanquilloFestivo jugadores={jugFestivo} className="bench-items" chip={(p) => (
+            <div key={p.id} className={`bench-chip${sel && sel.k === "bj" && sel.jugador === p.id ? " sel" : ""}`}
+              onClick={(e) => { e.stopPropagation(); pick({ k: "bj", jugador: p.id, label: p.nombre }); }}>
+              <Avatar nombre={p.nombre} fotoUrl={p.foto} kind="player" />
+              <span>{p.nombre}{p.division ? ` · D${p.division}` : ""}</span>
+            </div>
+          )} />
           {benchFaltas.length > 0 && (
             <details className="bench-faltas" onClick={(e) => e.stopPropagation()}>
               <summary>No vienen hoy · {benchFaltas.length}</summary>
@@ -615,6 +663,7 @@ function Inner() {
         </div>
         </>}
         {ventanaCerrar}
+        {ventanaFestivo}
       </div>
     );
   }
@@ -631,6 +680,7 @@ function Inner() {
           </button>
         ))}
         <span style={{ flex: 1 }} />
+        {vista === "dia" && botonFestivo}
         {editable && <>
         <button
           className="btn ghost sm"
@@ -770,13 +820,16 @@ function Inner() {
           onAbrirDia={(d) => { setDia(d); setVista("dia"); }}
           onCambio={() => getCambios(semanaId).then((c) => setCambios(Array.isArray(c) ? c : [])).catch(() => {})} />
       ) : <>
+      {bandaFestivo}
       {editable && <p className="dnd-hint">Arrastra jugadores/entrenadores entre pistas para intercambiarlos, desde el banquillo a una pista para colocarlos, o de una pista al banquillo para quitarlos. Para abrir una pista vacía, suelta ahí a quien quieras —del banquillo o de otra pista— y después arrástrale el entrenador. Si la pista de destino tiene hueco se mueve, y la de origen se queda sin él; si está completa, se intercambian.</p>}
 
       <div className="dnd-layout">
         <div className="dnd-main">
           <table className="grid">
             <thead>
-              <tr><th></th>{data.turnos.map((t) => <th key={t.id}>{t.codigo}</th>)}</tr>
+              <tr><th></th>{data.turnos.map((t) => (
+                <th key={t.id}>{t.codigo}{esFestivo(festivo, t) && <span className="festivo-tag">festivo</span>}</th>
+              ))}</tr>
             </thead>
             <tbody>
               {data.sedes.map((sede) => (
@@ -796,6 +849,7 @@ function Inner() {
                     {data.turnos.map((t) => (
                       <Cell editable={editable}
                         nd={ndMap[`${p.id}_${t.id}`]}
+                        festivo={esFestivo(festivo, t)}
                         onAbrir={puedeCerrar ? abrirPista : null}
                         key={t.id}
                         cerrada={cerradas.has(`${p.id}_${t.id}`)}
@@ -820,7 +874,7 @@ function Inner() {
           {editable && <div className="bench-side-hint">Arrastra a una pista para colocar · suelta aquí para quitar</div>}
           <div className="bench-scroll">
             <div className="bench-col-items">
-              {bench.length === 0 ? <span className="bench-empty">Todos tienen pista.</span> :
+              {bench.length === 0 ? <span className="bench-empty">{festivo ? "Nadie." : "Todos tienen pista."}</span> :
                 bench.map((p) => (
                   <div key={p.id} className={`bench-chip dnd${noDisponible(p.estado) ? " nd" : ""}`} draggable={editable}
                     onDragStart={(e) => setDrag(e, { k: "bj", jugador: p.id })}
@@ -834,6 +888,14 @@ function Inner() {
                   </div>
                 ))}
             </div>
+            <BanquilloFestivo jugadores={jugFestivo} chip={(p) => (
+              <div key={p.id} className="bench-chip dnd" draggable={editable}
+                onDragStart={(e) => setDrag(e, { k: "bj", jugador: p.id })}
+                title={`${p.nombre}${p.coach ? " · " + p.coach : ""}${editable ? " · arrastra a una pista si viene" : ""}`}>
+                <Avatar nombre={p.nombre} fotoUrl={p.foto} kind="player" />
+                <span>{p.nombre}{p.division ? ` · D${p.division}` : ""}</span>
+              </div>
+            )} />
             {benchFaltas.length > 0 && (
               <details className="bench-faltas">
                 <summary>No vienen hoy · {benchFaltas.length}</summary>
@@ -894,6 +956,7 @@ function Inner() {
       </div>
       </>}
       {ventanaCerrar}
+      {ventanaFestivo}
     </div>
   );
 }
@@ -914,7 +977,7 @@ function Fijada({ items, onSoltar }) {
   );
 }
 
-function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable, cerrada, nd, onAbrir }) {
+function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onSoltar, editable, cerrada, nd, festivo, onAbrir }) {
   const empty = !items || items.length === 0;
   // Pista que a esa hora no existe (el sábado de 10:00 a 11:30 solo están la
   // 1-4 del Resort): gris y sin soltar nada. Si alguien quedó puesto antes, se
@@ -928,7 +991,7 @@ function Cell({ items, ctx, densidad, onDropCell, onDropPlayer, onDropCoach, onS
   }
   const color = empty ? "var(--border-strong)" : (ESTADO_COLOR[items[0].estado] || "var(--border-strong)");
   return (
-    <td className={`cell ${empty ? "empty" : ""}${nd ? " no-disp" : ""}${!empty && items.some((a) => a.forzada) ? " forzada" : ""}`} style={{ borderLeftColor: color }}
+    <td className={`cell ${empty ? "empty" : ""}${nd ? " no-disp" : ""}${festivo ? " festivo" : ""}${!empty && items.some((a) => a.forzada) ? " forzada" : ""}`} style={{ borderLeftColor: color }}
       onDragOver={overOn} onDragLeave={overOff} onDrop={onDropCell(ctx)}>
       <EtiquetaNoDisponible c={nd} onAbrir={onAbrir} />
       {(items || []).map((a) => (

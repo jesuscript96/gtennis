@@ -20,7 +20,8 @@ from django.utils import timezone
 
 from academy.models import Aviso
 from scheduling.corte import dia_a_generar, lunes_y_dia
-from scheduling.models import Asignacion, GeneracionProgramada, Semana
+from scheduling.festivos import bloques_abiertos, hay_reparto, texto_festivo
+from scheduling.models import Asignacion, Festivo, GeneracionProgramada, Semana
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
@@ -44,7 +45,8 @@ def generar_dia(fecha):
         # sábado (21/10/2026): el domingo a las 19:00 salía solo el lunes y la
         # semana, ya creada y publicada, parecía hecha con el resto vacío.
         # Luego cada tarde se rehace el día siguiente, como siempre.
-        entera = not Asignacion.objects.filter(semana=semana).exists()
+        # Lo puesto a mano en un festivo no cuenta: no es una semana hecha.
+        entera = not hay_reparto(semana)
         dias = list(range(dia, 6)) if entera else [dia]
         # Copia antes de generar: se puede deshacer, y un Deshacer posterior ya
         # no se la lleva por delante sin avisar (10/11/2026).
@@ -61,6 +63,15 @@ def generar_dia(fecha):
             mensaje = (f"Generada entera, del {nombre} al sábado. Cada día se "
                        "vuelve a rehacer a las 19:00 del día anterior con las "
                        "faltas que haya entonces. " + mensaje)
+        festivo = Festivo.objects.filter(fecha=fecha).first()
+        if festivo is not None:
+            que = texto_festivo(festivo)
+            if not entera and not bloques_abiertos(fecha):
+                titulo = f"El {nombre} es festivo"
+                mensaje = (f"{que}. No se ha colocado a nadie; lo que hubiera "
+                           "puesto a mano se queda.")
+            else:
+                mensaje += f" El {nombre}: {que[0].lower()}{que[1:]}."
         if fuera:
             mensaje += f" {fuera} jugador(es) se han quedado sin pista."
         forzadas = len(informe.get("forzadas", []))
