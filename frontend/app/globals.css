@@ -1791,6 +1791,9 @@ label.field.check-campo { display: flex; align-items: center; gap: 8px; align-se
 
 /* --- Evaluación física (21/10/2026) --------------------------------------- */
 .eval-pestanas { margin-bottom: 1rem; }
+.eval-tipo { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: 0 0 1rem; }
+.eval-tipo .tabs-inv { margin: 0; }
+.eval-tipo .err { flex-basis: 100%; margin: 0; }
 .fis-escala { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 4px; }
 .fis-escala b { color: var(--text); font-weight: 600; margin-right: 3px; }
 .fis-criterio { align-items: flex-start; border-top: 1px solid var(--border); padding-top: 12px; }

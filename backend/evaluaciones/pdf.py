@@ -250,7 +250,9 @@ def datos_fisico(inf, idioma):
                 "bloques": [], "textos": [], "sin_observaciones": t["sin_observaciones"],
                 "texto": traduccion.fisica(ev, idioma)["secciones"]}
     previo = anterior(inf)
-    prev_p = previo.fisica.puntuaciones if previo and previo.fisica else None
+    # Uno de texto puede guardar notas sueltas de antes de cambiarlo: no cuentan.
+    prev_p = (previo.fisica.puntuaciones
+              if previo and previo.fisica and previo.fisica.formato != "TEXTO" else None)
     # Si el anterior se puntuó con otra escala (del 1 al 5), se lleva a la de ahora.
     factor = escala / (previo.fisica.escala or 5) if prev_p else 1
     bloques = []
@@ -297,7 +299,7 @@ def datos_informe(inf, idioma="ES"):
         # Invitados (01/12/2026): cabecera propia; su informe no es trimestral.
         d["t"] = {**d["t"], "academia": d["t"]["academia_invitado"]}
     previo = anterior(inf)
-    if previo and previo.tenis and not d.get("texto"):
+    if previo and previo.tenis and previo.tenis.formato != "TEXTO" and not d.get("texto"):
         # Si el anterior se puntuó con otra escala (del 1 al 5), se lleva a la de ahora.
         factor = (inf.tenis.escala or 5) / (previo.tenis.escala or 5)
 

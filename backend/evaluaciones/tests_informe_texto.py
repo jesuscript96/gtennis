@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from django.test import override_settings
+from django.utils import timezone
 
 from academy.models import Coach
 
@@ -46,7 +47,7 @@ class InformeTextoTests(ConPreparador):
         Coach.objects.filter(color="amarillo").update(activo=False)
         self.assertEqual(catalogo.formato_de(self.ana), Formato.NOTAS)
 
-    def test_se_decide_al_crearla_y_no_cambia(self):
+    def test_la_marca_no_cambia_lo_ya_creado(self):
         r = self.api(self.u_blas).post("/api/evaluaciones/", {"jugador": self.ana.id}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.json()["formato"], "TEXTO")
@@ -67,6 +68,69 @@ class InformeTextoTests(ConPreparador):
         r = self.api(self.dir).patch(f"/api/coaches/{dani.id}/", {"informe_texto": False}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertFalse(r.json()["informe_texto"])
+
+    # --- Elegir notas o texto (22/12/2026) -----------------------------------
+
+    def elegir(self, ev_id, formato, user=None, ruta="evaluaciones"):
+        return self.api(user or self.u_blas).post(f"/api/{ruta}/{ev_id}/formato/", {"formato": formato},
+                                                  format="json")
+
+    def test_el_amarillo_elige_notas_y_vuelve_sin_perder_nada(self):
+        ev_id = self.nueva()
+        c = self.api(self.u_blas)
+        self.assertTrue(c.get(f"/api/evaluaciones/{ev_id}/").json()["elige_formato"])
+        c.patch(f"/api/evaluaciones/{ev_id}/", {"texto_original": DICTADO}, format="json")
+        r = self.elegir(ev_id, "NOTAS")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["formato"], r.json()["elige_formato"]), ("NOTAS", True))
+        c.patch(f"/api/evaluaciones/{ev_id}/", {"puntuaciones": {catalogo.CRITERIOS[0]: 7}}, format="json")
+        r = self.elegir(ev_id, "TEXTO").json()
+        self.assertEqual((r["formato"], r["texto_original"], r["puntuados"]), ("TEXTO", DICTADO, 1))
+
+    def test_con_notas_se_termina_como_las_demas_y_ya_no_se_cambia(self):
+        ev_id = self.nueva()
+        self.elegir(ev_id, "NOTAS")
+        c = self.api(self.u_blas)
+        self.assertEqual(c.post(f"/api/evaluaciones/{ev_id}/terminar/", {}, format="json").status_code, 400)
+        c.patch(f"/api/evaluaciones/{ev_id}/", {"puntuaciones": TENIS}, format="json")
+        r = c.post(f"/api/evaluaciones/{ev_id}/terminar/",
+                   {"fortalezas_original": ["Saque"], "mejoras_original": ["Revés"]}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["elige_formato"])
+        self.assertEqual(self.elegir(ev_id, "TEXTO").status_code, 400)
+        self.assertIn("Media global", pdf.html(Evaluacion.objects.get(pk=ev_id)))
+
+    def test_la_fisica_tambien_elige(self):
+        fis = self.api(self.josep).post("/api/evaluaciones-fisicas/", {"jugador": self.ana.id}, format="json").json()
+        self.assertTrue(fis["elige_formato"])
+        r = self.elegir(fis["id"], "NOTAS", self.josep, "evaluaciones-fisicas")
+        self.assertEqual((r.status_code, r.json()["formato"]), (200, "NOTAS"))
+
+    def test_los_demas_grupos_siguen_con_notas(self):
+        leo = self.nueva(self.u_mario, self.leo)
+        self.assertFalse(self.api(self.u_mario).get(f"/api/evaluaciones/{leo}/").json()["elige_formato"])
+        self.assertEqual(self.elegir(leo, "TEXTO", self.u_mario).status_code, 400)
+
+    def test_solo_elige_quien_la_edita_y_un_formato_que_exista(self):
+        ev_id = self.nueva()
+        self.assertEqual(self.elegir(ev_id, "NOTAS", self.u_mario).status_code, 404)
+        self.assertEqual(self.elegir(ev_id, "OTRO").status_code, 400)
+        # Por el guardado normal no se cambia.
+        r = self.api(self.u_blas).patch(f"/api/evaluaciones/{ev_id}/", {"formato": "NOTAS"}, format="json")
+        self.assertEqual(r.json()["formato"], "TEXTO")
+
+    def test_las_notas_sueltas_de_uno_de_texto_no_cuentan_en_la_evolucion(self):
+        previo = self.informe_texto()
+        Evaluacion.objects.filter(pk=previo.tenis_id).update(puntuaciones={k: 1 for k in TENIS}, escala=10)
+        EvaluacionFisica.objects.filter(pk=previo.fisica_id).update(puntuaciones={k: 1 for k in FISICA}, escala=10)
+        Informe.objects.filter(pk=previo.pk).update(validado_en=timezone.now())
+        t = Evaluacion.objects.create(jugador=self.ana, nombre_evaluador="Blas", estado="TERMINADA",
+                                      puntuaciones=TENIS, escala=10)
+        f = EvaluacionFisica.objects.create(jugador=self.ana, nombre_evaluador="Josep", estado="TERMINADA",
+                                            puntuaciones=FISICA, escala=10)
+        d = pdf.datos_informe(Informe.objects.create(jugador=self.ana, tenis=t, fisica=f))
+        self.assertIsNone(d.get("evol_media"))
+        self.assertTrue(all(b["evol"] is None for b in d["fisico"]["bloques"]))
 
     # --- Pasar a limpio ------------------------------------------------------
 

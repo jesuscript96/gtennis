@@ -45,6 +45,20 @@ CRECE_TEXTO = 1.2
 CRECE_TEXTO_MARGEN = 15
 
 
+def _cambiar_formato(ev, formato):
+    """Notas o texto, a elegir en el grupo amarillo mientras está a medias
+    (22/12/2026). Lo escrito en el otro formato se conserva, por si se vuelve,
+    pero el informe solo lleva lo del elegido."""
+    if formato not in Formato.values:
+        raise ValidationError({"formato": "Elige notas o texto."})
+    if ev.estado != "BORRADOR":
+        raise ValidationError({"formato": "La evaluación ya está terminada: el tipo de informe se elige antes de terminarla."})
+    if not catalogo.elige_formato(ev):
+        raise ValidationError({"formato": "En el grupo de este jugador el informe es de notas."})
+    ev.formato = formato
+    ev.save(update_fields=["formato", "actualizada"])
+
+
 def _formatear(ev, texto, parte, idioma):
     """Guarda `texto` como lo que escribió el evaluador y lo pasa a limpio en
     apartados. Devuelve el aviso, si lo hay: Claude no está (queda tal cual) o
@@ -227,6 +241,13 @@ class EvaluacionViewSet(viewsets.ModelViewSet):
         aviso = self._pulir(ev, bloque, str(request.data.get("texto") or ""))
         ev.save(update_fields=["comentarios", "actualizada"])
         return Response({"comentario": ev.comentarios[bloque], "aviso": aviso})
+
+    @action(detail=True, methods=["post"])
+    def formato(self, request, pk=None):
+        """`{formato: NOTAS | TEXTO}`: el grupo amarillo elige cómo evalúa."""
+        ev = self._editable(self.get_object())
+        _cambiar_formato(ev, request.data.get("formato"))
+        return Response(self.get_serializer(ev).data)
 
     @action(detail=True, methods=["post"])
     def formatear(self, request, pk=None):
@@ -656,6 +677,13 @@ class EvaluacionFisicaViewSet(viewsets.ModelViewSet):
                     raise ValidationError({"detail": f"Esa persona no hace la física de {escuela}."})
         informes.asignar_fisico(jugadores, evaluador, request.user)
         return self.reparto(request)
+
+    @action(detail=True, methods=["post"])
+    def formato(self, request, pk=None):
+        """`{formato: NOTAS | TEXTO}`: el grupo amarillo elige cómo evalúa."""
+        ev = self._editable(self.get_object())
+        _cambiar_formato(ev, request.data.get("formato"))
+        return Response(self.get_serializer(ev).data)
 
     @action(detail=True, methods=["post"])
     def formatear(self, request, pk=None):

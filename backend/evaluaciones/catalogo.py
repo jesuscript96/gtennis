@@ -126,7 +126,8 @@ def escala_de(jugador):
 def formato_de(jugador):
     """Cómo se evalúa a este jugador en una evaluación nueva (03/12/2026):
     TEXTO si quien le gestiona está en un bloque con informe de texto (el
-    grupo amarillo); si no, NOTAS. Vale para el tenis y para la física."""
+    grupo amarillo); si no, NOTAS. Vale para el tenis y para la física. Es con
+    lo que se empieza: en esos bloques se puede cambiar (`elige_formato`)."""
     from academy.models import Coach
 
     from .models import Formato
@@ -135,6 +136,14 @@ def formato_de(jugador):
     if gestor and Coach.objects.filter(activo=True, informe_texto=True, entrenadores=gestor).exists():
         return Formato.TEXTO
     return Formato.NOTAS
+
+
+def elige_formato(ev):
+    """¿Se puede cambiar esta evaluación entre notas y texto (22/12/2026)?
+    Solo a medias, y si es de un bloque con informe de texto (o ya va en texto)."""
+    from .models import Formato
+
+    return ev.estado == "BORRADOR" and (ev.formato == Formato.TEXTO or formato_de(ev.jugador) == Formato.TEXTO)
 
 
 def para_api():

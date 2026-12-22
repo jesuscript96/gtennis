@@ -540,6 +540,11 @@ export const getFicheroEvaluacion = (id) => req(`/evaluaciones/${id}/fichero/`);
 // Informe de texto (03/12/2026): guarda el texto y Claude lo pasa a limpio en apartados ({…evaluación, aviso}).
 export const formatearEvaluacion = (id, texto) =>
   req(`/evaluaciones/${id}/formatear/`, { method: "POST", body: JSON.stringify({ texto }) });
+// Notas o texto, a elegir en el grupo amarillo mientras está a medias (22/12/2026).
+export const cambiarFormatoEvaluacion = (id, formato) =>
+  req(`/evaluaciones/${id}/formato/`, { method: "POST", body: JSON.stringify({ formato }) });
+export const cambiarFormatoFisica = (id, formato) =>
+  req(`/evaluaciones-fisicas/${id}/formato/`, { method: "POST", body: JSON.stringify({ formato }) });
 // Sube (o reescribe) el informe terminado en la carpeta del jugador en Drive ({…evaluación, aviso}).
 export const guardarEvaluacionEnDrive = (id) =>
   req(`/evaluaciones/${id}/drive/`, { method: "POST", body: "{}" });

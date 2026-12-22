@@ -41,6 +41,9 @@ class _ConTexto:
 
     MAX_APARTADOS = 20
 
+    def get_elige_formato(self, ev):
+        return catalogo.elige_formato(ev)
+
     def get_texto_al_dia(self, ev):
         return bool(ev.texto) and ev.texto_base == ev.texto_original
 
@@ -75,7 +78,7 @@ class _ConTexto:
         return instance
 
 
-CAMPOS_TEXTO = ["formato", "texto_original", "texto", "texto_base", "texto_al_dia"]
+CAMPOS_TEXTO = ["formato", "texto_original", "texto", "texto_base", "texto_al_dia", "elige_formato"]
 SOLO_LECTURA_TEXTO = ["formato", "texto_base"]
 
 
@@ -89,6 +92,7 @@ class EvaluacionSerializer(_ConTexto, _ConInforme, _ConCircuito, serializers.Mod
     de_tardes = serializers.SerializerMethodField()
     circuito = serializers.SerializerMethodField()
     texto_al_dia = serializers.SerializerMethodField()
+    elige_formato = serializers.SerializerMethodField()
 
     class Meta:
         model = Evaluacion
@@ -184,6 +188,7 @@ class EvaluacionFisicaSerializer(_ConTexto, _ConInforme, _ConCircuito, serialize
     informe = serializers.SerializerMethodField()
     circuito = serializers.SerializerMethodField()
     texto_al_dia = serializers.SerializerMethodField()
+    elige_formato = serializers.SerializerMethodField()
 
     class Meta:
         model = EvaluacionFisica

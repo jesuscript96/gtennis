@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import AsistenteEvaluacion from "../../../../components/AsistenteEvaluacion";
 import EvaluacionTexto, { InformeTexto } from "../../../../components/EvaluacionTexto";
+import TipoInforme from "../../../../components/TipoInforme";
 import FotoJugador from "../../../../components/FotoJugador";
 import InformeDeLaEvaluacion from "../../../../components/InformeDeLaEvaluacion";
 import {
@@ -95,6 +96,10 @@ export default function EvaluacionPage() {
     try { await borrarEvaluacion(id); router.push("/evaluaciones"); } catch (e) { setError(e.message); }
   }
 
+  // El tipo de informe solo lo cambia el selector: un guardado del asistente que
+  // responde tarde no lo devuelve al de antes.
+  const guardada = (nueva) => setEv((antes) => ({ ...nueva, formato: antes.formato }));
+
   if (error && !ev) return <p className="err">{error}</p>;
   if (!ev || !catalogo) return <p className="msg">Cargando…</p>;
 
@@ -105,13 +110,14 @@ export default function EvaluacionPage() {
         <Link href="/evaluaciones" className="btn ghost sm">Todas las evaluaciones</Link>
       </div>
 
+      {editando && <TipoInforme evaluacion={ev} parte="tenis" onCambio={setEv} />}
       {editando && ev.formato === "TEXTO" ? (
-        <EvaluacionTexto evaluacion={ev} parte="tenis" ia={catalogo.ia} onCambio={setEv}
+        <EvaluacionTexto evaluacion={ev} parte="tenis" ia={catalogo.ia} onCambio={guardada}
           onTerminada={(e) => { setEv(e); setEditando(false); if (catalogo.drive && !e.informe) subirADrive(); }} />
       ) : editando ? (
         <AsistenteEvaluacion evaluacion={ev} bloques={catalogo.bloques} ia={catalogo.ia}
           pasoInicio={ev.estado === "TERMINADA" ? 1 : undefined}
-          onCambio={setEv} onTerminada={(e) => { setEv(e); setEditando(false); if (catalogo.drive && !e.informe) subirADrive(); }} />
+          onCambio={guardada} onTerminada={(e) => { setEv(e); setEditando(false); if (catalogo.drive && !e.informe) subirADrive(); }} />
       ) : (
         <>
           {/* Alto rendimiento (12/11/2026): la foto del informe se sube aquí,

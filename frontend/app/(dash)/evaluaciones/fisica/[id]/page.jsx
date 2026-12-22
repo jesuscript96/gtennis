@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import InformeDeLaEvaluacion from "../../../../../components/InformeDeLaEvaluacion";
 import AsistenteFisico from "../../../../../components/AsistenteFisico";
+import TipoInforme from "../../../../../components/TipoInforme";
 import EvaluacionTexto, { InformeTexto } from "../../../../../components/EvaluacionTexto";
 import { borrarEvaluacionFisica, getCatalogoFisico, getEvaluacionFisica, getUser } from "../../../../../lib/api";
 import { tramoFisico } from "../../../../../lib/informes";
@@ -68,6 +69,10 @@ export default function EvaluacionFisicaPage() {
     try { await borrarEvaluacionFisica(id); router.push(volver); } catch (e) { setError(e.message); }
   }
 
+  // El tipo de informe solo lo cambia el selector: un guardado del asistente que
+  // responde tarde no lo devuelve al de antes.
+  const guardada = (nueva) => setEv((antes) => ({ ...nueva, formato: antes.formato }));
+
   if (error && !ev) return <p className="err">{error}</p>;
   if (!ev || !catalogo) return <p className="msg">Cargando…</p>;
 
@@ -78,13 +83,14 @@ export default function EvaluacionFisicaPage() {
         <Link href={volver} className="btn ghost sm">Todas las evaluaciones</Link>
       </div>
 
+      {editando && <TipoInforme evaluacion={ev} parte="fisica" onCambio={setEv} />}
       {editando && ev.formato === "TEXTO" ? (
-        <EvaluacionTexto evaluacion={ev} parte="fisica" ia={catalogo.ia} onCambio={setEv}
+        <EvaluacionTexto evaluacion={ev} parte="fisica" ia={catalogo.ia} onCambio={guardada}
           onTerminada={(e) => { setEv(e); setEditando(false); }} />
       ) : editando ? (
         <AsistenteFisico evaluacion={ev} catalogo={catalogo}
           pasoInicio={ev.estado === "TERMINADA" ? 0 : undefined}
-          onCambio={setEv} onTerminada={(e) => { setEv(e); setEditando(false); }} />
+          onCambio={guardada} onTerminada={(e) => { setEv(e); setEditando(false); }} />
       ) : (
         <>
           <p className="eval-cabecera">

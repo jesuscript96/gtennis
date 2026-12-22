@@ -487,7 +487,7 @@ export const RESOURCES = {
         { value: "naranja", label: "Naranja" }, { value: "verde", label: "Verde" },
         { value: "azul", label: "Azul" }, { value: "morado", label: "Morado" },
       ], default: "", help: "Con color, es un grupo de gestión: cada entrenador gestiona su columna y ve y edita también a los jugadores de los demás del bloque (los suyos le salen primero). Los bloques que abarcan a todos van sin color." },
-      { name: "informe_texto", label: "Informe de texto", type: "bool", default: false, help: "Sus jugadores se evalúan con un comentario libre (tenis y física) que la IA pasa a limpio, en vez de con notas. Solo cambia las evaluaciones nuevas." },
+      { name: "informe_texto", label: "Informe de texto", type: "bool", default: false, help: "Las evaluaciones nuevas de sus jugadores (tenis y física) empiezan como un comentario libre que la IA pasa a limpio, y quien evalúa puede cambiarlas a notas antes de terminarlas. Sin marcar, siempre con notas." },
       { name: "activo", label: "Activo", type: "bool", default: true },
     ],
   },

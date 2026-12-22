@@ -158,6 +158,7 @@ function Tenis({ pestanas }) {
         Con el informe <b>validado</b>, te reúnes con el jugador para comentárselo: pones el día y la hora
         aquí y, cuando la hayas hecho, lo confirmas; entonces se envía a la familia (los invitados no
         pasan por reunión).
+        En el <b>grupo amarillo</b> eliges el tipo de informe al abrir la evaluación: con notas o de texto.
       </p>
 
       <div className="card eval-nueva">
