@@ -260,6 +260,11 @@ function Ajustes({ a, setA }) {
       + `${a.parte_activo ? ", y cada tarde se preguntará a los entrenadores quién falta" : ""}. ¿Activarlo?`)) return;
     guardar({ modo: m.v });
   }
+  async function cambiaAsistente(e) {
+    const si = e.target.checked;
+    if (si && !await confirmar("Desde ahora, la IA contestará a las familias, a los jugadores y a cualquiera que escriba al número. ¿Encenderla?")) return;
+    guardar({ asistente_activo: si });
+  }
   const primera = a.plantillas.find((x) => x.nombre.startsWith("calendario")) || a.plantillas[0];
   const elegida = a.plantillas.find((x) => `${x.nombre}:${x.idioma}` === prueba.plantilla) || primera;
   async function probar() {
@@ -302,6 +307,14 @@ function Ajustes({ a, setA }) {
               onChange={(e) => guardar({ [campo]: e.target.checked })} /> {label}
           </label>
         ))}
+        <h3>Quién contesta</h3>
+        <label className="check">
+          <input type="checkbox" checked={a.asistente_activo} disabled={ocupado || !a.puede_cambiar} onChange={cambiaAsistente} /> El
+          asistente (IA) contesta a todos los que escriban
+        </label>
+        <p className="muted wa-nota">{a.asistente_activo
+          ? "Reconoce a cada uno por su móvil: con los de la escuela habla de la escuela, y con los inscritos en un torneo UTR, solo de ese torneo. Lo que no sepa o haya que hacer se lo pasa al equipo: correo a gestion@ y «sin leer» en Conversaciones."
+          : "Apagado: reciben un aviso fijo y su mensaje llega a gestion@. A los teléfonos de prueba sí les contesta."}</p>
         {a.cambiado_por_nombre && <p className="muted wa-cambiado">Último cambio: {a.cambiado_por_nombre}, {horaWa(a.cambiado_en)}</p>}
       </div>
       {a.puede_cambiar && (

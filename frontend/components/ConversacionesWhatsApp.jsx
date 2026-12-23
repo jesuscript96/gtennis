@@ -16,6 +16,7 @@ const FILTROS = [
   { v: "leer", label: "Sin leer", si: (c) => c.sin_leer > 0 },
   { v: "familia", label: "Familias", si: (c) => c.tipo === "familia" },
   { v: "entrenador", label: "Entrenadores", si: (c) => c.tipo === "entrenador" },
+  { v: "utr", label: "Torneos UTR", si: (c) => c.tipo === "utr" || /Torneo UTR/.test(c.detalle) },
   { v: "otro", label: "Otros", si: (c) => c.tipo === "otro" },
   { v: "todos", label: "Todos", si: () => true },
 ];
@@ -75,6 +76,7 @@ function Globo({ l, primero }) {
       </div>
       {opciones && <div className="wa-botones">{opciones.map((b) => <span key={b.id} className="wa-boton">{b.titulo}</span>)}</div>}
       {l.error && <div className="wa-error">{l.error}</div>}
+      {l.nota && <div className="wa-nota-equipo"><b>Para el equipo:</b> {l.nota}</div>}
     </div>
   );
 }

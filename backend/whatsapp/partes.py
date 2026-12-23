@@ -788,14 +788,18 @@ def atender(pk, ahora=None):
 
 
 def atender_pendientes(ahora=None):
-    """Los que se quedaron a medias (el servidor se reinició mientras tanto)."""
+    """Los que se quedaron a medias (el servidor se reinició mientras tanto),
+    también los de las familias (`asistente.py`)."""
+    from . import asistente
+
     ahora = ahora or timezone.now()
     n = 0
     for pk in (Recibido.objects.filter(atender=True, recibido_en__lt=ahora - ESPERA_REPESCA)
                # Un audio puede llevar unos minutos: mientras, no se escucha dos veces.
                .exclude(adjunto__gt="", transcrito=False, recibido_en__gt=ahora - voz.ESCUCHANDO)
                .order_by("pk").values_list("pk", flat=True)[:20]):
-        atender(pk)
+        if not atender(pk):
+            asistente.atender(pk)  # el de una familia; si no lo es, no hace nada
         n += 1
     return n
 

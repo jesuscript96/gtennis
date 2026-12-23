@@ -16,6 +16,8 @@ PIE = {
     "ES": "Responde BAJA si no quieres recibir más mensajes.",
     "EN": "Reply STOP if you don't want more messages.",
 }
+# A los responsables de un torneo UTR les llega siempre: es su aviso de trabajo.
+PIE_RESPONSABLE = {"ES": "Aviso automático del torneo de G Tennis."}
 
 
 @dataclass(frozen=True)
@@ -144,9 +146,80 @@ ABRIR_CHAT = Plantilla(
     documento=False,
 )
 
+# Los torneos UTR que organiza G Tennis (23/12/2026): a los inscritos, estén o no
+# en la escuela, y a los responsables de cada torneo. Ver `utr.py`.
+UTR_BIENVENIDA = Plantilla(
+    nombre="utr_bienvenida_v1",
+    para_que="Torneo UTR: a cada inscrito, cuando entra en la lista.",
+    cuerpo={
+        "ES": ("Hola, {{1}}. Tu inscripción en el torneo UTR de G Tennis del {{2}} está hecha. Soy el asistente virtual del "
+               "torneo: pregúntame por aquí lo que necesites sobre tu horario, la pista o las normas, y avísame si no vas a "
+               "poder jugar un partido."),
+        "EN": ("Hello, {{1}}. Your entry for the G Tennis UTR tournament on {{2}} is confirmed. I am the tournament's virtual "
+               "assistant: ask me here anything you need about your schedule, the court or the rules, and let me know if you "
+               "will not be able to play a match."),
+    },
+    ejemplo={"ES": ["Carlos", "domingo 17 de enero"], "EN": ["Carlos", "Sunday 17 January"]},
+    documento=False,
+)
+
+UTR_HORARIO = Plantilla(
+    nombre="utr_horario_v1",
+    para_que="Torneo UTR: a cada inscrito, cuando salen los grupos y el horario.",
+    cuerpo={
+        "ES": ("Hola, {{1}}. Ya está tu horario del torneo UTR de G Tennis del {{2}}. Tu primer partido es a las {{3}} en la "
+               "pista {{4}}. Tus rivales son {{5}}. Los partidos siguientes van seguidos, según se liberan las pistas.\n\n"
+               "Si no vas a poder jugar alguno, contéstanos por aquí cuanto antes."),
+        "EN": ("Hello, {{1}}. Your schedule for the G Tennis UTR tournament on {{2}} is ready. Your first match is at {{3}} on "
+               "court {{4}}. Your opponents are {{5}}. The following matches are played one after another as courts become "
+               "free.\n\nIf you will not be able to play any of them, please reply here as soon as possible."),
+    },
+    ejemplo={"ES": ["Carlos", "domingo 17 de enero", "09:30", "3", "Pablo Gil, Luis Sanz y Ana Mora"],
+             "EN": ["Carlos", "Sunday 17 January", "09:30", "3", "Pablo Gil, Luis Sanz and Ana Mora"]},
+    documento=False,
+)
+
+UTR_RIVAL = Plantilla(
+    nombre="utr_rival_no_se_presenta_v1",
+    para_que="Torneo UTR: al rival de quien confirma que no va a un partido.",
+    cuerpo={
+        "ES": ("Hola, {{1}}. En el torneo UTR de G Tennis del {{2}}, {{3}} no va a jugar su partido contra ti: lo ganas por "
+               "W.O. Tus otros partidos no cambian.\n\n"
+               "Para saber cuándo juegas el siguiente, pregunta al responsable del torneo."),
+        "EN": ("Hello, {{1}}. In the G Tennis UTR tournament on {{2}}, {{3}} will not play the match against you: you win it by "
+               "walkover. Your other matches do not change.\n\n"
+               "To find out when you play next, please ask the tournament manager."),
+    },
+    ejemplo={"ES": ["Pablo", "domingo 17 de enero", "Carlos Ruiz"], "EN": ["Pablo", "Sunday 17 January", "Carlos Ruiz"]},
+    documento=False,
+)
+
+UTR_RESPONSABLE = Plantilla(
+    nombre="utr_responsable_no_se_presenta_v1",
+    para_que="Torneo UTR: al responsable, cuando un jugador confirma que no va a un partido.",
+    cuerpo={"ES": ("Aviso del torneo UTR del {{1}}: {{2}}, del grupo {{3}}, ha confirmado que no va a jugar contra {{4}}. "
+                   "Se gana por W.O.\n\nSu teléfono es {{5}}, por si necesitas llamar.")},
+    ejemplo={"ES": ["domingo 17 de enero", "Carlos Ruiz", "B", "Pablo Gil y Luis Sanz", "+34 600 11 22 33"]},
+    documento=False,
+    pie=PIE_RESPONSABLE,
+)
+
+UTR_CONSULTA = Plantilla(
+    nombre="utr_responsable_consulta_v1",
+    para_que="Torneo UTR: al responsable, con lo que el asistente no puede resolver (un cambio de hora, un retraso…).",
+    cuerpo={"ES": ("Aviso del torneo UTR del {{1}}: {{2}} necesita una respuesta tuya. Motivo: {{3}}\n\n"
+                   "Su teléfono es {{4}}, por si necesitas llamar.")},
+    ejemplo={"ES": ["domingo 17 de enero", "Carlos Ruiz", "Pide jugar su primer partido una hora más tarde.",
+                    "+34 600 11 22 33"]},
+    documento=False,
+    pie=PIE_RESPONSABLE,
+)
+
 A_FAMILIAS = (INFORME, CALENDARIO, CALENDARIO_JUGADOR, CALENDARIO_ACTUALIZADO)
 A_ENTRENADORES = (PARTE, PARTE_SIN_FALTAS)
-TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES + (ABRIR_CHAT,)}
+A_INSCRITOS = (UTR_BIENVENIDA, UTR_HORARIO, UTR_RIVAL)
+A_RESPONSABLES = (UTR_RESPONSABLE, UTR_CONSULTA)
+TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES + (ABRIR_CHAT,) + A_INSCRITOS + A_RESPONSABLES}
 
 # Cómo llama Meta a cada idioma.
 IDIOMA_META = {"ES": "es", "EN": "en"}
@@ -172,6 +245,16 @@ RESPUESTAS = {
     "alta": {
         "ES": "Hecho: volverás a recibir por aquí los informes y los calendarios de G Tennis.",
         "EN": "Done: you will receive G Tennis reports and calendars here again.",
+    },
+    "baja_utr": {
+        "ES": ("Hecho: no te mandaremos más mensajes por WhatsApp sobre el torneo UTR. Tu horario y tus resultados los "
+               "tienes en UTR. Si cambias de idea, responde ALTA."),
+        "EN": ("Done: we will not send you any more WhatsApp messages about the UTR tournament. Your schedule and results "
+               "are on UTR. If you change your mind, reply START."),
+    },
+    "alta_utr": {
+        "ES": "Hecho: volverás a recibir por aquí los avisos del torneo UTR de G Tennis.",
+        "EN": "Done: you will receive the G Tennis UTR tournament messages here again.",
     },
     "baja_entrenador": {
         "ES": ("Hecho: no te preguntaré más por las faltas. Acuérdate de apuntarlas en la aplicación. "

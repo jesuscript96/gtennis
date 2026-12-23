@@ -19,7 +19,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from . import plantillas, servicio, voz
-from .models import Contacto, ContactoEntrenador, Conversacion, Mensaje, Recibido
+from .models import Contacto, ContactoEntrenador, Conversacion, InscritoUTR, Mensaje, Recibido
 from .telefonos import bonito
 
 E, T = Mensaje.Estado, Mensaje.Tipo
@@ -46,9 +46,9 @@ def _recibidos():
 
 def _sin_leer():
     """Lo que espera a que lo lea una persona: no lo que ya ha atendido el
-    asistente (tiene su `parte`) ni lo que está atendiendo ahora."""
+    asistente (`parte`, `atendido`) ni lo que está atendiendo ahora."""
     leido = Conversacion.objects.filter(clave=OuterRef("clave")).values("leido_hasta")[:1]
-    return (_de(Recibido.objects.filter(parte__isnull=True, atender=False).exclude(tipo__in=NO_CUENTAN))
+    return (_de(Recibido.objects.filter(parte__isnull=True, atender=False, atendido=False).exclude(tipo__in=NO_CUENTAN))
             .annotate(leido=Coalesce(Subquery(leido, output_field=BigIntegerField()), Value(0)))
             .filter(pk__gt=F("leido")))
 
@@ -75,6 +75,10 @@ def quienes(claves):
     familias = {}
     for c in Contacto.objects.filter(telefono__in=claves).select_related("jugador"):
         familias.setdefault(c.telefono, []).append(c)
+    inscritos = {}
+    for i in InscritoUTR.objects.filter(telefono__in=claves).select_related("torneo").order_by("-torneo__fecha", "pk"):
+        if i.telefono not in inscritos or inscritos[i.telefono][0].torneo_id == i.torneo_id:
+            inscritos.setdefault(i.telefono, []).append(i)
     # Quien ya no está en la lista: con quién se habló la última vez y su nombre en WhatsApp.
     antes, perfiles = {}, {}
     for t, nombre in (Mensaje.objects.filter(telefono__in=claves, jugador__isnull=False).order_by("pk")
@@ -101,9 +105,14 @@ def quienes(claves):
                     nombre, detalle = quien, f"Familia de {', '.join(jugadores)}"
                 else:  # «Madre» a secas, en una lista de familias, no dice quién es
                     nombre, detalle = f"{quien or 'Familia'} de {', '.join(jugadores)}", "Familia"
+        elif clave in inscritos:
+            tipo, nombre, detalle = "utr", " y ".join(i.nombre for i in inscritos[clave]), ""
         else:
             tipo, nombre, detalle = "otro", perfil or telefono or "Sin nombre", "No está en la lista"
-        baja = (ent.baja_en if ent else None) or next((c.baja_en for c in fam if c.baja_en), None)
+        utr = inscritos.get(clave, [])
+        if utr:
+            detalle = " · ".join(x for x in (detalle, f"Torneo UTR del {utr[0].torneo.fecha:%d/%m}") if x)
+        baja = (ent.baja_en if ent else None) or next((c.baja_en for c in [*fam, *utr] if c.baja_en), None)
         salida[clave] = {"tipo": tipo, "nombre": nombre, "detalle": detalle, "telefono": telefono, "baja_en": baja}
     return salida
 
@@ -185,7 +194,7 @@ def hilo(c):
             "orden": (_cuando(m), 1, m.pk)})
     recibidos = list(_suyos(c).order_by("-pk")[:ULTIMOS])
     lineas += [{"id": f"r{r.pk}", "de": "ellos", "texto": voz.a_la_vista(r), "cuando": r.recibido_en,
-                "orden": (r.recibido_en, 0, r.pk)} for r in recibidos]
+                "nota": r.nota, "orden": (r.recibido_en, 0, r.pk)} for r in recibidos]
     lineas.sort(key=lambda x: x["orden"])
     lineas = lineas[-ULTIMOS:]
     for x in lineas:
@@ -269,6 +278,9 @@ def _saludo(c):
                 return idioma, x.quien.split()[0]
         nombres = (" and " if idioma == "EN" else " y ").join(dict.fromkeys(x.jugador.nombre for x in suyos))
         return idioma, f"{nombres}'s family" if idioma == "EN" else f"familia de {nombres}"
+    inscrito = InscritoUTR.objects.filter(telefono=c.telefono).order_by("-torneo__fecha", "pk").first()
+    if inscrito is not None:
+        return inscrito.idioma, inscrito.nombre.split()[0]
     ultimo = Mensaje.objects.filter(telefono=c.telefono).order_by("-pk").first()
     idioma = "EN" if ultimo is not None and ultimo.idioma == "EN" else "ES"
     r = _suyos(c).exclude(nombre_perfil="").order_by("-pk").first()
@@ -279,7 +291,7 @@ def _saludo(c):
 def _por_que_no(c, idioma):
     """Por qué no se le puede escribir primero, o «»."""
     contactos = [*Contacto.objects.filter(telefono=c.telefono), *ContactoEntrenador.objects.filter(telefono=c.telefono)]
-    if any(x.baja_en for x in contactos):
+    if any(x.baja_en for x in [*contactos, *InscritoUTR.objects.filter(telefono=c.telefono)]):
         return "Pidió no recibir más mensajes: solo se le puede contestar cuando escriba."
     if contactos and not any(x.acepta for x in contactos) and not _suyos(c).exists():
         return "Aún no ha dado permiso para recibir WhatsApp. Se apunta en Familias o en Entrenadores."

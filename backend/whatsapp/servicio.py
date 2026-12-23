@@ -24,7 +24,7 @@ from academy import envios
 from scheduling.corte import cerrado
 
 from . import meta, plantillas, voz
-from .models import Ajustes, Contacto, ContactoEntrenador, Conversacion, Mensaje, Recibido
+from .models import Ajustes, Contacto, ContactoEntrenador, Conversacion, InscritoUTR, Mensaje, Recibido
 from .telefonos import bonito, sugerido
 
 log = logging.getLogger(__name__)
@@ -320,6 +320,10 @@ def despachar(m, subidos=None, calendario=None):
     if m.tipo == T.PARTE and m.plantilla and not ContactoEntrenador.objects.filter(
             telefono=m.telefono, acepta=True, baja_en__isnull=True).exists():
         return _cerrar(m, E.ANULADO, "Ya no quiere mensajes o se ha quitado su móvil.")
+    if m.tipo == T.UTR:
+        suyas = InscritoUTR.objects.filter(telefono=m.telefono)
+        if suyas.exists() and not suyas.filter(baja_en__isnull=True).exists():
+            return _cerrar(m, E.ANULADO, "Ya no quiere mensajes.")
     if m.tipo == T.PARTE and m.plantilla and cerrado(m.parte.fecha):
         # Se quedó esperando a un reintento: «para mañana» ya no sería verdad.
         return _cerrar(m, E.ANULADO, "No pudo salir antes del cierre del día.")
@@ -348,7 +352,7 @@ def despachar(m, subidos=None, calendario=None):
             m.estado = E.PENDIENTE
             m.error, m.codigo_error = str(e)[:300], e.codigo[:20]
             m.salir_desde = timezone.now() + timedelta(minutes=ESPERAS[m.intentos - 1])
-            if m.tipo not in (T.RESPUESTA, T.PARTE) and (m.tipo != T.MANUAL or m.plantilla):
+            if m.tipo not in (T.RESPUESTA, T.PARTE, T.ASISTENTE) and (m.tipo != T.MANUAL or m.plantilla):
                 m.salir_desde = cuando_toca(m.salir_desde)
             m.save(update_fields=["estado", "error", "codigo_error", "salir_desde"])
             return m
@@ -391,6 +395,15 @@ def _respaldo(m):
 
 def _avisar_fallo(m, por_correo=False):
     """A quien lo mandó, para que lo sepa: el correo ya salió o sale ahora."""
+    if m.tipo == T.UTR:  # lo manda la aplicación: que lo sepa dirección y llame
+        from academy.models import Aviso
+        from academy.permissions import usuarios_direccion
+
+        Aviso.objects.bulk_create([Aviso(
+            usuario=u, tipo=Aviso.Tipo.GENERAL,
+            titulo=f"No ha llegado un WhatsApp del torneo UTR a {m.quien or bonito(m.telefono)}"[:160],
+            mensaje=f"Decía: «{m.texto[:300]}». {m.error} Su móvil: {bonito(m.telefono)}.") for u in usuarios_direccion()])
+        return
     if m.creado_por_id is None or m.tipo not in (T.INFORME, T.CALENDARIO, T.MANUAL):
         return
     from academy.models import Aviso
@@ -628,6 +641,8 @@ def _si_se_le_esperaba(r):
 def recibir(m, perfil=""):
     """Guarda lo que ha mandado una familia o un entrenador y decide qué hacer
     con ello. Meta puede repetir el mismo: se atiende una vez."""
+    from . import asistente, utr
+
     telefono = re.sub(r"\D", "", m.get("from") or "")[:15]
     previo = Mensaje.objects.filter(wamid=(m.get("context") or {}).get("id") or "-").select_related("jugador").first()
     ent = _entrenador_de(telefono, previo)
@@ -645,20 +660,38 @@ def recibir(m, perfil=""):
         return r
     if telefono:
         _si_se_le_esperaba(r)
+    if ent is not None and previo is not None and previo.tipo == T.UTR:
+        # Un entrenador que es responsable del torneo contesta a un aviso: no va de faltas.
+        r.reenviar = True
+        r.save(update_fields=["reenviar"])
+        return r
     if ent is not None:
         return _recibir_de_entrenador(r)
     clave = _clave(r.texto) if r.tipo in ("text", "button", "interactive") else ""
     idioma = (previo or ultimo).idioma if (previo or ultimo) else "ES"
-    if clave in BAJAS and telefono:
+    solo_utr = contacto is None and bool(telefono) and InscritoUTR.objects.filter(telefono=telefono).exists()
+    if contacto is None and not solo_utr and utr.es_responsable(telefono):
+        r.reenviar = True  # contesta a un aviso del torneo: lo lee una persona, también si pide la baja
+    elif clave in BAJAS and telefono:
         # A todos los jugadores que tenga ese móvil (hermanos).
         Contacto.objects.filter(telefono=telefono, baja_en__isnull=True).update(baja_en=timezone.now())
+        InscritoUTR.objects.filter(telefono=telefono, baja_en__isnull=True).update(baja_en=timezone.now())
         Mensaje.objects.filter(telefono=telefono, estado=E.PENDIENTE).exclude(tipo=T.RESPUESTA).update(
             estado=E.ANULADO, error="Ha pedido la baja.")
-        _contestar(r, "baja", idioma)
+        _contestar(r, "baja_utr" if solo_utr else "baja", idioma)
         r.reenviar = True
-    elif clave in ALTAS and telefono and Contacto.objects.filter(telefono=telefono, acepta=True).exists():
+    elif clave in ALTAS and telefono and (solo_utr or Contacto.objects.filter(telefono=telefono, acepta=True).exists()):
         Contacto.objects.filter(telefono=telefono).update(baja_en=None)
-        _contestar(r, "alta", idioma)
+        InscritoUTR.objects.filter(telefono=telefono).update(baja_en=None)
+        _contestar(r, "alta_utr" if solo_utr else "alta", idioma)
+    elif utr.respuesta(r):
+        utr.contestar(r, utr.respuesta(r))
+        return r
+    elif asistente.contesta(telefono):
+        r.atender = True
+        r.save(update_fields=["atender"])
+        asistente.en_segundo_plano(r.pk)
+        return r
     else:
         ya = Mensaje.objects.filter(telefono=telefono, tipo__in=[T.RESPUESTA, T.MANUAL],
                                     creado_en__gte=timezone.now() - VENTANA)
@@ -699,6 +732,9 @@ def reenviar_recibidos():
         contacto = Contacto.objects.filter(telefono=r.telefono, jugador=r.jugador).first() if r.telefono else None
         quien = (contacto.quien if contacto else "") or r.nombre_perfil or "Alguien"
         de = f"{quien} (familia de {r.jugador.nombre})" if r.jugador else quien
+        inscrito = InscritoUTR.objects.filter(telefono=r.telefono).order_by("-torneo__fecha", "pk").first() if r.telefono else None
+        if inscrito is not None and not r.jugador:
+            de = f"{inscrito.nombre} (inscrito en el torneo UTR del {inscrito.torneo.fecha:%d/%m})"
         if r.transcrito:
             lineas = [f"{de} ha mandado un audio por WhatsApp. Dice (pasado a texto automáticamente, puede "
                       "tener algún error):", "", r.texto or "(no se entiende nada)", ""]
@@ -707,8 +743,10 @@ def reenviar_recibidos():
         if r.respuesta_a and r.respuesta_a.texto:
             lineas += [f"Contestaba a: {r.respuesta_a.get_tipo_display().lower()} del "
                        f"{timezone.localtime(r.respuesta_a.creado_en):%d/%m/%Y}.", ""]
+        if r.nota:
+            lineas += [f"Lo pasa el asistente: {r.nota}", ""]
         if r.telefono:
-            lineas += [f"Su móvil: {bonito(r.telefono)} (para abrir el chat desde tu WhatsApp: https://wa.me/{r.telefono}).", ""]
+            lineas += [f"Su móvil: {bonito(r.telefono)}.", ""]
         lineas.append("Si respondes a este correo, la familia no lo recibe. Dirección y Administración pueden "
                       "contestarle desde la aplicación, en WhatsApp › Conversaciones, en las 24 horas siguientes.")
         para = responder_a(r.jugador) if r.jugador else [_correo_de_la_cuenta()]

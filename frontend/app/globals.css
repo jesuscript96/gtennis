@@ -2882,6 +2882,7 @@ td > .sat-dia { margin-left: 0; white-space: nowrap; }
 .wa-chat .wa-pdf { margin: 2px 0 6px; background: #c6efbf; }
 .wa-chat .wa-dicho .wa-botones { justify-content: flex-end; margin-top: 4px; }
 .wa-chat .wa-dicho > .wa-error { margin-top: 3px; text-align: right; }
+.wa-nota-equipo { margin-top: 4px; padding: 5px 9px; border-radius: 8px; background: #fbf2dc; color: #6f561f; font-size: 12px; }
 .wa-chat > .err { margin: 0; padding: 8px 16px; }
 .wa-escribir { display: flex; flex-wrap: wrap; gap: 5px 9px; align-items: flex-end; margin: 0; padding: 9px 12px; background: #f4f1eb; border-top: 1px solid var(--border); }
 .wa-escribir textarea { flex: 1; min-width: 0; resize: none; padding: 9px 15px; border-radius: 21px; border-color: transparent; background: #fff; font: inherit; font-size: 14px; line-height: 1.45; }

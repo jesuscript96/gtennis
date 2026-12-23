@@ -191,6 +191,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
             "configurado": meta.configurado(), "faltan": meta.faltan(),
             "respuestas_configuradas": bool(settings.WHATSAPP_APP_SECRET and settings.WHATSAPP_VERIFY_TOKEN),
             "envia_calendarios": a.envia_calendarios, "envia_informes": a.envia_informes,
+            "asistente_activo": a.asistente_activo,
             "puede_cambiar": es_direccion(request.user),
             "cambiado_por_nombre": _nombre(a.cambiado_por), "cambiado_en": a.cambiado_en if a.pk else None,
             "parte_activo": a.parte_activo, "parte_antelacion": a.parte_antelacion,
@@ -221,7 +222,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
                 raise ValidationError({"detail": "Aún no está puesta la clave de WhatsApp en el servidor: de momento "
                                                  "solo puede ir en simulación."})
             a.modo = modo
-        for campo in ("envia_calendarios", "envia_informes"):
+        for campo in ("envia_calendarios", "envia_informes", "asistente_activo"):
             if campo in request.data:
                 setattr(a, campo, bool(request.data[campo]))
         if "parte_activo" in request.data:
@@ -421,7 +422,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
         return Response({
             "mensajes": [_fila(m) for m in qs[:300]],
             "recibidos": [{
-                "id": r.id, "telefono": bonito(r.telefono), "enlace": f"https://wa.me/{r.telefono}" if r.telefono else "",
+                "id": r.id, "telefono": bonito(r.telefono),
                 "jugador": r.jugador_id, "jugador_nombre": r.jugador.nombre if r.jugador else None,
                 "perfil": r.nombre_perfil, "texto": voz.a_la_vista(r), "recibido_en": r.recibido_en,
                 "reenviar": r.reenviar, "reenviado_en": r.reenviado_en,

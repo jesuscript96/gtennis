@@ -35,6 +35,9 @@ class Ajustes(models.Model):
     # viernes, 16:30 para el sábado), para que dé tiempo a contestar.
     parte_activo = models.BooleanField(default=False)
     parte_antelacion = models.PositiveSmallIntegerField(default=90)
+    # La IA contesta a familias, jugadores y gente de fuera (`asistente.py`).
+    # Apagado, solo a los teléfonos de prueba.
+    asistente_activo = models.BooleanField(default=False, db_default=False)
     cambiado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
                                      blank=True, related_name="+")
     cambiado_en = models.DateTimeField(auto_now=True)
@@ -117,6 +120,62 @@ class ContactoEntrenador(models.Model):
         return self.acepta and self.baja_en is None
 
 
+class TorneoUTR(models.Model):
+    """Un torneo UTR que organiza G Tennis (23/12/2026), con los responsables a
+    los que se avisa: [{"nombre", "telefono"}]. Nada que ver con `torneos`."""
+
+    fecha = models.DateField(unique=True)
+    responsables = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        verbose_name = "Torneo UTR"
+        verbose_name_plural = "Torneos UTR"
+        ordering = ["fecha"]
+
+    def __str__(self):
+        return f"Torneo UTR del {self.fecha:%d/%m/%Y}"
+
+
+class InscritoUTR(models.Model):
+    """Quien se ha apuntado en UTR. Por este móvil se le reconoce cuando escribe.
+    El grupo, la hora y la pista de su primer partido llegan tras el cierre."""
+
+    torneo = models.ForeignKey(TorneoUTR, on_delete=models.CASCADE, related_name="inscritos")
+    nombre = models.CharField(max_length=80)
+    telefono = models.CharField(max_length=15, db_index=True)
+    idioma = models.CharField(max_length=2, default="ES")
+    grupo = models.CharField(max_length=10, blank=True)
+    hora = models.TimeField(null=True, blank=True)
+    pista = models.CharField(max_length=20, blank=True)
+    baja_en = models.DateTimeField(null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Inscrito en un torneo UTR"
+        verbose_name_plural = "Inscritos en los torneos UTR"
+        ordering = ["torneo", "pk"]
+        constraints = [models.UniqueConstraint(fields=["torneo", "nombre"], name="whatsapp_inscrito_utr_unico")]
+
+    def __str__(self):
+        return f"{self.nombre} · {self.torneo.fecha:%d/%m/%Y}"
+
+
+class NoPresentado(models.Model):
+    """Ha confirmado que no va a jugar ese partido: el rival gana por W.O."""
+
+    ausente = models.ForeignKey(InscritoUTR, on_delete=models.CASCADE, related_name="+")
+    rival = models.ForeignKey(InscritoUTR, on_delete=models.CASCADE, related_name="+")
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Partido UTR sin presentarse"
+        verbose_name_plural = "Partidos UTR sin presentarse"
+        constraints = [models.UniqueConstraint(fields=["ausente", "rival"], name="whatsapp_no_presentado_unico")]
+
+    def __str__(self):
+        return f"{self.ausente.nombre} no juega contra {self.rival.nombre}"
+
+
 class Parte(models.Model):
     """La conversación con un entrenador sobre quién falta un día. Las faltas
     se guardan donde siempre (`AusenciaJugador`); aquí, por dónde va la charla."""
@@ -165,7 +224,9 @@ class Mensaje(models.Model):
         INFORME = "INFORME", "Informe"
         CALENDARIO = "CALENDARIO", "Calendario de torneos"
         PARTE = "PARTE", "Faltas de un entrenador"
+        UTR = "UTR", "Torneo UTR"
         RESPUESTA = "RESPUESTA", "Respuesta automática"
+        ASISTENTE = "ASISTENTE", "Asistente"
         MANUAL = "MANUAL", "Escrito a mano"
         PRUEBA = "PRUEBA", "Prueba"
 
@@ -251,8 +312,12 @@ class Recibido(models.Model):
     respuesta_a = models.ForeignKey(Mensaje, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name="respuestas")
     recibido_en = models.DateTimeField(default=timezone.now)
-    # Lo de un entrenador que aún no se ha contestado.
+    # Lo que aún no ha contestado el asistente.
     atender = models.BooleanField(default=False)
+    # Contestado por el asistente sin que haga falta nadie y, si hace falta,
+    # qué tiene que saber o hacer el equipo.
+    atendido = models.BooleanField(default=False, db_default=False)
+    nota = models.CharField(max_length=300, blank=True, default="", db_default="")
     atender_intentos = models.PositiveSmallIntegerField(default=0)
     reenviar = models.BooleanField(default=False)
     reenviado_en = models.DateTimeField(null=True, blank=True)
