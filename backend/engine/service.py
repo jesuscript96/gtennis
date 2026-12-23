@@ -2510,23 +2510,20 @@ def _horario_del_dia(horario, invitados, fecha, dia, turno_por_codigo):
     return hoy
 
 
-def quien_viene(semana, dia, bloques=None):
-    """Quién debería entrenar ese día, para el banquillo del cuadrante
-    (19/11/2026): {jugador_id: (estado, falta)}.
+def franjas_que_tocan(semana, dia, jugadores=None, bloques=None):
+    """A qué franjas de ese día le toca venir a cada jugador, y si falta:
+    [(jugador, [(turno, estado, falta)])], solo quien tiene alguna.
 
     Es la misma regla con la que el motor decide a quién coloca
     (`_entra_en_franja`): de alta ese día, con el día en su horario habitual
     —o en una visita aprobada, si es invitado— o apuntado como «viene
     además», y en una franja que el club abra ese día. `falta` es True cuando
-    le tocaba pero no viene a ninguna de sus franjas por una falta (ausencia,
-    torneo, climatología…); `estado` dice cuál.
+    le tocaba pero no viene por una falta (ausencia, torneo, climatología…);
+    `estado` dice cuál.
 
-    Quien no sale aquí no viene ese día: invitados de otros días, altas que
-    aún no han empezado, bajas pasadas o un día que no le toca entrenar. Antes
-    el banquillo los enseñaba a todos.
-
-    `bloques` limita la cuenta a la mañana o a la tarde. Los festivos no se
-    miran aquí: quien llama decide qué bloques pide.
+    `jugadores`: los que se miran; por defecto, los activos. `bloques` limita
+    la cuenta a la mañana o a la tarde. Los festivos no se miran aquí: quien
+    llama decide qué bloques pide.
     """
     from academy.models import Escuela, HorarioJugador, Jugador
 
@@ -2538,7 +2535,7 @@ def quien_viene(semana, dia, bloques=None):
         key=lambda t: t.hora_inicio,
     )
     if not turnos:
-        return {}
+        return []
     escuela_cfg = {e.id: (e.turno_unico_id, e.solo_central) for e in Escuela.objects.all()}
     # Como en `generate`: la franja exclusiva de una escuela, salvo por la tarde.
     de_tarde = set(Turno.objects.filter(bloque=Turno.Bloque.TARDE).values_list("id", flat=True))
@@ -2561,20 +2558,37 @@ def quien_viene(semana, dia, bloques=None):
         return _entra_en_franja(j, dia, t, fecha, faltas, escuela_cfg,
                                 exclusivos.get(t.id), horario, {}, {}, cfg, desborde)
 
-    out = {}
-    for j in Jugador.objects.filter(activo=True):
-        viene = falta = None
+    out = []
+    for j in Jugador.objects.filter(activo=True) if jugadores is None else jugadores:
+        suyas = []
         for t in turnos:
             estado = entra(j, t, overrides)
             if estado is not None:
-                viene = viene or estado
-            elif falta is None and entra(j, t, {}) is not None:
+                suyas.append((t, estado, False))
+            elif entra(j, t, {}) is not None:
                 # Le tocaba esta franja y no entra: es por una falta.
-                falta = _effective_state(overrides, j.id, t, fecha)
-        if viene is not None:
-            out[j.id] = (viene, False)
-        elif falta is not None:
-            out[j.id] = (falta, True)
+                suyas.append((t, _effective_state(overrides, j.id, t, fecha), True))
+        if suyas:
+            out.append((j, suyas))
+    return out
+
+
+def quien_viene(semana, dia, bloques=None):
+    """Quién debería entrenar ese día, para el banquillo del cuadrante
+    (19/11/2026): {jugador_id: (estado, falta)}, con la regla de
+    `franjas_que_tocan`. `falta` es True cuando no viene a ninguna de sus
+    franjas.
+
+    Quien no sale aquí no viene ese día: invitados de otros días, altas que
+    aún no han empezado, bajas pasadas o un día que no le toca entrenar. Antes
+    el banquillo los enseñaba a todos.
+
+    `bloques` limita la cuenta a la mañana o a la tarde.
+    """
+    out = {}
+    for j, franjas in franjas_que_tocan(semana, dia, bloques=bloques):
+        viene = next((estado for _t, estado, falta in franjas if not falta), None)
+        out[j.id] = (viene, False) if viene is not None else (franjas[0][1], True)
     return out
 
 
@@ -2617,7 +2631,8 @@ def _con_preferencia(base, extra):
     return fusion
 
 
-def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> dict:
+def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True,
+             hechos=frozenset()) -> dict:
     """Generate (or regenerate) the cuadrante.
 
     mantener_manual: las pistas fijadas —las que tienen a alguien puesto a
@@ -2633,6 +2648,8 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
     sábado declarada, nadie viene.
     bloques: restrict to {'MANANA','TARDE'} shifts — used by the afternoon
              regeneration so the morning history stays untouched.
+    hechos: {(día, bloque)} que no se tocan aunque entren en lo pedido: la
+            mañana de hoy cuando ya se está entrenando (18/12/2026).
 
     Cada bloque se decide de una vez: la mañana (M1 y M2) y la tarde (T1 y
     T2) reparten a sus jugadores entre las franjas en vez de llenar la primera
@@ -2908,9 +2925,11 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True) -> d
         # mañana tiene más de un grupo de franjas).
         AvisoBanquillo.objects.filter(
             semana=semana, dia=dia,
-            bloque__in={g[0].bloque for g in grupos},
+            bloque__in={g[0].bloque for g in grupos if (dia, g[0].bloque) not in hechos},
         ).delete()
         for grupo in grupos:
+            if (dia, grupo[0].bloque) in hechos:
+                continue
             # El club cierra algunas medias jornadas: ahí no se reparte nada y,
             # además, se limpia lo que hubiera de antes. Saltar sin borrar deja
             # en pie el cuadrante de la última generación, que es justo lo que

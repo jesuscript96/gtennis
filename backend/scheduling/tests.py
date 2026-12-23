@@ -1,5 +1,5 @@
 """Retoques a mano del cuadrante. Run: python manage.py test scheduling"""
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -521,6 +521,9 @@ class RehacerConCambiosAManoTests(DeshacerTests):
 
     def setUp(self):
         super().setUp()
+        # Una semana por venir: lo ya entrenado no se deja rehacer (18/12/2026).
+        self.semana.fecha_inicio = date.today() + timedelta(days=14 - date.today().weekday())
+        self.semana.save()
         self.asig.manual = True
         self.asig.save()
         # Ana no tiene semana habitual ese día: sin lo manual, no entrena.

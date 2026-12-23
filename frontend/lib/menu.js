@@ -50,6 +50,13 @@ export const MENU = [
     { href: "/faltas/dia", label: "Del día" },
     { href: "/faltas", label: "Semana" },
   ] },
+  // Lo que pasó cada día, guardado para consultarlo meses después y para la
+  // contabilidad (18/12/2026): dirección y Administración.
+  { key: "asistencia", label: "Asistencia", ve: (u) => Boolean(u?.ve_asistencia), tabs: [
+    { href: "/asistencia", label: "Por periodo" },
+    { href: "/asistencia/dia", label: "Por día" },
+    { href: "/asistencia/persona", label: "Por persona" },
+  ] },
   { key: "avisos", label: "Avisos", ve: todos, tabs: [
     { href: "/avisos", label: "Avisos" },
   ] },

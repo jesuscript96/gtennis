@@ -32,6 +32,7 @@ import { SateliteDelDia, VentanaSatelite } from "../../../components/Satelites";
 import { navRole, puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
 import { confirmar } from "../../../lib/preguntar";
+import { hoyISO, sumaDias } from "../../../lib/torneos";
 
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 // La fecha ISO del día `dia` de la semana que empieza en `lunes`.
@@ -102,6 +103,8 @@ function benchFestivo(panel) {
     .sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
 }
 
+
+const YA_ENTRENADA = "Esta semana ya se ha entrenado y se queda como fue. Si algo no pasó así, cámbialo a mano en la pista.";
 // El miércoles por la tarde y el sábado no hay tarde: no se ofrece rehacerla.
 const CON_TARDE = (dia) => dia !== 2 && dia !== 5;
 // Cuánta gente se espera que entrene cada día (17/12/2026): jugadores
@@ -386,6 +389,8 @@ function Inner() {
   // «pista_franja» que ese día no existen (el sábado en M2 solo la 1-4 del Resort).
   const cerradas = new Set(data.cerradas || []);
   const publicado = data.semana.estado === "PUBLICADO";
+  // Una semana que ya se ha entrenado se queda como fue (18/12/2026).
+  const entrenada = sumaDias(data.semana.fecha_inicio, 5) < hoyISO();
   const porDia = Array.isArray(data.jugadores_por_dia) ? data.jugadores_por_dia : null;
   const cabecera = (
     <div className="page-head cuadrante-head">
@@ -451,7 +456,8 @@ function Inner() {
           <div style={{ position: "relative", display: "inline-block" }}>
             <button
               className="btn ghost sm"
-              disabled={!!busy}
+              disabled={!!busy || entrenada}
+              title={entrenada ? YA_ENTRENADA : undefined}
               onClick={() => setShowRehacerMenu(!showRehacerMenu)}
             >
               {busy?.startsWith("gen") || busy === "tarde" ? "…" : "⚙️ Rehacer ▾"}
@@ -720,9 +726,9 @@ function Inner() {
         <div style={{ position: "relative", display: "inline-block" }}>
           <button
             className="btn ghost sm"
-            disabled={!!busy}
+            disabled={!!busy || entrenada}
             onClick={() => setShowRehacerMenu(!showRehacerMenu)}
-            title="Opciones para rehacer o actualizar el cuadrante con las ausencias actuales"
+            title={entrenada ? YA_ENTRENADA : "Opciones para rehacer o actualizar el cuadrante con las ausencias actuales"}
           >
             {busy?.startsWith("gen") || busy === "tarde" ? "Actualizando…" : "⚙️ Rehacer / Actualizar ▾"}
           </button>

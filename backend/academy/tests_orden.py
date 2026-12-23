@@ -2,7 +2,7 @@
 gestión en Grupos, división de dirección, reglas del jugador, un solo registro
 de faltas, calendario del entrenador, quién toca el cuadrante, historial y
 reabrir informes. Run: python manage.py test academy.tests_orden"""
-from datetime import date, time
+from datetime import date, time, timedelta
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -830,6 +830,9 @@ class CuadranteTests(Base):
     def test_con_la_funcion_pasa(self):
         Funcion.objects.create(usuario=self.pablo, codigo="TOCA_CUADRANTE")
         c = self.api(self.pablo)
+        # Por venir: lo ya entrenado no se deja rehacer (18/12/2026).
+        self.semana.fecha_inicio = date.today() + timedelta(days=14 - date.today().weekday())
+        self.semana.save()
         # Hay un cambio a mano ese día: pregunta qué hacer con él (409), señal
         # de que el permiso ya ha pasado sin tener que lanzar el motor.
         r = c.post(f"/api/semanas/{self.semana.id}/generar/", {"solo_dia": 0}, format="json")

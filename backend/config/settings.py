@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "evaluaciones",
     "whatsapp",
     "fisico",
+    "asistencia",
 ]
 
 MIDDLEWARE = [
@@ -48,6 +49,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "asistencia.middleware.AsistenciaMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

@@ -133,7 +133,17 @@ export const getCuadrante = (id, dia) => req(`/semanas/${id}/cuadrante/?dia=${di
 // Antes de rehacer, el servidor contesta 409 si hay algo que preguntar: que
 // hay pistas fijadas a mano (mantenerlas o rehacer todo, 15/10/2026) o que el
 // día ya está cerrado (pasado su corte de las 19:00).
+// Lo que ya se ha entrenado no se rehace: si se ha dejado algo como estaba, lo
+// dice (18/12/2026).
 async function conConfirmacion(path, body) {
+  const r = await rehacerPreguntando(path, body);
+  if (r?.ya_entrenado) {
+    const { avisar } = await import("./preguntar");
+    await avisar(`Cuadrante rehecho\n\n${r.ya_entrenado}`);
+  }
+  return r;
+}
+async function rehacerPreguntando(path, body) {
   try {
     return await req(path, { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
@@ -362,6 +372,20 @@ export const getGrupos = () => req("/grupos/");
 export const getGruposDivisiones = () => req("/grupos/divisiones/");
 // Las faltas de un día por grupos (25/11/2026); sin fecha, hoy.
 export const getFaltasDelDia = (fecha) => req(`/grupos/faltas/${fecha ? `?fecha=${fecha}` : ""}`);
+// Registro de asistencia (18/12/2026): lo que pasó cada día, dirección y Administración.
+const entre = ({ desde, hasta }, mas = {}) => new URLSearchParams({ desde, hasta, ...mas });
+export const getAsistencia = (periodo) => req(`/asistencia/?${entre(periodo)}`);
+// `quien`: { jugador: id } o { entrenador: id }; con la ficha borrada, id "" y su nombre.
+export const getAsistenciaDe = (periodo, quien) => req(`/asistencia/detalle/?${entre(periodo, quien)}`);
+// Por persona (23/12/2026): sus entrenos y sus torneos entre dos fechas.
+export const getPersonasAsistencia = () => req("/asistencia/personas/");
+export const getAsistenciaPersona = (periodo, quien) => req(`/asistencia/persona/?${entre(periodo, quien)}`);
+export const descargarAsistenciaPersona = (periodo, quien) =>
+  fichero(`/asistencia/persona/excel/?${entre(periodo, quien)}`, "asistencia.xlsx");
+export const getAsistenciaDia = (fecha) => req(`/asistencia/dia/?fecha=${fecha}`);
+export const marcarSinEntreno = (fecha, que, motivo = "") =>
+  req("/asistencia/dia/", { method: "POST", body: JSON.stringify({ fecha, que, motivo }) });
+export const descargarAsistencia = (periodo) => fichero(`/asistencia/excel/?${entre(periodo)}`, "asistencia.xlsx");
 // Divisiones: ¿puede mover alumnos? y moverlos (division null = sin división).
 export const getPermisosDivisiones = () => req("/divisiones/permisos/");
 export const moverDeDivision = (jugador, division) =>

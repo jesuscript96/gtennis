@@ -107,6 +107,12 @@ def aprueba_invitados(user):
     return es_administracion(user) or tiene_funcion(user, APRUEBA_INVITADOS)
 
 
+def ve_asistencia(user):
+    """El registro de lo que pasó cada día (18/12/2026), para la contabilidad:
+    dirección y Administración."""
+    return es_direccion(user) or es_administracion(user)
+
+
 def mueve_divisiones(user):
     """División y ranking: solo dirección (decisión 5)."""
     return es_direccion(user)
@@ -286,6 +292,7 @@ def resumen(user):
         "lleva_torneos": lleva_torneos(user),
         "equipo_fisico": equipo_fisico(user),
         "ve_lesiones": ve_lesiones(user),
+        "ve_asistencia": ve_asistencia(user),
         # Compatibilidad con pantallas que aún lo leen.
         "gestion_deportiva": es_direccion(user),
     }

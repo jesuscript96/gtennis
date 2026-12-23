@@ -236,13 +236,15 @@ class AhoraView(APIView):
         })
 
 
-def _pide_confirmar(semana, dias, request, bloques=None):
+def _pide_confirmar(semana, dias, request, bloques=None, ya=frozenset()):
     """Antes de rehacer se pregunta (15/10/2026):
 
     - si hay pistas fijadas a mano en lo que se rehace: mantenerlas o rehacer
       todo desde cero (`manual` = "mantener" | "rehacer"). Van por pista, con
       todos los que se quedan en ella (15/12/2026);
     - si el día ya está cerrado (pasado su corte): que se confirme.
+
+    `ya`: los (día, bloque) que no se van a tocar; de esos no se pregunta.
 
     Devuelve la respuesta 409 con lo que hay que preguntar, o None si se puede
     seguir."""
@@ -264,9 +266,12 @@ def _pide_confirmar(semana, dias, request, bloques=None):
     for a in en_pista.select_related(
             "turno", "pista__sede", "jugador", "entrenador").order_by(
             "dia", "turno__orden", "pista__sede__es_satelite", "pista__numero", "pk"):
+        if (a.dia, a.turno.bloque) in ya:
+            continue
         por_pista.setdefault((a.dia, a.turno_id, a.pista_id), []).append(a)
     fijadas = [filas for filas in por_pista.values() if any(a.manual for a in filas)]
-    quitados = list(quitados.select_related("turno", "jugador"))
+    quitados = [q for q in quitados.select_related("turno", "jugador")
+                if (q.dia, q.turno.bloque) not in ya]
     # `confirmar` sin más es la app de antes: mantener lo manual, como era.
     decidido = (request.data.get("manual") in ("mantener", "rehacer")
                 or bool(request.data.get("confirmar")))
@@ -299,15 +304,59 @@ def _pide_confirmar(semana, dias, request, bloques=None):
     }, status=409)
 
 
+def _por_entrenar(semana, dias, bloques=None):
+    """Lo que de verdad se puede rehacer: `(dias, ya)`, con `ya` los
+    {(día, bloque)} de hoy que ya han empezado a entrenarse (18/12/2026).
+
+    Rehacer un día que ya pasó cambiaba lo que se había entrenado por lo que
+    el motor haría hoy, con las faltas y los horarios de hoy: lo hecho se
+    queda. Si algo no fue así, se corrige a mano en el cuadrante. Un bloque
+    de hoy se da por entrenado cuando acaba su primera franja."""
+    ahora = djtz.localtime()
+    hoy = (ahora.date() - semana.fecha_inicio).days
+    pedidos = list(dias) if dias is not None else [d for d, _ in DIAS]
+    ya = set()
+    if hoy in pedidos:
+        for bloque in Turno.Bloque.values:
+            finales = [t.horas(ahora.date())[1]
+                       for t in Turno.objects.filter(activo=True, bloque=bloque)]
+            if finales and min(finales) <= ahora.time():
+                ya.add((hoy, bloque))
+    quedan = [d for d in pedidos if d >= hoy and not all(
+        (d, b) in ya or not hay_entrenamiento(d, b)
+        for b in bloques or Turno.Bloque.values)]
+    return quedan, ya
+
+
+def _ya_entrenado(pedidos, quedan, ya, bloques=None):
+    """Qué se ha dejado como estaba, para decírselo a quien rehace."""
+    partes = [dict(DIAS)[d].lower() for d in pedidos if d not in quedan]
+    if any(d in quedan and (bloques is None or b in bloques) for d, b in ya):
+        partes.append("la mañana de hoy")
+    return ("Lo que ya ha pasado se queda como estaba: "
+            f"{' y '.join([', '.join(partes[:-1]), partes[-1]] if len(partes) > 1 else partes)}."
+            if partes else "")
+
+
 def _rehacer(semana, request, dias=None, bloques=None):
     """Rehace con lo que se haya decidido sobre los cambios a mano, guardando
-    antes una foto para poder deshacerlo."""
+    antes una foto para poder deshacerlo. Lo ya entrenado no se toca."""
     from .historial import que_dias, registrar
 
+    pedidos = list(dias) if dias is not None else [d for d, _ in DIAS]
+    quedan, ya = _por_entrenar(semana, dias, bloques)
+    if not quedan:
+        return Response({"error": "Eso ya ha pasado: el cuadrante se queda como fue. "
+                                  "Si algo no pasó así, cámbialo a mano en el cuadrante."},
+                        status=400)
+    aviso = _pide_confirmar(semana, quedan, request, bloques, ya)
+    if aviso is not None:
+        return aviso
     mantener = request.data.get("manual", "mantener") != "rehacer"
-    registrar(semana.id, f"Rehacer {que_dias(dias, bloques)}" + ("" if mantener else " desde cero"),
-              request.user, request)
-    return generate(semana, dias=dias, bloques=bloques, mantener_manual=mantener)
+    registrar(semana.id, f"Rehacer {que_dias(None if quedan == [d for d, _ in DIAS] else quedan, bloques)}"
+              + ("" if mantener else " desde cero"), request.user, request)
+    informe = generate(semana, dias=quedan, bloques=bloques, mantener_manual=mantener, hechos=ya)
+    return Response({**informe, "ya_entrenado": _ya_entrenado(pedidos, quedan, ya, bloques)})
 
 
 class SemanaViewSet(viewsets.ModelViewSet):
@@ -327,6 +376,12 @@ class SemanaViewSet(viewsets.ModelViewSet):
         from .historial import descartar_pendiente
         descartar_pendiente(self.request)
         return super().handle_exception(exc)
+
+    def perform_destroy(self, instance):
+        """Borrar una semana se lleva su cuadrante: solo si aún no ha empezado."""
+        if instance.fecha_inicio <= djtz.localdate() and instance.asignaciones.exists():
+            raise PermissionDenied("Esa semana ya se ha entrenado: no se puede borrar.")
+        instance.delete()
 
     @action(detail=True, methods=["get"])
     def tabla(self, request, pk=None):
@@ -386,21 +441,14 @@ class SemanaViewSet(viewsets.ModelViewSet):
         elif dias is not None:
             dias = [int(d) for d in dias]
 
-        aviso = _pide_confirmar(semana, dias, request, bloques)
-        if aviso is not None:
-            return aviso
-
-        return Response(_rehacer(semana, request, dias=dias, bloques=bloques))
+        return _rehacer(semana, request, dias=dias, bloques=bloques)
 
     @action(detail=True, methods=["post"])
     def regenerar_tarde(self, request, pk=None):
         """Regenerate only the afternoon block of one day (PRD §02)."""
         semana = self.get_object()
         dia = int(request.data.get("dia"))
-        aviso = _pide_confirmar(semana, [dia], request, [Turno.Bloque.TARDE])
-        if aviso is not None:
-            return aviso
-        return Response(_rehacer(semana, request, dias=[dia], bloques=[Turno.Bloque.TARDE]))
+        return _rehacer(semana, request, dias=[dia], bloques=[Turno.Bloque.TARDE])
 
     @action(detail=True, methods=["post"])
     def deshacer(self, request, pk=None):
@@ -956,7 +1004,9 @@ class AsignacionViewSet(viewsets.ModelViewSet):
         return super().handle_exception(exc)
 
     def perform_update(self, serializer):
-        serializer.save(manual=True)
+        from .historial import avisar_al_registro
+
+        avisar_al_registro(serializer.save(manual=True).semana_id)
 
     @action(detail=True, methods=["post"])
     def soltar(self, request, pk=None):

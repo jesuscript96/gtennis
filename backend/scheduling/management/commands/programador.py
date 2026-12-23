@@ -108,7 +108,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, una_vez=False, **opts):
         self.stdout.write("Programador en marcha.")
-        ultima_revision = None
+        ultima_revision = ultimo_registro = repasado = None
         while True:
             close_old_connections()
             # Recordatorios de informes de Competición de tardes (27/10/2026):
@@ -135,6 +135,23 @@ class Command(BaseCommand):
                     n = correos_torneos(ahora)
                     if n:
                         self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} correos de torneos preparados: {n}")
+                except Exception:  # noqa: BLE001
+                    self.stdout.write(traceback.format_exc()[-2000:])
+            # Registro de asistencia (18/12/2026): a las 21:00 se guarda cómo
+            # quedó el día y se repasan los últimos, por lo corregido.
+            if ultimo_registro is None or (ahora - ultimo_registro).total_seconds() >= 600:
+                ultimo_registro = ahora
+                try:
+                    from asistencia.registro import guardar_pendientes, repasar, terminado
+                    dias = guardar_pendientes(ahora)
+                    if dias:
+                        self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} días de asistencia guardados: "
+                                          + ", ".join(f"{d:%d/%m}" for d in dias))
+                    if terminado(ahora.date(), ahora) and repasado != ahora.date():
+                        repasado = ahora.date()
+                        n = repasar(ahora)
+                        if n:
+                            self.stdout.write(f"{ahora:%Y-%m-%d %H:%M} días de asistencia corregidos: {n}")
                 except Exception:  # noqa: BLE001
                     self.stdout.write(traceback.format_exc()[-2000:])
             # Correos de torneos ya validados: salen en el minuto siguiente.

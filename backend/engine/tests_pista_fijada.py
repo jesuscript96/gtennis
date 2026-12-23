@@ -1,7 +1,7 @@
 """Un solo 📌 fija la pista entera (15/12/2026): al rehacer se quedan sus
 jugadores y su entrenador, y no entra nadie más. Antes solo se quedaba el
 jugador del 📌 y a su compañero se le mandaba a otra pista."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -14,7 +14,8 @@ from scheduling.models import (
 )
 from users.models import User
 
-from .tests_satelites import LUNES
+# Una semana por venir: lo ya entrenado no se deja rehacer (18/12/2026).
+LUNES = date.today() + timedelta(days=14 - date.today().weekday())
 
 
 class PistaFijadaTests(TestCase):

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { resource, generarSemana, publicarSemana, despublicarSemana } from "../../../lib/api";
 import { puede } from "../../../lib/perms";
 import { confirmar } from "../../../lib/preguntar";
+import { hoyISO, sumaDias } from "../../../lib/torneos";
 
 const api = resource("semanas");
 
@@ -89,7 +90,8 @@ export default function SemanasPage() {
                   <td>
                     <div className="row-actions">
                       {editable && <>
-                      <button
+                      {/* Una semana que ya se ha entrenado no se rehace (18/12/2026). */}
+                      {sumaDias(s.fecha_inicio, 5) >= hoyISO() && <button
                         className="btn ghost sm"
                         disabled={busy}
                         onClick={async () => {
@@ -98,7 +100,7 @@ export default function SemanasPage() {
                         }}
                       >
                         {busy === `${s.id}-gen` ? "…" : (s.generado_at ? "Rehacer" : "Generar")}
-                      </button>
+                      </button>}
                       {s.estado === "PUBLICADO" ? (
                         <>
                           <button

@@ -10,6 +10,10 @@ va a deshacer, cuándo y quién lo hizo.
 La foto guarda las asignaciones y quién se quitó a mano (el banquillo), para
 que deshacer un «rehacer desde cero» devuelva también esa memoria.
 """
+from datetime import timedelta
+
+from django.utils import timezone
+
 from .models import Asignacion, CambioSemana, QuitadoAMano
 
 CAMPOS = ("dia", "turno_id", "pista_id", "jugador_id", "entrenador_id",
@@ -25,11 +29,20 @@ def foto(semana_id):
     }
 
 
+def avisar_al_registro(semana_id):
+    """Si se toca a mano un día que ya pasó, su asistencia guardada se pone al
+    día al acabar la petición (18/12/2026)."""
+    from asistencia.registro import tocada_semana
+
+    tocada_semana(semana_id)
+
+
 def registrar(semana_id, descripcion, usuario=None, request=None):
     """Guarda cómo está la semana antes de tocarla. Con `request`, la foto se
     descarta si la petición acaba en error (no deja pasos vacíos)."""
     if not semana_id:
         return None
+    avisar_al_registro(semana_id)
     cambio = CambioSemana.objects.create(
         semana_id=semana_id, descripcion=descripcion[:120], foto=foto(semana_id),
         creado_por=usuario if usuario and usuario.is_authenticated else None,
@@ -61,21 +74,29 @@ def descartar_si_fallo(request, response):
 def deshacer(semana_id):
     """Restaura la última foto. Devuelve qué se deshizo, o None si no hay nada.
 
-    La semana se rehace entera: borrar y volver a crear evita pelearse con el
-    unique de (semana, día, turno, jugador) al cruzarse dos filas.
+    Los días se rehacen enteros: borrar y volver a crear evita pelearse con el
+    unique de (semana, día, turno, jugador) al cruzarse dos filas. Un día que
+    ya pasó no vuelve a como estaba antes de entrenarse (18/12/2026): solo se
+    deshace en él lo que se corrigió después.
     """
-    cambio = CambioSemana.objects.filter(semana_id=semana_id).first()
+    cambio = CambioSemana.objects.select_related("semana").filter(semana_id=semana_id).first()
     if cambio is None:
         return None
+    avisar_al_registro(semana_id)
     datos = cambio.foto
     # Fotos de antes del 10/11/2026: solo la lista de asignaciones.
     filas = datos if isinstance(datos, list) else datos.get("asignaciones", [])
-    Asignacion.objects.filter(semana_id=semana_id).delete()
-    Asignacion.objects.bulk_create([Asignacion(semana_id=semana_id, **f) for f in filas])
+    hoy, hecho = timezone.localdate(), timezone.localtime(cambio.creado_at).date()
+    entrenados = [d for d in range(6)
+                  if hecho <= cambio.semana.fecha_inicio + timedelta(days=d) < hoy]
+    Asignacion.objects.filter(semana_id=semana_id).exclude(dia__in=entrenados).delete()
+    Asignacion.objects.bulk_create([
+        Asignacion(semana_id=semana_id, **f) for f in filas if f["dia"] not in entrenados])
     if isinstance(datos, dict):
-        QuitadoAMano.objects.filter(semana_id=semana_id).delete()
+        QuitadoAMano.objects.filter(semana_id=semana_id).exclude(dia__in=entrenados).delete()
         QuitadoAMano.objects.bulk_create([
-            QuitadoAMano(semana_id=semana_id, **q) for q in datos.get("quitados", [])])
+            QuitadoAMano(semana_id=semana_id, **q) for q in datos.get("quitados", [])
+            if q["dia"] not in entrenados])
     else:
         # Quien vuelve a estar en pista ya no cuenta como quitado a mano.
         for q in QuitadoAMano.objects.filter(semana_id=semana_id).select_related("turno"):
