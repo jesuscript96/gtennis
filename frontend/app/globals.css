@@ -2537,11 +2537,7 @@ table.res-tabla td.res-notas { white-space: normal; font-size: 12px; color: var(
 .pill.wa-canal { background: #e4efe7; color: #2e6f4e; white-space: nowrap; }
 .wa-ver { font-size: 14px; padding: 0; }
 .wa-texto { white-space: pre-wrap; font-family: inherit; font-size: 13px; background: var(--surface-2); border-radius: 9px; padding: 10px 12px; margin: 8px 0 0; max-width: 460px; }
-.wa-recibidos { padding: 14px 18px; margin-bottom: 18px; }
-.wa-recibidos h2, .wa-caja h2 { font-family: var(--font-serif); font-size: 19px; font-weight: 500; margin: 0 0 8px; }
-.wa-recibido { padding: 9px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
-.wa-recibido p { margin: 4px 0; white-space: pre-wrap; }
-.wa-recibido a { font-size: 12.5px; color: var(--accent); }
+.wa-caja h2 { font-family: var(--font-serif); font-size: 19px; font-weight: 500; margin: 0 0 8px; }
 .wa-ajustes { display: grid; gap: 16px; max-width: 980px; }
 .wa-ajustes > p { margin: 0; }
 .wa-caja { padding: 16px 20px; }
@@ -2826,4 +2822,83 @@ td > .sat-dia { margin-left: 0; white-space: nowrap; }
 @media (max-width: 640px) {
   .msede-title .sat-dia { padding: 7px 12px; font-size: 13px; }
   .sat-pistas select, .pregunta-caja .pregunta-campo { font-size: 16px; }
+}
+
+/* WhatsApp › Conversaciones: la lista y el chat abierto, como en WhatsApp (23/12/2026). */
+.wa-bandeja { display: grid; grid-template-columns: minmax(230px, 310px) minmax(0, 1fr); height: calc(100vh - 285px); min-height: 440px; padding: 0; overflow: hidden; }
+.wa-chats { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.wa-chats-cab { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); }
+.wa-chats-cab input, .wa-chats-cab select { width: 100%; padding: 8px 10px; font-size: 13.5px; }
+.wa-chats-lista { overflow-y: auto; flex: 1; }
+.wa-avatar { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 600; }
+.wa-chat-fila { display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px 12px; font: inherit; font-size: 13.5px; text-align: left; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.wa-chat-fila:hover { background: var(--surface-2); }
+.wa-chat-fila.on { background: #f3efe7; }
+.wa-chat-fila:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wa-chat-texto { flex: 1; display: grid; gap: 1px; min-width: 0; }
+.wa-chat-linea { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.wa-chat-linea b, .wa-chat-ultimo, .wa-chat-detalle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-chat-linea .muted { font-size: 12px; flex: none; }
+.wa-chat-detalle { font-size: 12px; }
+.wa-chat-ultimo { color: var(--muted); }
+.wa-chat-fila.nuevo .wa-chat-ultimo { color: var(--text); font-weight: 600; }
+.wa-chat-linea .wa-error { flex: none; }
+.wa-cuenta { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #2f7a3d; color: #fff; font-size: 12px; font-weight: 600; text-align: center; }
+.wa-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.wa-chat.vacio { align-items: center; justify-content: center; padding: 20px; }
+.wa-chat-cab { display: flex; align-items: center; gap: 11px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
+.wa-chat-quien { flex: 1; min-width: 0; }
+.wa-chat-quien b, .wa-chat-quien .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-chat-quien .muted { font-size: 12.5px; }
+.wa-volver { display: none; flex: none; }
+.wa-interruptor { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 6px 2px; font: inherit; font-size: 13px; color: inherit; background: none; border: 0; cursor: pointer; }
+.wa-interruptor i { width: 34px; height: 20px; padding: 2px; border-radius: 999px; background: #b9b4a9; transition: background .15s; }
+.wa-interruptor i::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.wa-interruptor[aria-checked="true"] i { background: #2f7a3d; }
+.wa-interruptor[aria-checked="true"] i::before { transform: translateX(14px); }
+.wa-interruptor:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.wa-interruptor:disabled { opacity: .55; }
+.wa-chat .wa-hilo { gap: 3px; padding: 12px 18px 14px; background: #efeae2; }
+.wa-fila { display: grid; min-width: 0; }
+.wa-dia, .wa-aviso { justify-self: center; margin: 10px 0 6px; padding: 4px 12px; border-radius: 8px; background: #fff; color: #5c5850; font-size: 12px; text-align: center; box-shadow: 0 1px 1px rgba(0, 0, 0, .08); }
+.wa-dia::first-letter { text-transform: uppercase; }
+.wa-aviso { background: #fdf3dc; color: #6b4e00; max-width: 90%; }
+.wa-chat .wa-dicho { position: relative; max-width: min(76%, 540px); }
+.wa-chat .wa-dicho.ellos { justify-self: start; }
+.wa-chat .wa-dicho.app, .wa-chat .wa-dicho.persona { justify-self: end; }
+.wa-chat .wa-dicho.primero { margin-top: 7px; }
+.wa-chat .wa-globo { display: flow-root; padding: 6px 9px 7px; border-radius: 9px; background: #d9fdd3; color: #111b21; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; box-shadow: 0 1px 1px rgba(0, 0, 0, .1); }
+.wa-chat .ellos .wa-globo { background: #fff; }
+.wa-chat .primero .wa-globo { border-top-right-radius: 0; }
+.wa-chat .ellos.primero .wa-globo { border-top-right-radius: 9px; border-top-left-radius: 0; }
+.wa-chat .primero .wa-globo::before { content: ""; position: absolute; top: 0; right: -7px; width: 8px; height: 11px; background: #d9fdd3; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.wa-chat .ellos.primero .wa-globo::before { right: auto; left: -7px; background: #fff; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.wa-de { font-size: 12.5px; font-weight: 600; margin-bottom: 1px; }
+.wa-dicho.app .wa-de { color: #17705a; }
+.wa-dicho.persona .wa-de { color: #a8482a; }
+.wa-hora { float: right; display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 -3px 12px; font-size: 11.5px; line-height: 15px; color: #5d6b60; }
+.wa-palomitas { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wa-palomitas.leido { color: #1a8fd1; }
+.wa-chat .wa-pdf { margin: 2px 0 6px; background: #c6efbf; }
+.wa-chat .wa-dicho .wa-botones { justify-content: flex-end; margin-top: 4px; }
+.wa-chat .wa-dicho > .wa-error { margin-top: 3px; text-align: right; }
+.wa-chat > .err { margin: 0; padding: 8px 16px; }
+.wa-escribir { display: flex; flex-wrap: wrap; gap: 5px 9px; align-items: flex-end; margin: 0; padding: 9px 12px; background: #f4f1eb; border-top: 1px solid var(--border); }
+.wa-escribir textarea { flex: 1; min-width: 0; resize: none; padding: 9px 15px; border-radius: 21px; border-color: transparent; background: #fff; font: inherit; font-size: 14px; line-height: 1.45; }
+.wa-escribir textarea:focus-visible { border-color: var(--accent); outline: none; }
+.wa-enviar { flex: none; display: grid; place-items: center; width: 41px; height: 41px; padding: 0; border: 0; border-radius: 50%; background: #1f8a5b; color: #fff; cursor: pointer; }
+.wa-enviar:disabled { background: #bdb8ae; cursor: default; }
+.wa-enviar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wa-escribir p { flex-basis: 100%; margin: 0; padding-left: 15px; font-size: 12px; color: #6b665d; }
+.wa-escribir.cerrado { display: grid; justify-items: center; gap: 9px; padding: 12px 16px; }
+.wa-escribir.cerrado p { padding: 0; font-size: 13px; text-align: center; }
+.wa-escribir.cerrado .wa-globo { max-width: 460px; }
+@media (max-width: 820px) {
+  .wa-bandeja { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 235px); min-height: 400px; }
+  .wa-bandeja .wa-chats { border-right: 0; }
+  .wa-bandeja.con-chat .wa-chats, .wa-chat.vacio { display: none; }
+  .wa-volver { display: inline-flex; }
+  .wa-escribir textarea, .wa-chats-cab input, .wa-chats-cab select { font-size: 16px; }
+  .wa-chat .wa-hilo { padding: 10px 12px 12px; }
+  .wa-chat .wa-dicho { max-width: 86%; }
 }

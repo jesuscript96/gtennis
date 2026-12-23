@@ -129,9 +129,24 @@ PARTE_SIN_FALTAS = Plantilla(
     botones=("Vienen todos", "Falta alguno"),
 )
 
+# A cualquiera, desde Conversaciones, cuando no ha escrito en las últimas 24
+# horas: en cuanto conteste ya se le puede escribir con texto libre (23/12/2026).
+ABRIR_CHAT = Plantilla(
+    nombre="abrir_chat_v1",
+    para_que="Desde Conversaciones, para escribir primero o pasadas 24 horas de su último mensaje.",
+    cuerpo={
+        "ES": ("Hola, {{1}}. Te escribimos de G Tennis y nos gustaría hablar contigo. "
+               "Contéstanos por aquí cuando puedas."),
+        "EN": ("Hello, {{1}}. This is G Tennis and we would like to talk to you. "
+               "Please reply here when you can."),
+    },
+    ejemplo={"ES": ["María"], "EN": ["María"]},
+    documento=False,
+)
+
 A_FAMILIAS = (INFORME, CALENDARIO, CALENDARIO_JUGADOR, CALENDARIO_ACTUALIZADO)
 A_ENTRENADORES = (PARTE, PARTE_SIN_FALTAS)
-TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES}
+TODAS = {p.nombre: p for p in A_FAMILIAS + A_ENTRENADORES + (ABRIR_CHAT,)}
 
 # Cómo llama Meta a cada idioma.
 IDIOMA_META = {"ES": "es", "EN": "en"}

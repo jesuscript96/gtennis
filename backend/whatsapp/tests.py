@@ -52,7 +52,7 @@ class PlantillasTests(SimpleTestCase):
     def test_cumplen_lo_que_pide_meta(self):
         for p in plantillas.TODAS.values():
             # A las familias, en su idioma; a los entrenadores, en español.
-            self.assertEqual(set(p.cuerpo), {"ES", "EN"} if p in plantillas.A_FAMILIAS else {"ES"})
+            self.assertEqual(set(p.cuerpo), {"ES"} if p in plantillas.A_ENTRENADORES else {"ES", "EN"})
             self.assertLessEqual(len(p.botones), 3)
             self.assertTrue(all(len(b) <= 25 for b in p.botones))
             for i, cuerpo in p.cuerpo.items():

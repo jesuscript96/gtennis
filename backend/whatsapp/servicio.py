@@ -24,7 +24,7 @@ from academy import envios
 from scheduling.corte import cerrado
 
 from . import meta, plantillas, voz
-from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Recibido
+from .models import Ajustes, Contacto, ContactoEntrenador, Conversacion, Mensaje, Recibido
 from .telefonos import bonito, sugerido
 
 log = logging.getLogger(__name__)
@@ -348,7 +348,7 @@ def despachar(m, subidos=None, calendario=None):
             m.estado = E.PENDIENTE
             m.error, m.codigo_error = str(e)[:300], e.codigo[:20]
             m.salir_desde = timezone.now() + timedelta(minutes=ESPERAS[m.intentos - 1])
-            if m.tipo not in (T.RESPUESTA, T.PARTE):
+            if m.tipo not in (T.RESPUESTA, T.PARTE) and (m.tipo != T.MANUAL or m.plantilla):
                 m.salir_desde = cuando_toca(m.salir_desde)
             m.save(update_fields=["estado", "error", "codigo_error", "salir_desde"])
             return m
@@ -391,11 +391,17 @@ def _respaldo(m):
 
 def _avisar_fallo(m, por_correo=False):
     """A quien lo mandó, para que lo sepa: el correo ya salió o sale ahora."""
-    if m.creado_por_id is None or m.tipo not in (T.INFORME, T.CALENDARIO):
+    if m.creado_por_id is None or m.tipo not in (T.INFORME, T.CALENDARIO, T.MANUAL):
         return
     from academy.models import Aviso
     from torneos.models import CorreoTorneos
 
+    if m.tipo == T.MANUAL:
+        Aviso.objects.create(
+            usuario=m.creado_por, tipo=Aviso.Tipo.GENERAL,
+            titulo=f"No ha llegado tu WhatsApp a {m.quien or bonito(m.telefono)}"[:160],
+            mensaje=f"Le escribiste: «{m.texto[:200]}». {m.error} Lo tienes en WhatsApp › Conversaciones.")
+        return
     que = "el informe" if m.tipo == T.INFORME else "el calendario de torneos"
     if por_correo:
         luego = "Sale ahora por correo en su lugar."
@@ -583,14 +589,40 @@ def _recibir_de_entrenador(r):
         ContactoEntrenador.objects.filter(telefono=r.telefono).update(
             baja_en=timezone.now() if clave in BAJAS else None)
         if clave in BAJAS:
-            Mensaje.objects.filter(telefono=r.telefono, estado=E.PENDIENTE, tipo=T.PARTE).update(
+            Mensaje.objects.filter(telefono=r.telefono, estado=E.PENDIENTE, tipo__in=[T.PARTE, T.MANUAL]).update(
                 estado=E.ANULADO, error="Ha pedido la baja.")
         _contestar(r, "baja_entrenador" if clave in BAJAS else "alta_entrenador", "ES")
+        return r
+    if not r.boton and Conversacion.con_persona(r.telefono):
+        # Alguien le está escribiendo a mano: esto es para esa persona. Los
+        # botones sí, que son la respuesta a una pregunta del asistente.
+        if r.adjunto:
+            voz.en_segundo_plano(r.pk, "es", [j.nombre for j in partes.sus_jugadores(r.entrenador)])
         return r
     r.atender = True
     r.save(update_fields=["atender"])
     partes.en_segundo_plano(r.pk)
     return r
+
+
+def _si_se_le_esperaba(r):
+    """Contesta a quien le escribió primero desde Conversaciones: sigue siendo
+    para esa persona, no para el asistente, y se le avisa."""
+    from academy.models import Aviso
+
+    m = (Mensaje.objects.filter(telefono=r.telefono).exclude(estado__in=[E.ANULADO, E.FALLIDO])
+         .select_related("creado_por").order_by("-pk").first())
+    if m is None or m.plantilla != plantillas.ABRIR_CHAT.nombre or _clave(r.texto) in BAJAS:
+        return
+    if r.recibido_en < m.creado_en.replace(microsecond=0) or Conversacion.con_persona(r.telefono):
+        return  # venía de antes, o ya se está hablando
+    Conversacion.objects.update_or_create(clave=r.telefono, defaults={
+        "persona": m.creado_por, "persona_hasta": timezone.now() + Conversacion.PARADA})
+    if m.creado_por_id:
+        Aviso.objects.create(
+            usuario=m.creado_por, tipo=Aviso.Tipo.GENERAL,
+            titulo=f"Te ha contestado {m.quien or bonito(m.telefono)} por WhatsApp"[:160],
+            mensaje="Ya puedes escribirle en WhatsApp › Conversaciones, durante 24 horas.")
 
 
 def recibir(m, perfil=""):
@@ -611,6 +643,8 @@ def recibir(m, perfil=""):
         "jugador": None if ent else jugador, "entrenador": ent, "boton": _boton_de(m), "respuesta_a": previo, "recibido_en": _hora(m.get("timestamp"))})
     if not nuevo or r.tipo in ("reaction", "system", "unsupported"):
         return r
+    if telefono:
+        _si_se_le_esperaba(r)
     if ent is not None:
         return _recibir_de_entrenador(r)
     clave = _clave(r.texto) if r.tipo in ("text", "button", "interactive") else ""
@@ -626,8 +660,9 @@ def recibir(m, perfil=""):
         Contacto.objects.filter(telefono=telefono).update(baja_en=None)
         _contestar(r, "alta", idioma)
     else:
-        ya = Mensaje.objects.filter(telefono=telefono, tipo=T.RESPUESTA, creado_en__gte=timezone.now() - VENTANA)
-        if telefono and not ya.exists():
+        ya = Mensaje.objects.filter(telefono=telefono, tipo__in=[T.RESPUESTA, T.MANUAL],
+                                    creado_en__gte=timezone.now() - VENTANA)
+        if telefono and not ya.exists() and not Conversacion.con_persona(telefono):
             _contestar(r, "generica", idioma)
         r.reenviar = True
     r.save(update_fields=["reenviar"])
@@ -674,7 +709,8 @@ def reenviar_recibidos():
                        f"{timezone.localtime(r.respuesta_a.creado_en):%d/%m/%Y}.", ""]
         if r.telefono:
             lineas += [f"Su móvil: {bonito(r.telefono)} (para abrir el chat desde tu WhatsApp: https://wa.me/{r.telefono}).", ""]
-        lineas.append("Si respondes a este correo, la familia no lo recibe: llámale o escríbele tú.")
+        lineas.append("Si respondes a este correo, la familia no lo recibe. Dirección y Administración pueden "
+                      "contestarle desde la aplicación, en WhatsApp › Conversaciones, en las 24 horas siguientes.")
         para = responder_a(r.jugador) if r.jugador else [_correo_de_la_cuenta()]
         try:
             EmailMessage(f"WhatsApp de {de} · G Tenis"[:200].replace("\n", " "), "\n".join(lineas),

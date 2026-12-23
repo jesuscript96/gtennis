@@ -8,6 +8,8 @@ Aquí se guarda a quién se puede escribir (`Contacto` y `ContactoEntrenador`, c
 su permiso), cada mensaje que sale y hasta dónde ha llegado (`Mensaje`) y lo que
 contestan (`Recibido`). Nada sale de verdad hasta que dirección pone el modo
 «Activo» (`Ajustes`)."""
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -164,6 +166,7 @@ class Mensaje(models.Model):
         CALENDARIO = "CALENDARIO", "Calendario de torneos"
         PARTE = "PARTE", "Faltas de un entrenador"
         RESPUESTA = "RESPUESTA", "Respuesta automática"
+        MANUAL = "MANUAL", "Escrito a mano"
         PRUEBA = "PRUEBA", "Prueba"
 
     class Estado(models.TextChoices):
@@ -263,3 +266,45 @@ class Recibido(models.Model):
 
     def __str__(self):
         return f"{bonito(self.telefono)}: {self.texto[:40]}"
+
+
+class Conversacion(models.Model):
+    """Un chat, para seguirlo desde la pantalla (23/12/2026): hasta dónde se ha
+    leído y si lo lleva una persona. Los mensajes son los de siempre (`Mensaje`
+    y `Recibido`), por su teléfono. Ver `conversaciones.py`."""
+
+    PARADA = timedelta(hours=24)
+
+    # El teléfono o, de quien escribe sin enseñarlo, su identificador en Meta.
+    clave = models.CharField(max_length=80, unique=True)
+    leido_hasta = models.BigIntegerField(default=0)  # el último `Recibido` que alguien ha visto
+    leido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                  blank=True, related_name="+")
+    # Mientras la lleva una persona, el asistente se calla. Caduca sola: si a
+    # alguien se le olvida, las faltas de un entrenador no se quedan sin apuntar.
+    persona_hasta = models.DateTimeField(null=True, blank=True)
+    persona = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "Conversación de WhatsApp"
+        verbose_name_plural = "Conversaciones de WhatsApp"
+
+    def __str__(self):
+        return bonito(self.clave) if self.clave.isdigit() else self.clave
+
+    @property
+    def telefono(self):
+        return self.clave if self.clave.isdigit() else ""
+
+    @property
+    def la_lleva_una_persona(self):
+        return self.persona_hasta is not None and self.persona_hasta > timezone.now()
+
+    @classmethod
+    def con_persona(cls, telefono):
+        return bool(telefono) and cls.objects.filter(clave=telefono, persona_hasta__gt=timezone.now()).exists()
+
+    @classmethod
+    def vuelve_el_asistente(cls, telefono):
+        cls.objects.filter(clave=telefono).update(persona_hasta=None, persona=None)

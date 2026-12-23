@@ -683,6 +683,17 @@ export const probarWhatsApp = (datos) => req("/whatsapp/prueba/", { method: "POS
 export const getFamiliasWhatsApp = () => req("/whatsapp/familias/");
 export const guardarFamiliaWhatsApp = (jugador, contactos) =>
   req(`/whatsapp/familias/${jugador}/`, { method: "PUT", body: JSON.stringify({ contactos }) });
+// Los chats del número de la escuela: leerlos, contestar a mano y parar al asistente (23/12/2026).
+export const getConversacionesWhatsApp = () => req("/whatsapp/conversaciones/");
+export const getConversacionWhatsApp = (id) => req(`/whatsapp/conversaciones/${id}/`);
+export const leidaConversacionWhatsApp = (id, hasta) =>
+  req(`/whatsapp/conversaciones/${id}/leida/`, { method: "POST", body: JSON.stringify({ hasta }) });
+export const responderWhatsApp = (id, texto) =>
+  req(`/whatsapp/conversaciones/${id}/responder/`, { method: "POST", body: JSON.stringify({ texto }) });
+// Pasadas 24 horas, o a quien aún no ha escrito: el texto aprobado por Meta.
+export const abrirConversacionWhatsApp = (id) => req(`/whatsapp/conversaciones/${id}/abrir/`, { method: "POST", body: "{}" });
+export const pararAsistenteWhatsApp = (id, parado) =>
+  req(`/whatsapp/conversaciones/${id}/asistente/`, { method: "POST", body: JSON.stringify({ parado }) });
 export const getMensajesWhatsApp = () => req("/whatsapp/mensajes/");
 export const reintentarWhatsApp = (id) => req(`/whatsapp/mensajes/${id}/reintentar/`, { method: "POST", body: "{}" });
 // La conversación con los entrenadores sobre quién falta (y su ensayo).

@@ -1,7 +1,8 @@
 "use client";
 
-// WhatsApp (15/12/2026). A las familias: sus móviles y el permiso que han dado,
-// lo que ha salido y cómo ha llegado, lo que contestan y los ajustes; los
+// WhatsApp (15/12/2026). Las conversaciones, para leerlas y contestar a mano
+// (23/12/2026, en components/ConversacionesWhatsApp). A las familias: sus móviles y el permiso que han dado,
+// lo que ha salido y cómo ha llegado, y los ajustes; los
 // informes y los calendarios salen solos cuando se envían por correo. A los
 // entrenadores: cada tarde se les pregunta quién falta al día siguiente.
 
@@ -12,6 +13,7 @@ import {
   guardarFamiliaWhatsApp, probarWhatsApp, reintentarWhatsApp,
 } from "../../../lib/api";
 import { PildoraWa, horaWa } from "../../../components/EstadoWhatsApp";
+import Conversaciones from "../../../components/ConversacionesWhatsApp";
 import { confirmar } from "../../../lib/preguntar";
 
 const CIRCUITO = { alto_rendimiento: "Alto rendimiento", tardes: "Competición de tardes", invitado: "Invitados" };
@@ -191,19 +193,6 @@ function Mensajes() {
     <>
       {error && <p className="err">{error}</p>}
       {aviso && <p className="ok-msg">{aviso}</p>}
-      {d.recibidos.length > 0 && (
-        <div className="card wa-recibidos">
-          <h2>Han contestado</h2>
-          {d.recibidos.map((r) => (
-            <div key={r.id} className="wa-recibido">
-              <div><b>{r.jugador_nombre ? `Familia de ${r.jugador_nombre}` : r.perfil || r.telefono}</b>
-                <span className="muted"> · {horaWa(r.recibido_en)}{r.reenviar && (r.reenviado_en ? " · reenviado por correo" : " · se reenvía por correo")}</span></div>
-              <p>{r.texto || "—"}</p>
-              {r.enlace && <a href={r.enlace} target="_blank" rel="noreferrer">Escribirle desde tu WhatsApp</a>}
-            </div>
-          ))}
-        </div>
-      )}
       <div className="toolbar">
         <label className="check" style={{ marginBottom: 0 }}>
           <input type="checkbox" checked={soloMal} onChange={(e) => setSoloMal(e.target.checked)} /> Solo los que no han llegado
@@ -545,13 +534,14 @@ function Entrenadores({ a, setA }) {
   );
 }
 
-const PESTAÑAS = [["familias", "Familias"], ["entrenadores", "Entrenadores"], ["mensajes", "Mensajes"], ["ajustes", "Ajustes"]];
+const PESTAÑAS = [["conversaciones", "Conversaciones"], ["familias", "Familias"], ["entrenadores", "Entrenadores"], ["mensajes", "Mensajes"], ["ajustes", "Ajustes"]];
 
 export default function WhatsAppPage() {
   const [a, setA] = useState(null);
   const [error, setError] = useState("");
-  const [vista, setVista] = useState("familias");
-  useEffect(() => { getWhatsApp().then(setA).catch((e) => setError(e.message)); }, []);
+  const [vista, setVista] = useState("conversaciones");
+  const [sinLeer, setSinLeer] = useState(0);
+  useEffect(() => { getWhatsApp().then((d) => { setA(d); setSinLeer(d.sin_leer); }).catch((e) => setError(e.message)); }, []);
   if (error) return <p className="err">{error}</p>;
   if (!a) return <p className="msg">Cargando…</p>;
   const modo = a.modos.find((m) => m.v === a.modo_efectivo);
@@ -564,9 +554,10 @@ export default function WhatsAppPage() {
       <div className="tabs-inv" role="tablist">
         {PESTAÑAS.map(([v, label]) => (
           <button key={v} type="button" role="tab" aria-selected={vista === v} className={`chip${vista === v ? " on" : ""}`}
-            onClick={() => setVista(v)}>{label}</button>
+            onClick={() => setVista(v)}>{label}{v === "conversaciones" && sinLeer > 0 && ` (${sinLeer})`}</button>
         ))}
       </div>
+      {vista === "conversaciones" && <Conversaciones onSinLeer={setSinLeer} />}
       {vista === "familias" && <Familias />}
       {vista === "entrenadores" && <Entrenadores a={a} setA={setA} />}
       {vista === "mensajes" && <Mensajes />}

@@ -31,7 +31,7 @@ from scheduling.serializers import AusenciaJugadorSerializer
 
 from . import interprete, plantillas, voz
 from .interprete import DIAS, MOTIVOS, RATOS
-from .models import Ajustes, ContactoEntrenador, Mensaje, Parte, Recibido
+from .models import Ajustes, ContactoEntrenador, Conversacion, Mensaje, Parte, Recibido
 
 log = logging.getLogger(__name__)
 
@@ -712,6 +712,8 @@ def preguntar(ahora=None):
                     continue  # está escribiendo ahora mismo: en otro minuto
                 Charla(parte, ahora).abrir()
                 parte.save()
+                # Se le pregunta: lo que conteste lo tiene que apuntar el asistente.
+                Conversacion.vuelve_el_asistente(ent.whatsapp.telefono)
             n += 1
         except Exception:  # noqa: BLE001 — que uno no deje sin preguntar a los demás
             log.exception("WhatsApp: no se ha podido preguntar a %s", ent)

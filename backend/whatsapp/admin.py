@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Ajustes, Contacto, Mensaje, Recibido
+from .models import Ajustes, Contacto, Conversacion, Mensaje, Recibido
 
 
 @admin.register(Contacto)
@@ -22,3 +22,9 @@ class RecibidoAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Ajustes)
+
+
+@admin.register(Conversacion)
+class ConversacionAdmin(admin.ModelAdmin):
+    list_display = ("clave", "persona", "persona_hasta", "leido_por")
+    search_fields = ("clave",)

@@ -19,8 +19,8 @@ from academy.permissions import es_administracion, es_direccion
 
 from scheduling.corte import DOMINGO, corte
 
-from . import meta, partes, plantillas, servicio, voz
-from .models import Ajustes, Contacto, ContactoEntrenador, Mensaje, Parte, Recibido
+from . import conversaciones, meta, partes, plantillas, servicio, voz
+from .models import Ajustes, Contacto, ContactoEntrenador, Conversacion, Mensaje, Parte, Recibido
 from .telefonos import TelefonoMalo, bonito, normalizar, sugerido
 
 
@@ -194,6 +194,7 @@ class WhatsAppViewSet(viewsets.ViewSet):
             "puede_cambiar": es_direccion(request.user),
             "cambiado_por_nombre": _nombre(a.cambiado_por), "cambiado_en": a.cambiado_en if a.pk else None,
             "parte_activo": a.parte_activo, "parte_antelacion": a.parte_antelacion,
+            "sin_leer": conversaciones.cuantas_sin_leer(),
             "plantillas": [{
                 "nombre": p.nombre, "para_que": p.para_que, "idioma": i, "pie": p.pie[i],
                 "texto": p.texto(i, p.ejemplo[i]), "lleva_pdf": p.documento, "botones": list(p.botones),
@@ -351,6 +352,62 @@ class WhatsAppViewSet(viewsets.ViewSet):
             return Response(_conversacion(partes.decir_en_ensayo(p, texto, boton)))
         except ValueError as e:
             raise ValidationError({"detail": str(e)})
+
+    # ---------------------------------------------------------- conversaciones
+
+    def _conversacion_de(self, pk):
+        c = Conversacion.objects.select_related("persona").filter(pk=pk).first()
+        if c is None:
+            raise NotFound("Esa conversación no existe.")
+        return c
+
+    @action(detail=False)
+    def conversaciones(self, request):
+        """Todos los chats: familias, entrenadores y quien no está en la lista."""
+        return Response(conversaciones.lista())
+
+    @action(detail=False, url_path=r"conversaciones/(?P<conversacion>\d+)")
+    def conversacion(self, request, conversacion=None):
+        return Response(conversaciones.hilo(self._conversacion_de(conversacion)))
+
+    @action(detail=False, methods=["post"], url_path=r"conversaciones/(?P<conversacion>\d+)/leida")
+    def conversacion_leida(self, request, conversacion=None):
+        try:
+            hasta = int(request.data.get("hasta"))
+        except (TypeError, ValueError):
+            raise ValidationError({"detail": "Falta hasta qué mensaje se ha leído."})
+        conversaciones.leida(self._conversacion_de(conversacion), hasta, request.user)
+        return Response({"sin_leer": conversaciones.cuantas_sin_leer()})
+
+    @action(detail=False, methods=["post"], url_path=r"conversaciones/(?P<conversacion>\d+)/responder")
+    def conversacion_responder(self, request, conversacion=None):
+        """Escribirle a mano. El asistente se calla en ese chat."""
+        c = self._conversacion_de(conversacion)
+        try:
+            conversaciones.responder(c, request.data.get("texto"), request.user)
+        except servicio.WhatsAppError as e:
+            raise ValidationError({"detail": str(e)})
+        return Response(conversaciones.hilo(self._conversacion_de(c.pk)))
+
+    @action(detail=False, methods=["post"], url_path=r"conversaciones/(?P<conversacion>\d+)/abrir")
+    def conversacion_abrir(self, request, conversacion=None):
+        """Escribirle primero, con el texto aprobado por Meta."""
+        c = self._conversacion_de(conversacion)
+        try:
+            conversaciones.abrir(c, request.user)
+        except servicio.WhatsAppError as e:
+            raise ValidationError({"detail": str(e)})
+        return Response(conversaciones.hilo(self._conversacion_de(c.pk)))
+
+    @action(detail=False, methods=["post"], url_path=r"conversaciones/(?P<conversacion>\d+)/asistente")
+    def conversacion_asistente(self, request, conversacion=None):
+        """Parar al asistente en ese chat o devolvérselo."""
+        c = self._conversacion_de(conversacion)
+        if request.data.get("parado"):
+            conversaciones.llevar(c, request.user)
+        else:
+            conversaciones.devolver(c)
+        return Response(conversaciones.hilo(c))
 
     # ---------------------------------------------------------- mensajes
 
