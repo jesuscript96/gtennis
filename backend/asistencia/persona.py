@@ -6,6 +6,9 @@ quién está apuntado y no quién fue: cuenta como asistido el que ya ha empezad
 con el jugador confirmado y el torneo validado (para un entrenador, el torneo
 validado en el que figura como acompañante). Lo que se quedó a medias va
 aparte, sin confirmar; lo cancelado no sale.
+
+Muchos jugadores confirmados al final no fueron y nadie los quitó: si esos días
+estaba entrenando (`DUDA`), el torneo va aparte y no suma.
 """
 from collections import Counter
 from datetime import timedelta
@@ -22,6 +25,9 @@ from torneos.serializers import de_baja
 from . import informe
 from .models import SesionEntrenador, SesionJugador
 
+# Días en el cuadrante, dentro de un torneo, para dudar de que el jugador fuera
+# (todos, si el torneo es más corto).
+DUDA = 3
 HECHO = {"jugador": SesionJugador.Estado.ENTRENA, "entrenador": SesionEntrenador.Estado.DA_CLASE}
 MODELO = {"jugador": (SesionJugador, informe.sesion_jugador),
           "entrenador": (SesionEntrenador, informe.sesion_entrenador)}
@@ -54,9 +60,9 @@ def _dias_del_torneo(t):
 
 
 def torneos(tipo, pk, nombre, desde, hasta):
-    """[(torneo, ¿asistido?, sus días dentro de esas fechas)], por fecha. Los
-    que aún no han empezado no salen."""
-    hasta = min(hasta, timezone.localdate())
+    """[(torneo, ¿confirmado?, sus días hasta hoy)] de los que caen en esas
+    fechas, por fecha. Los que aún no han empezado no salen."""
+    hoy = timezone.localdate()
     vivos = Torneo.objects.exclude(estado=Torneo.Estado.CANCELADO)
     if tipo == "jugador":
         # Un apuntado sin enlazar con su ficha se reconoce por el nombre.
@@ -72,19 +78,22 @@ def torneos(tipo, pk, nombre, desde, hasta):
         # Al borrar la ficha de un entrenador se va también de sus torneos.
         lista = [(t, t.estado == Torneo.Estado.VALIDADO)
                  for t in vivos.filter(acompanantes=pk).prefetch_related("acompanantes")] if pk else []
-    out = [(t, ok, sorted(d for d in _dias_del_torneo(t) if desde <= d <= hasta)) for t, ok in lista]
-    return sorted((x for x in out if x[2]), key=lambda x: (x[2][0], x[0].nombre))
+    out = [(t, ok, sorted(d for d in _dias_del_torneo(t) if d <= hoy)) for t, ok in lista]
+    return sorted((x for x in out if any(desde <= d <= hasta for d in x[2])), key=lambda x: (x[2][0], x[0].nombre))
 
 
-def _torneo(t, asistido, dias, hechos):
+def _torneo(tipo, t, ok, dias, hechos):
+    # Se miran todos los días del torneo, también los de fuera del periodo:
+    # si no, el mismo torneo sería dudoso o no según las fechas elegidas.
+    en_el_club = len(hechos.intersection(dias))
+    dudoso = ok and tipo == "jugador" and en_el_club >= min(DUDA, len(dias))
     return {
         "id": t.id, "nombre": t.nombre, "circuito": t.circuito, "nivel": t.nivel, "lugar": t.lugar,
         "superficie": t.get_superficie_display() if t.superficie else "",
         "fecha_inicio": min(x for x in (t.qualy_inicio, t.fecha_inicio) if x), "fecha_fin": t.fecha_fin,
         "acompanantes": [e.nombre for e in t.acompanantes.all()],
-        "acompanante_nota": t.acompanante_nota, "asistido": asistido, "dias": len(dias),
-        # Confirmado, pero esos días estaba en el cuadrante: quizá no fue.
-        "en_el_club": len(hechos.intersection(dias)),
+        "acompanante_nota": t.acompanante_nota, "dias": len(dias), "en_el_club": en_el_club,
+        "asistido": ok and not dudoso, "dudoso": dudoso,
     }
 
 
@@ -104,6 +113,11 @@ def ficha(tipo, pk, nombre, desde, hasta):
     filtro = {f"{tipo}_id": pk} if pk else {f"{tipo}__isnull": True, "nombre": nombre}
     sesiones = informe.detalle(modelo, a_dict, guardados, **filtro)
     suyos = torneos(tipo, pk, nombre, desde, hasta)
+    if suyos:
+        a, b = min(x[2][0] for x in suyos), max(x[2][-1] for x in suyos)
+        hechos = {s["fecha"] for s in informe.detalle(modelo, a_dict, informe.dias_guardados(a, b), **filtro)
+                  if s["estado"] == HECHO[tipo]}
+        suyos = [(_torneo(tipo, *x, hechos), x[2]) for x in suyos]
     festivos = informe.festivos(desde, hasta)
 
     # Lo que manda en cada día del calendario, de menos a más.
@@ -119,9 +133,10 @@ def ficha(tipo, pk, nombre, desde, hasta):
     for s in sesiones:
         marca(s["fecha"], "HECHO" if s["estado"] == HECHO[tipo] else "SIN_PISTA"
               if s["estado"] == "SIN_PISTA" else "TORNEO" if _es_torneo(s["motivo"]) else "FALTA")
-    for _t, asistido, suyos_dias in suyos:
-        for d in suyos_dias if asistido else ():
-            marca(d, "TORNEO")
+    for t, suyos_dias in suyos:
+        for d in suyos_dias if t["asistido"] else ():
+            if desde <= d <= hasta:
+                marca(d, "TORNEO")
 
     # Estar en un torneo no es faltar: se cuenta con los torneos.
     faltas = [s for s in fuera if not _es_torneo(s["motivo"])]
@@ -134,10 +149,10 @@ def ficha(tipo, pk, nombre, desde, hasta):
             "minutos": sum(s.get("minutos", 0) for s in hechas),
             "faltas": len(faltas), "motivos": dict(Counter(s["motivo"] for s in faltas).most_common()),
             "sin_pista": sum(s["estado"] == "SIN_PISTA" for s in sesiones),
-            "torneos": sum(ok for _t, ok, _d in suyos), "dias_torneo": cuenta["TORNEO"],
+            "torneos": sum(t["asistido"] for t, _d in suyos), "dias_torneo": cuenta["TORNEO"],
         },
         "dias": [{"fecha": f, "que": q} for f, q in sorted(dias.items())],
-        "sesiones": sesiones, "torneos": [_torneo(*x, {s["fecha"] for s in hechas}) for x in suyos], "festivos": festivos,
+        "sesiones": sesiones, "torneos": [t for t, _d in suyos], "festivos": festivos,
         "reconstruidos": sum(d.reconstruido for d in guardados),
         "sin_guardar": informe.dias_sin_guardar(desde, hasta),
     }
@@ -180,8 +195,9 @@ def excel(f):
                         "De esos, en el cuadrante", "Estado"],
         [[t["fecha_inicio"], t["fecha_fin"], t["nombre"], t["circuito"], t["nivel"], t["lugar"],
           ", ".join(t["acompanantes"]) or t["acompanante_nota"], t["dias"], t["en_el_club"],
-          "Asistido" if t["asistido"] else "Sin confirmar"] for t in f["torneos"]],
-        [12, 12, 40, 18, 10, 24, 28, 7, 13, 14])
+          "Asistido" if t["asistido"] else "Confirmado, pero estaba entrenando" if t["dudoso"]
+          else "Sin confirmar"] for t in f["torneos"]],
+        [12, 12, 40, 18, 10, 24, 28, 7, 13, 34])
     for ws in wb:
         for fila in ws.iter_rows(min_row=2):
             for c in fila:

@@ -117,12 +117,13 @@ function Calendario({ d }) {
   );
 }
 
-function Torneos({ titulo, lista, vacio }) {
+function Torneos({ titulo, lista, vacio, nota }) {
   if (!lista.length && !vacio) return null;
   const veTorneos = canVisit("/torneos"); // Administración no entra en Torneos
   return (
     <section className="as-bloque">
       <h2>{titulo}{lista.length ? ` (${lista.length})` : ""}</h2>
+      {nota && <p className="help">{nota}</p>}
       {lista.length === 0 ? <p className="muted">{vacio}</p> : (
         <ul className="as-lista ap-torneos">
           {lista.map((t) => {
@@ -227,8 +228,7 @@ export default function PersonaPage() {
       </div>
       <p className="help">
         Elige a un jugador o a un entrenador para ver qué días ha entrado en el cuadrante y a qué torneos ha ido. Un torneo
-        cuenta como asistido si el jugador está confirmado y el torneo, validado. Si un día de torneo estaba en el cuadrante,
-        cuenta como entreno.
+        cuenta como asistido si el jugador está confirmado y el torneo, validado; si esos días estaba entrenando en el club, va aparte y no suma.
       </p>
       {personas && <Elegir personas={personas} elegida={quien} onElegir={setQuien} />}
       <Periodo periodo={periodo} setPeriodo={setPeriodo}>
@@ -252,7 +252,9 @@ export default function PersonaPage() {
           <Calendario d={d} />
           <Torneos titulo={deEntrenador ? "Torneos a los que ha acompañado" : "Torneos a los que ha ido"}
             lista={d.torneos.filter((t) => t.asistido)} vacio="Ninguno en estas fechas." />
-          <Torneos titulo="Torneos sin confirmar" lista={d.torneos.filter((t) => !t.asistido)} />
+          <Torneos titulo="Confirmado, pero estaba entrenando" lista={d.torneos.filter((t) => t.dudoso)}
+            nota="Estuvo en el cuadrante 3 días o más de los del torneo, o todos si fue más corto. Seguramente no fue: no suman en el total." />
+          <Torneos titulo="Torneos sin confirmar" lista={d.torneos.filter((t) => !t.asistido && !t.dudoso)} />
           <section className="as-bloque">
             <h2>{deEntrenador ? "Clases" : "Entrenamientos"}, día a día</h2>
             {d.sesiones.length ? (

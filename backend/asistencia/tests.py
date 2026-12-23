@@ -439,11 +439,31 @@ class PersonaTests(Base):
         self.assertEqual((r["faltas"], r["dias_torneo"], r["torneos"]), (0, 1, 0))
 
     def test_entrenar_en_fechas_de_torneo_cuenta_como_entreno(self):
-        self.torneo_de(self.ana, LUNES, LUNES + timedelta(days=1))
+        self.torneo_de(self.ana, LUNES, LUNES + timedelta(days=1))  # entrenó uno de los dos
         r = self.ver(f"&jugador={self.ana.id}").json()["resumen"]
         self.assertEqual((r["dias"], r["dias_torneo"], r["torneos"]), (1, 1, 1))
         t = self.ver(f"&jugador={self.ana.id}").json()["torneos"][0]
         self.assertEqual((t["dias"], t["en_el_club"]), (2, 1))
+
+    def test_si_entreno_en_el_club_el_torneo_va_aparte_y_no_suma(self):
+        for d in (1, 2):
+            self.poner(self.ana, dia=d)
+            self.guardar(LUNES + timedelta(days=d))
+        t = self.torneo_de(self.ana, LUNES, LUNES + timedelta(days=6))
+        t.acompanantes.add(self.blas)
+        d = self.ver(f"&jugador={self.ana.id}").json()
+        self.assertEqual((d["resumen"]["torneos"], d["resumen"]["dias_torneo"], d["resumen"]["dias"]), (0, 0, 3))
+        self.assertEqual((d["torneos"][0]["dudoso"], d["torneos"][0]["asistido"]), (True, False))
+        # Da igual qué trozo del torneo se mire.
+        d = self.ver(f"&jugador={self.ana.id}", periodo="desde=2026-11-13&hasta=2026-11-30").json()
+        self.assertTrue(d["torneos"][0]["dudoso"])
+        self.assertEqual(d["resumen"]["dias_torneo"], 0)
+        # Solo para jugadores: al entrenador que acompaña le sigue contando.
+        self.assertEqual(self.ver(f"&entrenador={self.blas.id}").json()["resumen"]["torneos"], 1)
+
+    def test_un_torneo_corto_es_dudoso_si_entreno_todos_sus_dias(self):
+        self.torneo_de(self.ana, LUNES, LUNES)
+        self.assertTrue(self.ver(f"&jugador={self.ana.id}").json()["torneos"][0]["dudoso"])
 
     def test_en_torneo_por_el_cuadrante_tampoco_es_falta(self):
         SesionJugador.objects.filter(nombre="Carlos").update(motivo="En torneo")
