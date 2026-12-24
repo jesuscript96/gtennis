@@ -30,7 +30,7 @@ export default function AvisosPage() {
       <div className="page-head">
         <h1>Avisos {noleidos > 0 && <span className="badge">{noleidos} sin leer</span>}</h1>
       </div>
-      <p className="help">Avisos de la web: faltas o cambios que llegan después del corte (19:00; viernes 16:30 para el sábado) y que hay que arreglar a mano, el cuadrante del día listo, y otros avisos internos. No se envían notificaciones al móvil.</p>
+      <p className="help">Avisos de la web: faltas o cambios que llegan después del corte (19:00; viernes 16:30 para el sábado) y que hay que arreglar a mano, entrenadores que no vienen y dejan una pista sin nadie, el cuadrante del día listo, y otros avisos internos. No se envían notificaciones al móvil.</p>
       {avisos.length === 0 ? (
         <p className="msg">No tienes avisos.</p>
       ) : (

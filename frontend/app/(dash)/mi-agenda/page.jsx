@@ -104,6 +104,8 @@ export default function MiAgenda() {
   async function refrescarAusencias() {
     setAusencias(await getMisAusencias(quien));
     setHoy(await getMiDia(quien));
+    // La falta le quita de las pistas que ya tuviera.
+    setSesiones(await getMisSesiones(quien, diaPista));
   }
 
   return (
@@ -233,7 +235,9 @@ export default function MiAgenda() {
         <h2>Calendario del año</h2>
         <p className="hint">
           Marca los días que faltas —el día entero, un bloque o solo una
-          franja— y el motor no te pondrá en pista en lo que marques.
+          franja— y el motor no te pondrá en pista en lo que marques. Si el
+          cuadrante ya estaba hecho, se te quita de tus pistas al momento y se
+          avisa a dirección para que ponga a otro.
         </p>
 
         <CalendarioAusencias

@@ -411,16 +411,20 @@ def _entrenadores(dia, asignadas, sesiones, antes_j, antes, abiertos, sede):
         pistas = list(dict.fromkeys(en_pista.get((cid, codigo), ())))
         ausencia = next((v for v in fuera[cid] if v.afecta_turno(t, fecha)), None)
         motivo = ((ausencia.motivo or "").split(" · ")[0].strip() or "No está") if ausencia else ""
+        ini, fin = t.horas(fecha)
         # En pista y con una ausencia apuntada: si llegó después del corte, el
         # cuadrante no se tocó y no estuvo; si ya estaba, dirección le puso a
-        # mano sabiéndolo.
-        tarde = ausencia and ausencia.created_at and ausencia.created_at >= corte(fecha)
+        # mano sabiéndolo. Desde el 24/12/2026 la falta le quita de lo que no
+        # ha empezado: si está, es que dirección le volvió a poner.
+        limite = corte(fecha)
+        if ausencia and ausencia.quita_pistas:
+            limite = timezone.make_aware(datetime.combine(fecha, ini))
+        tarde = ausencia and ausencia.created_at and ausencia.created_at >= limite
         if pistas and not tarde:
             estado = E.DA_CLASE
             motivo = f"Tenía apuntado: {motivo}" if motivo else ""
         else:
             estado = E.NO_ESTA if ausencia else E.SIN_PISTA
-        ini, fin = t.horas(fecha)
         filas.append(SesionEntrenador(
             dia=dia, entrenador_id=cid, nombre=nombres[cid], bloque=t.bloque, turno=codigo,
             hora_inicio=ini, hora_fin=fin,

@@ -351,7 +351,7 @@ table.grid th { text-align: left; color: var(--muted); font-weight: 500; font-si
 .aviso-dir { font-size: 10px; font-weight: 700; text-transform: uppercase; background: var(--accent); color: #fff; padding: 1px 6px; border-radius: 999px; }
 .aviso-fecha { font-size: 11px; color: var(--muted); }
 .aviso-titulo { font-weight: 600; font-size: 14px; }
-.aviso-msg { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.aviso-msg { font-size: 13px; color: var(--muted); margin-top: 2px; white-space: pre-line; }
 /* Formulario de invitado */
 .inv-form { padding: 14px; margin-bottom: 14px; }
 .inv-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

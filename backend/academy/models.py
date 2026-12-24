@@ -1077,6 +1077,9 @@ class VacacionesEntrenador(models.Model):
     creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                    null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True, null=True)
+    # Al apuntarla se le quitó de sus pistas (24/12/2026, `scheduling.
+    # falta_entrenador`). Las de antes y las de las cargas no las tocaban.
+    quita_pistas = models.BooleanField(default=False, editable=False)
 
     def afecta_turno(self, turno, fecha=None):
         """¿Deja al entrenador fuera de este turno?"""

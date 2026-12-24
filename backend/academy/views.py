@@ -1,3 +1,4 @@
+from copy import copy
 from datetime import date
 from collections import defaultdict
 
@@ -8,6 +9,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from scheduling.falta_entrenador import al_declarar, al_quitar
 
 from . import pesos
 from .models import (
@@ -983,16 +986,24 @@ class VacacionesEntrenadorViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         self._assert_de_mi_grupo(serializer.validated_data["entrenador"])
-        serializer.save(creada_por=self.request.user)
+        with transaction.atomic():
+            al_declarar(serializer.save(creada_por=self.request.user), self.request.user)
 
     def perform_update(self, serializer):
         self._assert_de_mi_grupo(serializer.instance.entrenador)
         self._assert_de_mi_grupo(serializer.validated_data.get("entrenador", serializer.instance.entrenador))
-        serializer.save()
+        antes = copy(serializer.instance)
+        with transaction.atomic():
+            v = serializer.save()
+            al_declarar(v, self.request.user,
+                        antes=antes if antes.entrenador_id == v.entrenador_id else None)
+            al_quitar(antes, self.request.user)
 
     def perform_destroy(self, instance):
         self._assert_de_mi_grupo(instance.entrenador)
-        instance.delete()
+        with transaction.atomic():
+            instance.delete()
+            al_quitar(instance, self.request.user)
 
 
 class EscuelaViewSet(viewsets.ModelViewSet):
@@ -1855,18 +1866,24 @@ class MiAgendaViewSet(viewsets.ViewSet):
                 return Response({"error": "Las horas solo valen para un día suelto."}, status=400)
             if desde and hasta and hasta <= desde:
                 return Response({"error": "La hora de fin debe ser posterior a la de inicio."}, status=400)
-            VacacionesEntrenador.objects.create(
-                entrenador=ent, fecha_inicio=ini, fecha_fin=fin,
-                motivo=request.data.get("motivo", ""), ambito=ambito,
-                hora_desde=desde, hora_hasta=hasta, creada_por=request.user,
-            )
+            with transaction.atomic():
+                # Si ya estaba en el cuadrante, se le quita y se avisa (24/12/2026).
+                al_declarar(VacacionesEntrenador.objects.create(
+                    entrenador=ent, fecha_inicio=ini, fecha_fin=fin,
+                    motivo=request.data.get("motivo", ""), ambito=ambito,
+                    hora_desde=desde, hora_hasta=hasta, creada_por=request.user,
+                ), request.user)
         return Response(VacacionesEntrenadorSerializer(
             ent.vacaciones.order_by("fecha_inicio"), many=True).data)
 
     @action(detail=False, methods=["delete"], url_path=r"ausencias/(?P<pk>\d+)")
     def borrar_ausencia(self, request, pk=None):
         ent = self._entrenador()
-        ent.vacaciones.filter(pk=pk).delete()
+        v = ent.vacaciones.filter(pk=pk).first()
+        if v is not None:
+            with transaction.atomic():
+                v.delete()
+                al_quitar(v, request.user)
         return Response(status=204)
 
 
