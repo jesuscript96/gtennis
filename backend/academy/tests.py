@@ -2,14 +2,17 @@
 
 Run: python manage.py test academy
 """
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from io import StringIO
+from unittest import mock
 
 from django.core.management import call_command
 from django.db.models import Q
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from academy.models import (
+    Aviso,
     Coach, Entrenador, HorarioJugador, Invitado, Jugador, Pista, ResponsableJugador, Sede, Turno,
     VacacionesEntrenador,
 )
@@ -1867,3 +1870,54 @@ class HorarioHabitualJugadorTests(TestCase):
             f"/api/jugadores/{self.carlos.id}/extra/",
             {"fecha": "2026-11-03", "turno": "M1"}, format="json")
         self.assertNotEqual(r.status_code, 403, r.content)
+
+
+class VieneAdemasElSabadoTests(TestCase):
+    """«Los sábados no nos deja meter a un jugador» (24/12/2026): la ficha solo
+    ofrecía hasta el viernes. El sábado se entrena por la mañana."""
+
+    SABADO = date(2026, 12, 26)
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        from users.models import User
+
+        usuario = User.objects.create_user(username="victor", password="x", role=User.Role.ENTRENADOR)
+        victor = Entrenador.objects.create(nombre="Víctor", user=usuario)
+        User.objects.create_user(username="ivan", password="x", role=User.Role.SUPERADMIN)
+        self.carlos = Jugador.objects.create(nombre="Carlos", entrenador_responsable=victor)
+        # Su semana habitual no incluye el sábado.
+        HorarioJugador.objects.create(jugador=self.carlos, dia=5, entrena_manana=False, entrena_tarde=False)
+        self.api = APIClient()
+        self.api.force_authenticate(usuario)
+
+    def _extra(self, turno, *momento):
+        ahora = timezone.make_aware(datetime(2026, 12, *momento))
+        with mock.patch("django.utils.timezone.now", return_value=ahora):
+            return self.api.post(f"/api/jugadores/{self.carlos.id}/extra/",
+                                 {"fecha": self.SABADO.isoformat(), "turno": turno}, format="json")
+
+    def _viene(self):
+        from engine.service import quien_viene
+        from scheduling.models import Semana
+
+        semana, _ = Semana.objects.get_or_create(fecha_inicio=date(2026, 12, 21))
+        return self.carlos.id in quien_viene(semana, 5)
+
+    def test_antes_del_corte_entra_en_la_generacion(self):
+        self.assertFalse(self._viene())
+        r = self._extra("M1", 24, 12)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(self._viene())
+        self.assertFalse(Aviso.objects.exists())
+
+    def test_el_mismo_sabado_se_apunta_y_se_avisa(self):
+        r = self._extra("M2", 26, 8)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("se ha avisado", r.json()["mensaje"])
+        self.assertTrue(self._viene())
+        self.assertTrue(Aviso.objects.filter(usuario__username="ivan").exists())
+
+    def test_por_la_tarde_no_se_entrena(self):
+        self.assertEqual(self._extra("T1", 24, 12).status_code, 400)

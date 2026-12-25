@@ -194,10 +194,10 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
 
   const hoy = datos.hoy;
   const conAlgo = datos.dias.some((d) => d.sesiones.length || (d.extras || []).length || d.festivo || d.cambio_horario);
-  // El miércoles por la tarde el club no abre: ese día solo hay mañanas.
-  const franjasDe = (d) => (d.dia === 2 ? ["M1", "M2"] : ["M1", "M2", "T1", "T2"]);
-  // Solo de hoy en adelante: apuntarle «además» un día que ya pasó no sirve.
-  const diasPosibles = datos.dias.filter((d) => d.alta && d.dia <= 4 && (!hoy || d.dia >= hoy.dia));
+  // El miércoles y el sábado por la tarde el club no abre: solo hay mañanas.
+  const franjasDe = (d) => (d.dia === 2 || d.dia === 5 ? ["M1", "M2"] : ["M1", "M2", "T1", "T2"]);
+  // De lunes a sábado (25/12/2026: se paraba en el viernes), y solo de hoy en adelante: apuntarle «además» un día que ya pasó no sirve.
+  const diasPosibles = datos.dias.filter((d) => d.alta && d.dia <= 5 && (!hoy || d.dia >= hoy.dia));
   const diaElegido = diasPosibles.find((d) => String(d.dia) === extraDia) || diasPosibles[0];
 
   async function apuntarExtra(e) {
