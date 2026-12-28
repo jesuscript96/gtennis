@@ -106,6 +106,14 @@ const SUBTIPO_CORTO = {
   DESCANSO: "descanso",
 };
 
+// Quién y cuándo la apuntó (28/12/2026): se guardaba, pero no se veía aquí.
+function autoria(a) {
+  if (!a.apuntada_por) return "No consta quién la apuntó";
+  const cuando = a.created_at && new Date(a.created_at).toLocaleString("es-ES", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `Apuntada por ${a.apuntada_por}${cuando ? ` el ${cuando}` : ""}`;
+}
+
 // De dónde salen las faltas de un alumno y cómo se escriben. Junto a ellas,
 // la superficie que tiene declarada por fechas: se pinta en el mismo
 // calendario, con el día entero (la superficie no va por franjas).
@@ -280,13 +288,22 @@ export default function CalendarioAusencias({ jugador, fuente, motivos, onCambio
         throw new Error("La hora de vuelta tiene que ser después de la de salida.");
       }
       let tardia = false;
+      let nuevas = 0;
+      const repetidas = [];
       for (const [desde, hasta] of tramos(dias)) {
         for (const ambito of franjas) {
-          const r = await origenRef.current.crear({
-            desde, hasta, ambito, motivo: m, nota,
-            horaDesde: conHoras ? horas.desde : "", horaHasta: conHoras ? horas.hasta : "",
-          });
-          if (r?.tardia) tardia = true;
+          try {
+            const r = await origenRef.current.crear({
+              desde, hasta, ambito, motivo: m, nota,
+              horaDesde: conHoras ? horas.desde : "", horaHasta: conHoras ? horas.hasta : "",
+            });
+            nuevas += 1;
+            if (r?.tardia) tardia = true;
+          } catch (e) {
+            // Un día que ya la tenía no impide apuntar los demás.
+            if (e.status !== 409) throw e;
+            repetidas.push(e.cuerpo?.error || e.message);
+          }
         }
       }
       // Pasado el corte (19:00; viernes 16:30 para el sábado) el cuadrante de
@@ -294,6 +311,9 @@ export default function CalendarioAusencias({ jugador, fuente, motivos, onCambio
       if (tardia) {
         setInfo("Guardada. Ese día ya estaba cerrado: el cuadrante no cambia, sale "
           + "tachado y se ha avisado a dirección y a su entrenador para moverlo a mano.");
+      }
+      if (repetidas.length) {
+        setInfo([nuevas > 0 && "Guardado lo que faltaba.", ...new Set(repetidas)].filter(Boolean).join(" "));
       }
       marcar(new Set());
       setNota("");
@@ -395,6 +415,7 @@ export default function CalendarioAusencias({ jugador, fuente, motivos, onCambio
           </span>
           <span className="que">{queEs(a)}</span>
           {a.tardia && <span className="tag-tardia">tras el corte</span>}
+          {!a.esSuperficie && <span className="autoria">{autoria(a)}</span>}
         </span>
         <span className="cal-botones">
           {puedeVolver && !abierta && (

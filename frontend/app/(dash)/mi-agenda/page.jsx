@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CalendarioAusencias, { MOTIVOS_ENTRENADOR } from "../../../components/CalendarioAusencias";
 import CourtCard from "../../../components/CourtCard";
 import { isCentral, modeForSurface, surfaceOf } from "../../../lib/clublayout";
@@ -9,6 +9,7 @@ import {
   getMisAusencias, addMiAusencia, delMiAusencia,
   getEntrenadoresAgenda, getUser,
 } from "../../../lib/api";
+import { useAlDia } from "../../../lib/useAlDia";
 
 // En el Resort, las pistas de tierra se pintan con la foto y las azules con el
 // esquema; en los satélites, siempre el esquema. Igual que el cuadrante.
@@ -54,21 +55,36 @@ export default function MiAgenda() {
   async function cargar(de = quien) {
     try {
       setError("");
-      const [a, d, v, ses] = await Promise.all([
-        getMiAgenda(de), getMiDia(de), getMisAusencias(de), getMisSesiones(de, diaPista),
+      const [a, d, v] = await Promise.all([
+        getMiAgenda(de), getMiDia(de), getMisAusencias(de),
       ]);
       setSemana(a.semana); setNombre(a.entrenador); setPuedeEditar(!!a.puede_editar_semana);
       setHoy(d); setAusencias(v);
-      setSesiones(ses);
     } catch (e) { setError(e.message); }
   }
   useEffect(() => {
     if (eligeOtros) getEntrenadoresAgenda().then(setEquipo).catch(() => {});
   }, [eligeOtros]);
   useEffect(() => { cargar(quien); }, [quien]);
+  // Sus pistas, del día que se mire; sin día elegido, las de hoy. Si mientras
+  // llegan se cambia de día o de entrenador, no se pintan las de antes.
+  const mirando = useRef("");
+  async function cargarPistas() {
+    const clave = `${quien}|${diaPista || ""}`;
+    mirando.current = clave;
+    const ses = await getMisSesiones(quien, diaPista);
+    if (mirando.current === clave) setSesiones(ses);
+  }
   useEffect(() => {
-    if (diaPista) getMisSesiones(quien, diaPista).then(setSesiones).catch(() => {});
+    cargarPistas().catch((e) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diaPista, quien]);
+  // El cuadrante cambia durante el día (28/12/2026): se ve sin recargar.
+  useAlDia(async () => {
+    const de = quien;
+    const [d] = await Promise.all([getMiDia(de), cargarPistas()]);
+    if (mirando.current.startsWith(`${de}|`)) setHoy(d);
+  });
 
   function moverDia(pasos) {
     const base = new Date(diaPista || (sesiones && sesiones.fecha) || Date.now());
@@ -105,7 +121,7 @@ export default function MiAgenda() {
     setAusencias(await getMisAusencias(quien));
     setHoy(await getMiDia(quien));
     // La falta le quita de las pistas que ya tuviera.
-    setSesiones(await getMisSesiones(quien, diaPista));
+    await cargarPistas();
   }
 
   return (

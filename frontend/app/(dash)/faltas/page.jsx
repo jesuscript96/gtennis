@@ -166,13 +166,14 @@ export default function FaltasPage() {
           <h2 className="titulo-lista" style={{ marginTop: 24 }}>Entrenadores que no están</h2>
           <div className="card">
             <table className="data">
-              <thead><tr><th>Entrenador</th><th>Cuándo</th><th>Motivo</th></tr></thead>
+              <thead><tr><th>Entrenador</th><th>Cuándo</th><th>Motivo</th><th>Apuntada por</th></tr></thead>
               <tbody>
                 {ausentes.map((v) => (
                   <tr key={v.id}>
                     <td data-label="Entrenador">{v.entrenador_nombre}</td>
                     <td data-label="Cuándo">{cuando({ ...v, ambito_display: v.ambito === "MANANA" ? "Mañana" : v.ambito === "TARDE" ? "Tarde" : v.ambito })}</td>
                     <td data-label="Motivo">{v.motivo || "—"}</td>
+                    <td className="muted" data-label="Apuntada por">{v.apuntada_por || "—"}{v.created_at ? ` · ${new Date(v.created_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Avatar from "../../../components/Avatar";
 import { useIsMobile } from "../../../lib/useIsMobile";
+import { useAlDia } from "../../../lib/useAlDia";
 import { SUPERFICIE_LABEL, SUPERFICIE_COLOR } from "../../../lib/format";
 import {
   getCuadrante,
@@ -161,7 +162,26 @@ function Inner() {
   // A qué satélite se va (22/12/2026): el bloque que se está indicando.
   const [satelite, setSatelite] = useState(null);
 
+  // Lo que cambien otros se ve sin recargar (28/12/2026). `cambio` sube con
+  // cada carga o cambio propio: lo pedido antes se descarta para no volver
+  // atrás. Con algo a medias (alguien elegido, una ventana abierta) se espera.
+  const cambio = useRef(0);
+  const enCurso = useRef(0);
+  useAlDia(async () => {
+    if (!semanaId || !data || busy || enCurso.current || sel || cerrarPista
+      || ponerFestivo || satelite || showRehacerMenu) return;
+    const n = cambio.current;
+    const [cua, pan, cam] = await Promise.all([
+      getCuadrante(semanaId, dia), getPanel(semanaId, dia), getCambios(semanaId).catch(() => null),
+    ]);
+    if (n !== cambio.current) return;
+    setData(cua);
+    setPanel(pan);
+    if (Array.isArray(cam)) setCambios(cam);
+  });
+
   async function load(id, d) {
+    cambio.current += 1;
     setError(null);
     try {
       const sid = id ?? (await semanaPorDefecto(setSemanas))?.id;
@@ -218,6 +238,7 @@ function Inner() {
 
   async function run(label, fn) {
     setBusy(label);
+    cambio.current += 1;
     try { await fn(); await load(semanaId, dia); }
     catch (e) { setError(String(e.message || e)); }
     finally { setBusy(null); }
@@ -227,12 +248,14 @@ function Inner() {
   async function op(fn) {
     if (!editable) return;
     setError(null);
+    cambio.current += 1;
+    enCurso.current += 1;
     try { await fn(); await load(semanaId, dia); }
     catch (e) {
       let msg = String(e.message || e);
       try { msg = JSON.parse(msg).error || msg; } catch {}
       setError(msg);
-    }
+    } finally { enCurso.current -= 1; }
   }
 
   function onDropCell(ctx) {

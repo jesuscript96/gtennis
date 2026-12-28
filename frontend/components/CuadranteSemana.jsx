@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getTabla, getPanel, swapAsignacion,
   manualAssign, setCoach, removeAsignacion,
@@ -9,6 +9,7 @@ import Avatar from "./Avatar";
 import { turnoHoras, SUPERFICIE_SHORT, SUPERFICIE_COLOR } from "../lib/format";
 import { tituloNoDisponible } from "./NoDisponibles";
 import { BanquilloFestivo, CUANDO } from "./Festivos";
+import { useAlDia } from "../lib/useAlDia";
 
 // Vista de semana del Cuadrante (10/11/2026; antes, la pantalla «Semana»): un
 // día por columna. Deshacer, rehacer y publicar están en la barra del
@@ -117,15 +118,31 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [benchDay]);
 
+  // Lo que cambien otros, sin recargar (28/12/2026). Lo pedido antes de un
+  // cambio propio, o de elegir otro día del banquillo, se descarta.
+  const cambio = useRef(0);
+  const enCurso = useRef(0);
+  useEffect(() => { cambio.current += 1; }, [benchDay]);
+  useAlDia(async () => {
+    if (!semanaId || enCurso.current) return;
+    const n = cambio.current;
+    const [tabla, pan] = await Promise.all([getTabla(semanaId), getPanel(semanaId, benchDay)]);
+    if (n !== cambio.current) return;
+    setData(tabla);
+    setPanel(pan);
+  });
+
   async function op(fn) {
     if (!editable) return;
     setError(null);
+    cambio.current += 1;
+    enCurso.current += 1;
     try { await fn(); await reload(); onCambio?.(); }
     catch (e) {
       let msg = String(e.message || e);
       try { msg = JSON.parse(msg).error || msg; } catch {}
       setError(msg);
-    }
+    } finally { enCurso.current -= 1; }
   }
   const onSwap = (a, b, kind) => op(() => swapAsignacion(a, b, kind));
 

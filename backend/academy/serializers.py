@@ -167,12 +167,21 @@ class VacacionesEntrenadorSerializer(serializers.ModelSerializer):
     entrenador_nombre = serializers.CharField(
         source="entrenador.nombre", read_only=True
     )
+    # Quién la apuntó (28/12/2026): se guardaba, pero no se veía en ningún sitio.
+    apuntada_por = serializers.SerializerMethodField()
+
+    def get_apuntada_por(self, v):
+        if v.creada_por_id is None:
+            return None
+        ent = getattr(v.creada_por, "entrenador", None)
+        return ent.nombre if ent else v.creada_por.get_full_name() or v.creada_por.username
 
     class Meta:
         model = VacacionesEntrenador
         fields = [
             "id", "entrenador", "entrenador_nombre", "fecha_inicio", "fecha_fin",
             "motivo", "ambito", "hora_desde", "hora_hasta", "creada_por", "created_at",
+            "apuntada_por",
         ]
         read_only_fields = ["creada_por", "created_at"]
 

@@ -1186,6 +1186,8 @@ ul.cal-lista .punto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 ul.cal-lista .texto { display: flex; flex-wrap: wrap; gap: .1rem .45rem; min-width: 0; flex: 1; }
 ul.cal-lista .cuando { font-weight: 600; white-space: nowrap; }
 ul.cal-lista .que { color: var(--muted); }
+/* Quién la apuntó y cuándo, en su propia línea (28/12/2026). */
+ul.cal-lista .autoria { flex-basis: 100%; font-size: .72rem; color: var(--muted); }
 /* Botón con su palabra, no una ✕: en el móvil la cruz no se entendía. */
 ul.cal-lista .quitar { flex: none; white-space: nowrap; }
 ul.cal-lista > li { flex-wrap: wrap; }

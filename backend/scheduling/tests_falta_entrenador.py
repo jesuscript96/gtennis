@@ -136,7 +136,9 @@ class FaltaEntrenadorTests(TestCase):
 
     def test_borrar_una_falta_pasada_o_tapada_por_otra_no_avisa(self):
         with a_las(14, 12):
-            una, _otra = self._falta(), self._falta()
+            # La misma no se puede repetir (28/12/2026): primero solo M1 y luego
+            # todo el día, que la tapa.
+            una, _otra = self._falta(ambito="M1"), self._falta()
             Aviso.objects.all().delete()
             self._api("victor").delete(f"/api/mi-agenda/ausencias/{una}/")
         self.assertFalse(Aviso.objects.exists())

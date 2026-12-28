@@ -5,6 +5,7 @@ import { getAhora, getCuadrante } from "../lib/api";
 import CourtCard from "./CourtCard";
 import { CENTRAL_COLS, isCentral, modeForSurface, surfaceOf } from "../lib/clublayout";
 import { turnoHoras } from "../lib/format";
+import { useAlDia } from "../lib/useAlDia";
 
 export default function NowView() {
   const [meta, setMeta] = useState(null);
@@ -16,21 +17,20 @@ export default function NowView() {
   const load = useCallback(async () => {
     try {
       const m = await getAhora();
+      const d = m.semana ? await getCuadrante(m.semana.id, m.dia) : null;
       setMeta(m);
-      if (m.semana) setDay(await getCuadrante(m.semana.id, m.dia));
-      else setDay(null);
+      setDay(d);
+      setError(null);
     } catch (e) {
       setError(String(e.message || e));
     }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 30000);
-    return () => clearInterval(id);
-  }, [load]);
+  useEffect(() => { load(); }, [load]);
+  useAlDia(load);
 
-  if (error) return <p className="err">{error}</p>;
+  // Un corte suelto no borra lo que se está viendo: se avisa y se reintenta.
+  if (error && !meta) return <p className="err">{error}</p>;
   if (!meta) return <p className="msg">Cargando…</p>;
 
   const shown = override || meta.turno_mostrado || meta.turnos[0]?.codigo;
@@ -68,6 +68,7 @@ export default function NowView() {
 
   return (
     <div>
+      {error && <p className="err">Sin conexión: esto es lo de las {meta.ahora}. Se actualizará solo.</p>}
       <div className="now-head">
         <div className="now-status">
           <span className="now-clock">{meta.ahora}</span>

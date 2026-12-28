@@ -38,6 +38,7 @@ from .models import (
     VisitaInvitado,
 )
 from . import envios, grupos
+from .faltas_repetidas import texto_repetidas, tramos_nuevos
 from .permissions import (
     DireccionOrCoachWrite, ReadOnlyOrDireccion, ReglasJugador, aprueba_invitados, es_administracion,
     es_coach, es_direccion, mueve_divisiones, toca_cuadrante, ve_reglas_jugador,
@@ -966,7 +967,7 @@ class VacacionesEntrenadorViewSet(viewsets.ModelViewSet):
     ordering_fields = ["fecha_inicio", "fecha_fin"]
 
     def get_queryset(self):
-        qs = VacacionesEntrenador.objects.select_related("entrenador")
+        qs = VacacionesEntrenador.objects.select_related("entrenador", "creada_por__entrenador")
         user = self.request.user
         if user.is_authenticated and not user.is_superadmin:
             coach = getattr(user, "coach", None)
@@ -985,8 +986,15 @@ class VacacionesEntrenadorViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Ese entrenador no es de tu grupo.")
 
     def perform_create(self, serializer):
-        self._assert_de_mi_grupo(serializer.validated_data["entrenador"])
+        d = serializer.validated_data
+        self._assert_de_mi_grupo(d["entrenador"])
         with transaction.atomic():
+            Entrenador.objects.select_for_update().get(pk=d["entrenador"].pk)
+            nuevos, ya = tramos_nuevos(
+                d["entrenador"], d["fecha_inicio"], d["fecha_fin"], d.get("ambito", "DIA"),
+                d.get("hora_desde"), d.get("hora_hasta"))
+            if ya and not nuevos:
+                raise ValidationError({"error": f"Ya estaba apuntada: {texto_repetidas(ya)}."})
             al_declarar(serializer.save(creada_por=self.request.user), self.request.user)
 
     def perform_update(self, serializer):
@@ -1867,14 +1875,23 @@ class MiAgendaViewSet(viewsets.ViewSet):
             if desde and hasta and hasta <= desde:
                 return Response({"error": "La hora de fin debe ser posterior a la de inicio."}, status=400)
             with transaction.atomic():
-                # Si ya estaba en el cuadrante, se le quita y se avisa (24/12/2026).
-                al_declarar(VacacionesEntrenador.objects.create(
-                    entrenador=ent, fecha_inicio=ini, fecha_fin=fin,
-                    motivo=request.data.get("motivo", ""), ambito=ambito,
-                    hora_desde=desde, hora_hasta=hasta, creada_por=request.user,
-                ), request.user)
+                # Con la ficha bloqueada: dos toques seguidos no la apuntan dos veces.
+                Entrenador.objects.select_for_update().get(pk=ent.pk)
+                # Solo los días que no la tenían ya (28/12/2026).
+                nuevos, ya = tramos_nuevos(ent, ini, fin, ambito, desde, hasta)
+                if not nuevos:
+                    return Response({"error": f"Ya estaba apuntada: {texto_repetidas(ya)}. "
+                                              "Para cambiarla, quita antes la que hay."}, status=409)
+                for a, b in nuevos:
+                    # Si ya estaba en el cuadrante, se le quita y se avisa (24/12/2026).
+                    al_declarar(VacacionesEntrenador.objects.create(
+                        entrenador=ent, fecha_inicio=a, fecha_fin=b,
+                        motivo=request.data.get("motivo", ""), ambito=ambito,
+                        hora_desde=desde, hora_hasta=hasta, creada_por=request.user,
+                    ), request.user)
         return Response(VacacionesEntrenadorSerializer(
-            ent.vacaciones.order_by("fecha_inicio"), many=True).data)
+            ent.vacaciones.select_related("entrenador", "creada_por__entrenador")
+            .order_by("fecha_inicio"), many=True).data)
 
     @action(detail=False, methods=["delete"], url_path=r"ausencias/(?P<pk>\d+)")
     def borrar_ausencia(self, request, pk=None):
