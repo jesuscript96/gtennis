@@ -587,6 +587,13 @@ def _entrenador_de(telefono, previo):
     c = ContactoEntrenador.objects.filter(telefono=telefono).select_related("entrenador").first() if telefono else None
     if c is None:
         return None
+    if InscritoUTR.objects.filter(telefono=telefono, torneo__fecha__gte=timezone.localdate()).exists():
+        # También juega un torneo UTR: hasta que pase se le atiende como a los
+        # demás inscritos, salvo si está contestando a quién le falta hoy.
+        if previo is None or not (previo.parte_id or previo.tipo in (T.UTR, T.ASISTENTE)):
+            previo = (Mensaje.objects.filter(telefono=telefono, tipo__in=[T.PARTE, T.UTR, T.ASISTENTE],
+                                             creado_en__gte=timezone.now() - VENTANA).order_by("-pk").first())
+        return c.entrenador if previo is not None and previo.parte_id else None
     if previo is None or not (previo.jugador_id or previo.parte_id):
         previo = (Mensaje.objects.filter(telefono=telefono, tipo__in=[T.INFORME, T.CALENDARIO, T.PARTE])
                   .order_by("-pk").first())

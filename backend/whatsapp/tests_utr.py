@@ -12,7 +12,7 @@ from django.utils import timezone
 from academy.models import Aviso
 
 from . import asistente, servicio, utr
-from .models import InscritoUTR, Mensaje, NoPresentado, Recibido, TorneoUTR
+from .models import ContactoEntrenador, InscritoUTR, Mensaje, NoPresentado, Parte, Recibido, TorneoUTR
 from .tests import MADRE
 from .tests_asistente import ConAsistente
 from .tests_conversaciones import FUERA
@@ -104,14 +104,51 @@ class QuienEsTests(ConTorneo):
         self.assertIn("Rivales", torneo)
         self.assertNotIn("Rivales", escuela)
 
-    def test_un_entrenador_sigue_con_sus_faltas(self):
-        from .models import ContactoEntrenador
+    def entrenador(self, telefono=FUERA):
+        ContactoEntrenador.objects.create(entrenador=self.ent, telefono=telefono, acepta=True)
+        return Parte.objects.create(entrenador=self.ent, fecha=timezone.localdate())
 
-        ContactoEntrenador.objects.create(entrenador=self.ent, telefono=FUERA, acepta=True)
+    def test_un_entrenador_sigue_con_sus_faltas(self):
+        self.entrenador("34622000077")
         with mock.patch("whatsapp.partes.en_segundo_plano") as faltas:
-            self.escribe("Ana falta mañana", telefono=FUERA)
+            self.escribe("Ana falta mañana", telefono="34622000077")
         self.assertTrue(faltas.called)
         self.assertFalse(self.redactar.called)
+
+    def test_un_entrenador_inscrito_es_un_inscrito(self):
+        """29/12/2026: Sergio, que es entrenador, hace de jugador."""
+        parte = self.entrenador()
+        with mock.patch("whatsapp.partes.en_segundo_plano") as faltas:
+            self.escribe("¿A qué hora juego?", telefono=FUERA)
+            self.assertEqual(self.redactar.call_args.kwargs["quien"], "utr")
+            # Dice que no va y toca el botón: también es del torneo.
+            self.no_juega("Pablo Gil")
+            self.escribe("No puedo contra Pablo", wamid="w2", telefono=FUERA)
+            self.toca()
+            self.assertEqual(set(self.avisos()), {PABLO, RESPONSABLE})
+            self.assertFalse(faltas.called)
+            # Si se le acaba de preguntar quién falta, contesta a eso.
+            Mensaje.objects.create(tipo="PARTE", parte=parte, telefono=FUERA, texto="¿Falta alguien?", wamid="wp")
+            self.escribe("Falta Ana", wamid="w3", telefono=FUERA)
+            self.assertEqual(faltas.call_count, 1)
+            # Y cuando el torneo pasa, vuelve a ser solo entrenador.
+            Mensaje.objects.all().delete()
+            TorneoUTR.objects.update(fecha=timezone.localdate() - timedelta(days=1))
+            self.escribe("Falta Ana", wamid="w4", telefono=FUERA)
+            self.assertEqual(faltas.call_count, 2)
+
+    def test_no_lee_lo_que_se_hablo_de_otros_jugadores(self):
+        parte = self.entrenador()
+        Mensaje.objects.create(tipo="PARTE", parte=parte, telefono=FUERA, texto="Ana Pérez falta por lesión")
+        Mensaje.objects.create(tipo="PRUEBA", telefono=FUERA, texto="Calendario de torneos de Leo Pérez")
+        Mensaje.objects.create(tipo="UTR", telefono=FUERA, texto="Hola, Carlos. Ya estás en el torneo.")
+        Recibido.objects.create(wamid="viejo", telefono=FUERA, entrenador=self.ent, texto="Ana está mala",
+                                recibido_en=timezone.now() - timedelta(days=1))
+        self.escribe("¿Qué bola se usa?", telefono=FUERA)
+        charla = self.redactar.call_args.kwargs["charla"]
+        self.assertIn("Ya estás en el torneo", charla)
+        for x in ("Ana", "Leo"):
+            self.assertNotIn(x, charla)
 
     def test_en_conversaciones_se_distinguen(self):
         self.escribe("Hola", telefono=FUERA)

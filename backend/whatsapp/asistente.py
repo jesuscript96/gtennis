@@ -263,13 +263,16 @@ def _dicho(r):
 
 
 def _charla(telefono, desde_pk, ahora):
-    """Los últimos mensajes de los dos lados, sin los que se están contestando."""
+    """Los últimos mensajes de los dos lados, sin los que se están contestando.
+    Tampoco lo que ese móvil haya hablado como entrenador ni los envíos de
+    prueba, que llevan los datos de otro jugador."""
     lineas = [(m.creado_en, "Tú" if m.tipo == T.ASISTENTE else "Una persona del equipo" if m.tipo == T.MANUAL
                else f"Mensaje automático ({m.get_tipo_display().lower()})", m.texto)
               for m in Mensaje.objects.filter(telefono=telefono, creado_en__gte=ahora - MEMORIA)
-              .exclude(estado__in=[E.ANULADO, E.FALLIDO]).order_by("-pk")[:LINEAS]]
+              .exclude(estado__in=[E.ANULADO, E.FALLIDO]).exclude(tipo__in=[T.PARTE, T.PRUEBA]).order_by("-pk")[:LINEAS]]
     lineas += [(r.recibido_en, "Quien escribe", _dicho(r))
-               for r in Recibido.objects.filter(telefono=telefono, recibido_en__gte=ahora - MEMORIA, pk__lt=desde_pk)
+               for r in Recibido.objects.filter(telefono=telefono, recibido_en__gte=ahora - MEMORIA, pk__lt=desde_pk,
+                                              entrenador__isnull=True)
                .exclude(tipo__in=("reaction", "system", "unsupported")).order_by("-pk")[:LINEAS]]
     lineas.sort(key=lambda x: x[0])
     return "\n".join(f"[{timezone.localtime(c):%d/%m %H:%M}] {quien}: {' '.join(texto.split())[:600]}"
