@@ -36,6 +36,7 @@ from .models import (
     VacacionesEntrenador,
     VetoEntrenador,
     VisitaInvitado,
+    q_sin_baja,
 )
 from . import envios, grupos
 from .faltas_repetidas import texto_repetidas, tramos_nuevos
@@ -444,6 +445,9 @@ class JugadorViewSet(viewsets.ModelViewSet):
                 "es_hoy": dia_fecha == hoy,
                 "sesiones": sesiones[d],
                 "alta": jugador.en_alta(dia_fecha),
+                # Ya empezó, pero ese día está de baja (30/12/2026).
+                "de_baja": bool(jugador.fecha_baja and dia_fecha > jugador.fecha_baja
+                                and not jugador.en_alta(dia_fecha)),
                 "extras": sorted(extras[d]),
                 "festivo": None if d not in festivos else {
                     "ambito": festivos[d].ambito, "nombre": festivos[d].nombre},
@@ -1963,6 +1967,7 @@ class GrupoViewSet(viewsets.ViewSet):
             # desde cuándo vienen, que si no nadie sabe quiénes son.
             "fecha_alta": j.fecha_alta.isoformat() if j.fecha_alta else None,
             "fecha_baja": j.fecha_baja.isoformat() if j.fecha_baja else None,
+            "fecha_vuelta": j.fecha_vuelta.isoformat() if j.vuelve else None,
             # En «Sin grupo» se enseña la edad, para saber dónde encaja.
             "edad": j.edad,
         }
@@ -2042,7 +2047,7 @@ class GrupoViewSet(viewsets.ViewSet):
         jugadores = {
             j.id: j
             for j in Jugador.objects.filter(activo=True, invitaciones__isnull=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .filter(q_sin_baja(hoy, volveran=True))
             .select_related("division", "escuela", "entrenador_responsable")
             .prefetch_related("cogestores")
         }
@@ -2189,7 +2194,7 @@ class GrupoViewSet(viewsets.ViewSet):
         hoy = date.today()
         jugadores = (
             Jugador.objects.filter(activo=True, invitaciones__isnull=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .filter(q_sin_baja(hoy, volveran=True))
             .select_related("division", "escuela", "entrenador_responsable")
             .order_by("nombre")
         )
@@ -2303,8 +2308,10 @@ class GrupoViewSet(viewsets.ViewSet):
 
         def viene_ese_dia(f):
             # Las altas que aún no han empezado y quien ya se ha ido no cuentan.
-            return ((not f["fecha_alta"] or f["fecha_alta"] <= fecha.isoformat())
-                    and (not f["fecha_baja"] or f["fecha_baja"] >= fecha.isoformat()))
+            dia = fecha.isoformat()
+            return ((not f["fecha_alta"] or f["fecha_alta"] <= dia)
+                    and (not f["fecha_baja"] or f["fecha_baja"] >= dia
+                         or bool(f["fecha_vuelta"] and f["fecha_vuelta"] <= dia)))
 
         alumnos = {f["id"] for b in bloques for g in b["grupos"] for f in g["jugadores"]
                    if viene_ese_dia(f)} | {f["id"] for f in sin_grupo if viene_ese_dia(f)}

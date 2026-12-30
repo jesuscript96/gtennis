@@ -1,7 +1,8 @@
 """Genera cada día de entreno en su corte (01/10/2026).
 
 A las 19:00 se rehace el día siguiente —el viernes a las 16:30, el sábado—
-(si la semana aún está vacía, se genera entera desde ese día hasta el sábado),
+(si la semana aún está vacía, se genera entera desde ese día hasta el sábado;
+si no, también los días de después que no tengan a nadie),
 respetando lo puesto a mano. Lo que llegue después ya no cambia el cuadrante
 (ver `scheduling.corte`). Si el proceso estaba parado a esa hora, lo hace en
 cuanto arranca, mientras ese día no haya empezado.
@@ -20,7 +21,7 @@ from django.utils import timezone
 
 from academy.models import Aviso
 from scheduling.corte import dia_a_generar, lunes_y_dia
-from scheduling.festivos import bloques_abiertos, hay_reparto, texto_festivo
+from scheduling.festivos import bloques_abiertos, dias_vacios, hay_reparto, texto_festivo
 from scheduling.models import Asignacion, Festivo, GeneracionProgramada, Semana
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
@@ -47,10 +48,14 @@ def generar_dia(fecha):
         # Luego cada tarde se rehace el día siguiente, como siempre.
         # Lo puesto a mano en un festivo no cuenta: no es una semana hecha.
         entera = not hay_reparto(semana)
-        dias = list(range(dia, 6)) if entera else [dia]
+        # Si ya había algo puesto (30/12/2026: el domingo tenían preparado el
+        # martes a mano), los días de después que sigan vacíos también se
+        # generan; los que tienen a alguien esperan a su corte.
+        vacios = [] if entera else dias_vacios(semana, dia + 1)
+        dias = list(range(dia, 6)) if entera else [dia] + vacios
         # Copia antes de generar: se puede deshacer, y un Deshacer posterior ya
         # no se la lleva por delante sin avisar (10/11/2026).
-        registrar(semana.id, f"Generación de las 19:00 ({que_dias(dias)})")
+        registrar(semana.id, f"Generación de las 19:00 ({que_dias([dia]) if vacios else que_dias(dias)}{" y los días vacíos" if vacios else ""})")
         informe = generate(semana, dias=dias)
         fuera = sum(len(u["jugadores"]) for u in informe.get("unassigned", []))
         fila.ok = True
@@ -72,6 +77,10 @@ def generar_dia(fecha):
                            "puesto a mano se queda.")
             else:
                 mensaje += f" El {nombre}: {que[0].lower()}{que[1:]}."
+        if vacios:
+            mensaje += (f" También se ha generado lo que estaba vacío: "
+                        f"{', '.join(DIAS[d] for d in vacios)}. Se vuelve a rehacer "
+                        "en su corte.")
         if fuera:
             mensaje += f" {fuera} jugador(es) se han quedado sin pista."
         forzadas = len(informe.get("forzadas", []))

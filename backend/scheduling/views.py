@@ -26,7 +26,7 @@ from .models import (
     Festivo,
     Semana,
 )
-from .festivos import FestivoSerializer, festivo_del_dia
+from .festivos import FestivoSerializer, festivo_del_dia, sin_generar
 from .no_disponibles import PistaNoDisponibleSerializer, payload_del_dia
 from .satelites import dias_sin_indicar, payload_del_dia as satelites_del_dia
 from .serializers import (
@@ -417,6 +417,8 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 ).select_related("creado_por"), many=True).data
             ],
             "satelites_sin_indicar": dias_sin_indicar(semana),
+            # Días que aún no se han generado y cuándo se generan solos.
+            "sin_generar": sin_generar(semana),
         })
 
     @action(detail=True, methods=["post"])
@@ -520,6 +522,8 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 # A qué satélite se va ese día y qué días faltan (22/12/2026).
                 "satelites": satelites_del_dia(semana.fecha_inicio + timedelta(days=dia)),
                 "satelites_sin_indicar": dias_sin_indicar(semana),
+                # Cuándo se genera solo este día, si aún no se ha generado.
+                "sin_generar": sin_generar(semana).get(dia),
             }
         )
 

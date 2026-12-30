@@ -467,6 +467,18 @@ class Coach(models.Model):
         return self.nombre
 
 
+def q_sin_baja(dia, volveran=False):
+    """Filtro de jugadores que el día `dia` no están de baja: sin fecha de
+    baja, con ella por llegar o ya de vuelta (30/12/2026).
+
+    Con `volveran`, también los que están fuera pero tienen puesta la fecha de
+    vuelta: siguen siendo de la academia (grupos, torneos, calendarios)."""
+    vuelta = models.Q(fecha_vuelta__gt=models.F("fecha_baja"))
+    if not volveran:
+        vuelta &= models.Q(fecha_vuelta__lte=dia)
+    return models.Q(fecha_baja__isnull=True) | models.Q(fecha_baja__gte=dia) | vuelta
+
+
 class Jugador(models.Model):
     """Passive data entity — never logs in (PRD §01)."""
 
@@ -509,6 +521,13 @@ class Jugador(models.Model):
     fecha_baja = models.DateField(
         null=True, blank=True, verbose_name="Fecha de baja",
         help_text="Último día que entrena. Vacío = sigue en activo.",
+    )
+    # Quien se va una temporada y vuelve (30/12/2026): entre la baja y este
+    # día no entrena; desde este día, otra vez como siempre. Hasta entonces la
+    # única manera de que volviera era borrar la baja el mismo día.
+    fecha_vuelta = models.DateField(
+        null=True, blank=True, verbose_name="Fecha de vuelta",
+        help_text="Desde qué día vuelve a entrenar tras la baja. Vacío = no se sabe o no vuelve.",
     )
     # Contactos (18/12/2026): `email` y `telefono` son de los padres (todo lo
     # que había hasta entonces se da por suyo; su segundo correo está en
@@ -727,8 +746,14 @@ class Jugador(models.Model):
         if self.fecha_alta is not None and fecha < self.fecha_alta:
             return False
         if self.fecha_baja is not None and fecha > self.fecha_baja:
-            return False
+            return self.vuelve and fecha >= self.fecha_vuelta
         return True
+
+    @property
+    def vuelve(self):
+        """¿Tiene puesta la vuelta de su última baja?"""
+        return (self.fecha_baja is not None and self.fecha_vuelta is not None
+                and self.fecha_vuelta > self.fecha_baja)
 
     def repartir_porcentajes(self):
         """Devuelve sus porcentajes a la regla de dirección (`academy.pesos`):

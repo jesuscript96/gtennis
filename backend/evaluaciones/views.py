@@ -12,7 +12,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from academy.models import Jugador
+from academy.models import Jugador, q_sin_baja
 from academy.permissions import (
     coordina_fisico, coordina_informes, envia_informes, es_coach, es_coordinador_tardes, es_direccion,
     evalua_fisico, evalua_tenis_solo_informes, valida_alto_rendimiento, valida_informes, ve_informes, ve_tardes,
@@ -378,7 +378,7 @@ def jugadores_evaluables_fisico():
 
     hoy = timezone.localdate()
     return (Jugador.objects.filter(escuela__solo_informes=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .filter(q_sin_baja(hoy))
             .select_related("escuela").order_by("nombre"))
 
 
@@ -388,7 +388,7 @@ def _jugadores_ar_de(user, hoy):
     envía, todos; al head coach, los de su color."""
     base = jugadores_alto_rendimiento() if (es_direccion(user) or envia_informes(user)) else jugadores_que_evalua(user)
     return (Jugador.objects.filter(pk__in=base.values("pk"))
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .filter(q_sin_baja(hoy))
             .select_related("escuela", "entrenador_responsable").prefetch_related("cogestores")
             .order_by("nombre"))
 
@@ -1331,7 +1331,7 @@ class JugadorTardesViewSet(_DeCoordinador, viewsets.ModelViewSet):
         # La lista enseña los que siguen; una ficha concreta se abre siempre, para poder reactivarla.
         if self.action == "list" and self.request.query_params.get("bajas") not in ("1", "true", "si", "sí"):
             hoy = timezone.localdate()
-            qs = qs.filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            qs = qs.filter(q_sin_baja(hoy))
         return qs
 
     @action(detail=True, methods=["post"])
@@ -1344,15 +1344,15 @@ class JugadorTardesViewSet(_DeCoordinador, viewsets.ModelViewSet):
             fecha = date.fromisoformat(str(request.data.get("fecha") or timezone.localdate()))
         except ValueError:
             raise ValidationError({"detail": "Fecha no válida."})
-        j.fecha_baja = fecha
-        j.save(update_fields=["fecha_baja"])
+        j.fecha_baja, j.fecha_vuelta = fecha, None
+        j.save(update_fields=["fecha_baja", "fecha_vuelta"])
         return Response(self.get_serializer(j).data)
 
     @action(detail=True, methods=["post"])
     def reactivar(self, request, pk=None):
         j = self.get_object()
-        j.fecha_baja = None
-        j.save(update_fields=["fecha_baja"])
+        j.fecha_baja = j.fecha_vuelta = None
+        j.save(update_fields=["fecha_baja", "fecha_vuelta"])
         return Response(self.get_serializer(j).data)
 
 

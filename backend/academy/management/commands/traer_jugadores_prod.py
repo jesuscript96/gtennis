@@ -40,7 +40,7 @@ API_PROD = "https://gtennis-api-jesus.fly.dev/api"
 CAMPOS = [
     "nombre", "fecha_nacimiento", "edad", "email", "telefono",
     "consentimiento_rgpd", "categoria", "foto_url", "notas",
-    "fecha_alta", "fecha_baja",
+    "fecha_alta", "fecha_baja", "fecha_vuelta",
 ]
 
 
@@ -156,7 +156,7 @@ class Command(BaseCommand):
                     if valor is None:
                         continue
                     actual = getattr(jug, campo, None)
-                    if campo in ("fecha_nacimiento", "fecha_alta", "fecha_baja"):
+                    if campo in ("fecha_nacimiento", "fecha_alta", "fecha_baja", "fecha_vuelta"):
                         actual = actual.isoformat() if actual else None
                     if actual != valor:
                         tocados.append(f"{campo}: {actual!r} → {valor!r}")

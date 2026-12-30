@@ -21,7 +21,7 @@ from django.db import connection, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from academy.models import Entrenador, Jugador, VacacionesEntrenador
+from academy.models import Entrenador, Jugador, VacacionesEntrenador, q_sin_baja
 from evaluaciones.ia import IANoDisponible
 from scheduling import faltas as registro
 from scheduling.corte import DOMINGO, cerrado, corte, lunes_y_dia
@@ -188,7 +188,7 @@ def sus_jugadores(entrenador):
     aplicación. Ni los de Competición de tardes, que no salen en el cuadrante,
     ni los invitados, ni quien ya se ha ido."""
     qs = (Jugador.objects.filter(activo=True)
-          .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=timezone.localdate()))
+          .filter(q_sin_baja(timezone.localdate(), volveran=True))
           .exclude(escuela__solo_informes=True).filter(invitaciones__isnull=True))
     if not entrenador.gestiona_todos_jugadores:
         qs = qs.filter(Q(entrenador_responsable=entrenador) | Q(cogestores=entrenador))

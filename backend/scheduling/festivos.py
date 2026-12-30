@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from academy.permissions import ReadOnlyOrDireccion
 
+from .corte import corte
 from .models import Asignacion, Festivo, Semana
 
 DIAS_TXT = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
@@ -69,6 +70,25 @@ def hay_reparto(semana):
     return any(bloque not in festivos.get(dia, ())
                for dia, bloque in Asignacion.objects.filter(semana=semana)
                .values_list("dia", "turno__bloque").distinct())
+
+
+def dias_vacios(semana, desde=0):
+    """Días de la semana, desde `desde`, sin nadie puesto y en los que se
+    entrena (30/12/2026)."""
+    con_gente = set(Asignacion.objects.filter(semana=semana)
+                    .values_list("dia", flat=True).distinct())
+    return [d for d in range(desde, 6) if d not in con_gente
+            and bloques_abiertos(semana.fecha_inicio + timedelta(days=d))]
+
+
+def sin_generar(semana):
+    """{día: cuándo se genera solo} de los días que aún están vacíos porque no
+    ha llegado su corte (30/12/2026): en el cuadrante salía toda la academia
+    en el banquillo, como si algo hubiera fallado."""
+    ahora = timezone.now()
+    return {d: timezone.localtime(corte(semana.fecha_inicio + timedelta(days=d))).isoformat()
+            for d in dias_vacios(semana)
+            if ahora < corte(semana.fecha_inicio + timedelta(days=d))}
 
 
 def _fecha(valor, falta):

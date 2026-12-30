@@ -272,7 +272,11 @@ export default function ResourceCrud({ config }) {
 
 function renderCell(col, row) {
   const v = row[col.key];
-  if (col.render) return col.render(v, row);
+  if (col.render) {
+    const r = col.render(v, row);
+    // Un sí/no con algo que añadir: si no lo hay, la marca de siempre.
+    if (r !== null || col.type !== "bool") return r;
+  }
   if (col.type === "bool") return <span className={`pill ${v ? "yes" : "no"}`}>{v ? "Sí" : "No"}</span>;
   return v ?? "—";
 }

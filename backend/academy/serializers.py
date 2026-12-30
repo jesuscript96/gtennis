@@ -297,6 +297,34 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
         data["email_2"] = datos.email_2 if datos else ""
         return data
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        self._fechas(attrs)
+        return attrs
+
+    def _fechas(self, attrs):
+        """Alta, baja y vuelta tienen que ir en orden (30/12/2026)."""
+        campos = ("fecha_alta", "fecha_baja", "fecha_vuelta")
+        antes = {c: getattr(self.instance, c, None) for c in campos}
+        alta, baja, vuelta = (attrs.get(c, antes[c]) for c in campos)
+        if (alta, baja, vuelta) == tuple(antes.values()):
+            return
+        # Otra baja posterior, o la baja borrada: la vuelta que había era de la
+        # baja anterior y ya no dice nada.
+        if vuelta and vuelta == antes["fecha_vuelta"] and baja != antes["fecha_baja"] \
+                and (baja is None or vuelta <= baja):
+            vuelta = attrs["fecha_vuelta"] = None
+        if vuelta and baja is None:
+            raise serializers.ValidationError({
+                "fecha_vuelta": "Para poner la vuelta hace falta la fecha de baja (el último día que entrena)."})
+        if vuelta and vuelta <= baja:
+            raise serializers.ValidationError({
+                "fecha_vuelta": "La vuelta tiene que ser después de la fecha de baja."})
+        if alta and baja and alta > baja:
+            raise serializers.ValidationError({
+                "fecha_alta": "El alta no puede ser después de la baja. Si se fue y vuelve, "
+                              "deja el alta como estaba y pon el día en «Fecha de vuelta»."})
+
     def _correos(self, j, antes, email_2):
         from evaluaciones import informes
 
@@ -330,7 +358,7 @@ class JugadorSerializer(RelacionConElJugador, GuardaHorarioJugador, serializers.
             "entrenador_responsable", "entrenador_nombre", "cogestores",
             "cogestores_nombres", "escuela", "escuela_nombre", "foto_url",
             "activo", "notas",
-            "fecha_alta", "fecha_baja", "turno_manana", "turno_tarde", "horario",
+            "fecha_alta", "fecha_baja", "fecha_vuelta", "turno_manana", "turno_tarde", "horario",
             "pareja_division", "vecindad", "sexo", "relacion", "solo_resort",
         ]
         # `edad` sigue siendo escribible por los alumnos antiguos de los que
@@ -367,10 +395,10 @@ class JugadorTurnosSerializer(RelacionConElJugador, GuardaHorarioJugador, serial
         fields = [
             "id", "nombre", "turno_manana", "turno_tarde", "horario",
             "entrenador_responsable", "entrenador_nombre", "cogestores",
-            "cogestores_nombres", "fecha_baja", "relacion",
+            "cogestores_nombres", "fecha_baja", "fecha_vuelta", "relacion",
         ]
         read_only_fields = ["id", "nombre", "entrenador_responsable", "cogestores",
-                            "fecha_baja"]
+                            "fecha_baja", "fecha_vuelta"]
 
 
 class HorarioEntrenadorSerializer(serializers.ModelSerializer):

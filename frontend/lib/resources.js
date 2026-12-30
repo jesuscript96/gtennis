@@ -1,3 +1,4 @@
+import { textoBaja } from "./baja";
 import { A_QUIEN } from "./envios";
 import { resource } from "./api";
 import { avisar, pedirTexto } from "./preguntar";
@@ -85,7 +86,8 @@ export const RESOURCES = {
       { key: "entrenador_nombre", label: "Responsable", render: (v, row) => [v, ...(row.cogestores_nombres || [])].filter(Boolean).join(" / ") || "—" },
       { key: "fecha_alta", label: "Alta", render: (v) => (v ? fmtFecha(v) : "—") },
       { key: "horario", label: "Días distintos", render: (v) => (v && v.length ? `${v.length}` : "—") },
-      { key: "activo", label: "Activo", type: "bool" },
+      // 30/12/2026: «Activo» con la baja ya pasada no entrena, y no se veía.
+      { key: "activo", label: "Activo", type: "bool", render: (v, row) => (v && textoBaja(row)) || null },
     ],
     fields: [
       { name: "nombre", label: "Nombre", type: "text", required: true },
@@ -137,7 +139,8 @@ export const RESOURCES = {
       { name: "calendarios_a", label: "Los calendarios de torneos se envían", type: "select", options: A_QUIEN, default: "PADRES", required: true,
         help: "También lo puede elegir su entrenador, en «Contactos y envíos». Si a quien se le envía no tiene correo puesto, no sale." },
       { name: "fecha_alta", label: "Fecha de alta", type: "date", help: "El día que empieza a entrenar. Hasta esa fecha no entra en los entrenamientos. Vacío = desde siempre." },
-      { name: "fecha_baja", label: "Fecha de baja", type: "date", help: "Último día que entrena. Vacío = sigue en activo." },
+      { name: "fecha_baja", label: "Fecha de baja", type: "date", help: "Último día que entrena. A partir del día siguiente no sale en los entrenamientos, aunque esté «Activo». Vacío = sigue en activo." },
+      { name: "fecha_vuelta", label: "Fecha de vuelta", type: "date", help: "Si se va y vuelve: el día que vuelve a entrenar. Ese día entra otra vez solo, sin tocar nada más. Deja la fecha de alta como está. Vacío = no se sabe cuándo, o no vuelve." },
       { name: "consentimiento_rgpd", label: "Consentimiento RGPD (datos de salud)", type: "bool" },
       { name: "foto_url", label: "Foto (URL en storage UE)", type: "text" },
       { name: "notas", label: "Notas", type: "text" },

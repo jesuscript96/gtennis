@@ -33,7 +33,7 @@ from django.utils import timezone
 from django.db.models import Q
 
 from academy import envios
-from academy.models import Aviso, Jugador
+from academy.models import Aviso, Jugador, q_sin_baja
 from academy.permissions import es_coach, es_direccion
 
 from . import circuito, pdf
@@ -106,7 +106,7 @@ def jugadores_con_torneos(mes):
             if baja_ok:
                 aunque_baja.add(j)
     # Los de Competición de tardes tienen la ficha inactiva, pero juegan torneos.
-    siguen = (Q(activo=True) | Q(escuela__solo_informes=True)) & ~Q(fecha_baja__lt=_desde(mes))
+    siguen = (Q(activo=True) | Q(escuela__solo_informes=True)) & q_sin_baja(_desde(mes), volveran=True)
     return (Jugador.objects.filter(pk__in=con).filter(siguen | Q(pk__in=aunque_baja))
             .distinct().order_by("nombre"))
 

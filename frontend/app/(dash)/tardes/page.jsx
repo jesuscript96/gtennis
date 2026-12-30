@@ -6,6 +6,7 @@ import {
   altaEquipoTardes, bajaEquipoTardes, bajaJugadorTardes, crearJugadorTardes, editarJugadorTardes,
   getEquipoTardes, getJugadoresTardes, reactivarJugadorTardes,
 } from "../../../lib/api";
+import { estaFuera } from "../../../lib/baja";
 import { A_QUIEN } from "../../../lib/envios";
 import { fmtLarga } from "../../../lib/torneos";
 
@@ -79,7 +80,7 @@ function FilaJugador({ j, onCambio }) {
   const [modo, setModo] = useState(null); // null | "editar" | "baja"
   const [fecha, setFecha] = useState(hoy());
   const [error, setError] = useState("");
-  const deBaja = j.fecha_baja && j.fecha_baja < hoy();
+  const deBaja = estaFuera(j);
 
   async function hacer(fn) {
     setError("");

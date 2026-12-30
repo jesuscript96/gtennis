@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 from rest_framework.response import Response
 
-from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenador
+from academy.models import Aviso, Coach, Entrenador, Jugador, VacacionesEntrenador, q_sin_baja
 from academy.permissions import es_coordinador_tardes, es_direccion, lleva_torneos
 from whatsapp.servicio import a_moviles, resumen as whatsapp_de, salen as salen_por_whatsapp
 
@@ -148,7 +148,8 @@ def jugadores_apuntables(user, torneo=None, con_baja=False):
     if not con_baja:
         # Los de Competición de tardes tienen la ficha inactiva (no van al
         # cuadrante) pero sí juegan torneos: para ellos solo cuenta la fecha de baja.
-        qs = qs.filter(Q(activo=True) | TARDES).filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=dia))
+        qs = qs.filter(Q(activo=True) | TARDES).filter(
+            q_sin_baja(dia, volveran=torneo is None))
     q = _q_apuntables(user)
     return (qs if q is None else qs.filter(q)).distinct().order_by("nombre")
 
@@ -637,6 +638,8 @@ class ParticipanteViewSet(viewsets.ModelViewSet):
         (10/12/2026)."""
         if jugador is not None and de_baja(jugador, inicio_de(torneo)):
             cuando = f" desde el {jugador.fecha_baja:%d/%m/%Y}" if jugador.fecha_baja else ""
+            if jugador.vuelve:
+                cuando += f" y no vuelve hasta el {jugador.fecha_vuelta:%d/%m/%Y}"
             raise ValidationError({"detail": f"{jugador.nombre} está dado de baja{cuando}. Para apuntarlo "
                                              f"igualmente, marca «Ver también los de baja»."})
 

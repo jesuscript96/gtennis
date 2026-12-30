@@ -140,7 +140,9 @@ def de_baja(jugador, dia=None):
     entran en el cuadrante): para ellos solo cuenta la fecha de baja."""
     if jugador is None:
         return False
-    pasada = jugador.fecha_baja is not None and jugador.fecha_baja < (dia or date.today())
+    dia = dia or date.today()
+    pasada = (jugador.fecha_baja is not None and jugador.fecha_baja < dia
+              and not (jugador.vuelve and jugador.fecha_vuelta <= dia))
     if not jugador.activo and not es_de_tardes(jugador):
         return True
     return pasada

@@ -28,7 +28,7 @@ import {
   borrarFestivo,
 } from "../../../lib/api";
 import { EtiquetaNoDisponible, VentanaNoDisponible, mapaNoDisponibles } from "../../../components/NoDisponibles";
-import { AvisoFestivo, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
+import { AvisoFestivo, AvisoSinGenerar, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
 import { SateliteDelDia, VentanaSatelite } from "../../../components/Satelites";
 import { navRole, puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
@@ -383,7 +383,10 @@ function Inner() {
   const jugFestivo = benchFestivo(panel);
   const pasado = fechaHoy < new Date().toLocaleDateString("sv-SE");
   const bandaFestivo = (
-    <AvisoFestivo f={festivo} editable={editable} onQuitar={declaraFestivos ? quitarFestivo : null} />
+    <>
+      <AvisoFestivo f={festivo} editable={editable} onQuitar={declaraFestivos ? quitarFestivo : null} />
+      <AvisoSinGenerar cuando={data.sin_generar} editable={editable} />
+    </>
   );
   // Con media jornada festiva todavía se puede declarar la otra media.
   const botonFestivo = declaraFestivos && !pasado && festivo?.ambito !== "DIA" && (
@@ -645,7 +648,7 @@ function Inner() {
         ))}
 
         <div className={`bench mbench${sel && sel.k === "cj" ? " droppable" : ""}`} onClick={() => sel && sel.k === "cj" && placeOnBench()}>
-          <div className="bench-title">Banquillo · sin pista <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-title">{data.sin_generar ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
           {sel && sel.k === "cj" && <div className="bench-side-hint">Toca aquí para quitar de la pista</div>}
           <div className="bench-items">
             {bench.length === 0 ? <span className="bench-empty">{festivo ? "Nadie." : "Todos tienen pista."}</span> :
@@ -922,7 +925,7 @@ function Inner() {
         </div>
 
         <aside className="bench-side" onDragOver={overOn} onDragLeave={overOff} onDrop={onDropBench}>
-          <div className="bench-title">Banquillo · sin pista <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-title">{data.sin_generar ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
           {editable && <div className="bench-side-hint">Arrastra a una pista para colocar · suelta aquí para quitar</div>}
           <div className="bench-scroll">
             <div className="bench-col-items">

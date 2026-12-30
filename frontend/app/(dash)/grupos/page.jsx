@@ -6,6 +6,7 @@ import {
   grupoQuitar, resource,
 } from "../../../lib/api";
 import DivisionesRanking from "../../../components/DivisionesRanking";
+import { estaFuera } from "../../../lib/baja";
 import { confirmar } from "../../../lib/preguntar";
 
 /**
@@ -74,6 +75,7 @@ const hoyIso = () => {
 };
 // «llega el 20 nov» / «del 30 nov al 12 dic»: solo para quien aún no ha empezado.
 function cuandoLlega(j) {
+  if (estaFuera(j) && j.fecha_vuelta) return `fuera, vuelve el ${fechaCorta(j.fecha_vuelta)}`;
   if (!j.fecha_alta || j.fecha_alta <= hoyIso()) return "";
   return j.fecha_baja
     ? `del ${fechaCorta(j.fecha_alta)} al ${fechaCorta(j.fecha_baja)}`
@@ -400,7 +402,7 @@ function PorEntrenador({ pestanas }) {
           <span className="div-badge">{j.division ? `D${j.division}` : "—"}</span>
           <span className="txt">{j.nombre}</span>
           {!entrenador && j.edad != null && <span className="edad">{j.edad} años</span>}
-          {!entrenador && cuandoLlega(j) && <span className="llega">{cuandoLlega(j)}</span>}
+          {(!entrenador || estaFuera(j)) && cuandoLlega(j) && <span className="llega">{cuandoLlega(j)}</span>}
         </button>
         {edita && entrenador && (
           <button type="button" className="quitar" disabled={ocupado}

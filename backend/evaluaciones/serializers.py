@@ -406,10 +406,11 @@ class JugadorTardesSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Jugador
-        fields = ["id", "nombre", "sexo", "fecha_nacimiento", "edad", "fecha_alta", "fecha_baja", "email",
+        fields = ["id", "nombre", "sexo", "fecha_nacimiento", "edad", "fecha_alta", "fecha_baja",
+                  "fecha_vuelta", "email",
                   "quien_1", "email_2", "quien_2", "telefono", "telefono_2", "email_jugador", "telefono_jugador",
                   "informes_a", "calendarios_a", "idioma", "evaluador"]
-        read_only_fields = ["edad", "fecha_baja"]
+        read_only_fields = ["edad", "fecha_baja", "fecha_vuelta"]
 
     def to_representation(self, j):
         data = super().to_representation(j)

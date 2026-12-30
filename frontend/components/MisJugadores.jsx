@@ -4,17 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getAgendaJugador, getReglasJugador, getUser, guardarReglaJugador, jugadorExtra, quitarExtra, resource } from "../lib/api";
 import { roleRank } from "../lib/perms";
+import { estaFuera, textoBaja } from "../lib/baja";
 import CalendarioAusencias from "./CalendarioAusencias";
 import CambiosHorario from "./CambiosHorario";
 import PanelTurnos, { SemanaHabitual } from "./PanelTurnos";
-
-// Sigue en la lista (es de alguien) pero ya no entrena: tiene fecha de baja
-// pasada. Comparar el texto ISO basta.
-const hoyIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-const noEntrena = (j) => Boolean(j.fecha_baja && j.fecha_baja < hoyIso());
 
 /**
  * Los jugadores de un entrenador: una lista de nombres y nada más.
@@ -85,7 +78,7 @@ export default function MisJugadores() {
           <span className="nombre">
             {j.nombre}
             {gestion && <span className="marca-gestion">Gestión</span>}
-            {noEntrena(j) && <span className="marca-baja">No entrena</span>}
+            {estaFuera(j) && <span className="marca-baja">{textoBaja(j)}</span>}
           </span>
           <span className="resumen">
             {resumen(j)}
@@ -271,7 +264,7 @@ function AgendaJugador({ jugador, turnos, onGuardado, cambiaHorario }) {
                         {d.cambio_horario}
                       </span>
                     )}
-                    {!d.alta && <span className="chip-baja">aún no está de alta</span>}
+                    {!d.alta && <span className="chip-baja">{d.de_baja ? "de baja" : "aún no está de alta"}</span>}
                     {d.sesiones.length === 0 && !(d.extras || []).length && !d.ausencia && !d.festivo && !d.cambio_horario && d.alta && (
                       <span className="vacio">—</span>
                     )}

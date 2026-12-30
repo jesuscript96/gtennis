@@ -10,7 +10,7 @@ Solo jugadores de Alto rendimiento.
 from datetime import date
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -19,7 +19,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from academy.models import Jugador
+from academy.models import Jugador, q_sin_baja
 from academy.permissions import equipo_fisico, ve_lesiones
 from academy.scope import jugadores_alto_rendimiento, jugadores_visibles
 from scheduling.models import AusenciaJugador
@@ -44,7 +44,7 @@ def jugadores_ar():
     """Los de Alto rendimiento de ahora: activos, sin baja, ni de tardes ni invitados."""
     hoy = timezone.localdate()
     return (jugadores_alto_rendimiento()
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy)))
+            .filter(q_sin_baja(hoy)))
 
 
 def jugadores_de(user):

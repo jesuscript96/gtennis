@@ -263,7 +263,7 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
                       🚫 P{c.pista_numero} {c.sede} · {c.turno_codigo || "todo el día"}
                     </div>
                   ))}
-                  {list.length === 0 ? <div className="wk-empty">—</div> : (
+                  {list.length === 0 ? <div className="wk-empty">{data.sin_generar?.[d.idx] ? "Sin generar todavía" : "—"}</div> : (
                     data.turnos.filter((t) => byTurno[t.codigo]).map((t) => (
                       <div className="week-turno" key={t.codigo}>
                         <div className="wk-turno-label">{t.codigo}
@@ -282,7 +282,7 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
         </div>
 
         {editable && <aside className="bench-side" onDragOver={overOn} onDragLeave={overOff} onDrop={dropBench}>
-          <div className="bench-title">Banquillo · sin pista <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-title">{data.sin_generar?.[benchDay] ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
           <div className="bench-side-hint">Elige el día y arrastra a una pista · suelta aquí para quitar</div>
           <div className="bench-days">
             {data.dias.map((d) => (

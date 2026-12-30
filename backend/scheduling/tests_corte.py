@@ -1,5 +1,5 @@
 """El corte del día siguiente (01/10/2026). Run: python manage.py test scheduling"""
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from unittest import mock
 
 from django.test import TestCase
@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 from academy.models import Aviso, Coach, Entrenador, Jugador, Pista, Sede, Turno
 from scheduling.corte import corte, dia_a_generar
 from scheduling.models import (
-    Asignacion, AusenciaJugador, GeneracionProgramada, Semana,
+    Asignacion, AusenciaJugador, Festivo, GeneracionProgramada, Semana,
 )
 from users.models import User
 
@@ -161,4 +161,38 @@ class ProgramadorTests(TestCase):
                                        "hora_inicio": time(8, 30), "hora_fin": time(10, 0)})[0])
         with mock.patch("engine.service.generate", return_value=vacio) as gen:
             generar_dia(MARTES)
-        self.assertEqual(gen.call_args.kwargs["dias"], [1])
+        # El lunes ya tiene a alguien: se rehace el martes y se llenan los
+        # días que siguen vacíos (30/12/2026).
+        self.assertEqual(gen.call_args.kwargs["dias"], [1, 2, 3, 4, 5])
+
+    def test_un_dia_preparado_a_mano_no_deja_vacios_los_demas(self):
+        from scheduling.management.commands.programador import generar_dia
+
+        User.objects.create_user(username="ivan", password="x", role=User.Role.SUPERADMIN)
+        semana = Semana.objects.create(fecha_inicio=LUNES)
+        sede = Sede.objects.create(nombre="Prueba", densidad_default=2, densidad_max=2)
+        Asignacion.objects.create(
+            semana=semana, dia=1, jugador=Jugador.objects.create(nombre="Ana"), manual=True,
+            pista=Pista.objects.create(sede=sede, numero=1, superficie="TIERRA"),
+            turno=Turno.objects.get_or_create(
+                codigo="M1", defaults={"nombre": "M1", "bloque": Turno.Bloque.MANANA,
+                                       "hora_inicio": time(8, 30), "hora_fin": time(10, 0)})[0])
+        Festivo.objects.create(fecha=LUNES + timedelta(days=3), ambito="DIA")
+        with mock.patch("engine.service.generate",
+                        return_value={"unassigned": [], "forzadas": []}) as gen:
+            generar_dia(LUNES)
+        # El martes (a mano) espera a su corte y el jueves es festivo.
+        self.assertEqual(gen.call_args.kwargs["dias"], [0, 2, 4, 5])
+        self.assertIn("miércoles, viernes, sábado", Aviso.objects.latest("id").mensaje)
+
+    def test_el_cuadrante_dice_cuando_se_genera_un_dia_vacio(self):
+        u = User.objects.create_user(username="ivan", password="x", role=User.Role.SUPERADMIN)
+        semana = Semana.objects.create(fecha_inicio=LUNES)
+        api = APIClient()
+        api.force_authenticate(u)
+        with reloj(a_las(LUNES, 10)):
+            r = api.get(f"/api/semanas/{semana.id}/cuadrante/?dia=1").json()
+            self.assertTrue(r["sin_generar"].startswith(f"{LUNES}T19:00"), r["sin_generar"])
+            self.assertIsNone(api.get(f"/api/semanas/{semana.id}/cuadrante/?dia=0").json()["sin_generar"])
+            self.assertEqual(sorted(api.get(f"/api/semanas/{semana.id}/tabla/").json()["sin_generar"]),
+                             ["1", "2", "3", "4", "5"])

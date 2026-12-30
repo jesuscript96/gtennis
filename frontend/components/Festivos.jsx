@@ -28,6 +28,24 @@ export function AvisoFestivo({ f, editable, onQuitar }) {
   );
 }
 
+/** Un día que aún no se ha generado (30/12/2026): sin esto parecía que toda la
+ * academia se había quedado en el banquillo. `cuando`: a qué hora se genera. */
+export function AvisoSinGenerar({ cuando, editable }) {
+  if (!cuando) return null;
+  const d = new Date(cuando);
+  const dia = d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Madrid" });
+  const hora = d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
+  return (
+    <div className="festivo-banda" role="status">
+      <span>
+        <b>Este día todavía no se ha generado.</b>{" "}
+        Se genera solo el {dia} a las {hora}.
+        {editable && " Si lo quieres antes, usa «Rehacer»."}
+      </span>
+    </div>
+  );
+}
+
 /** Formulario para declarar festivo: un día o varios seguidos. */
 export function FormFestivo({ fecha = "", fijarFecha = false, onHecho, onCancelar }) {
   const [desde, setDesde] = useState(fecha);

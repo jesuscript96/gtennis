@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from academy.models import Aviso, Jugador
+from academy.models import Aviso, Jugador, q_sin_baja
 from academy.permissions import usuarios_direccion, usuarios_valida_informes, ve_informes
 
 from . import informes
@@ -27,16 +27,14 @@ ETAPA = {"primera": RecordatorioInforme.Etapa.PRIMERA, "pronto": RecordatorioInf
 
 def _jugadores():
     hoy = timezone.localdate()
-    from django.db.models import Q
     return (Jugador.objects.filter(escuela__solo_informes=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy)).select_related("escuela"))
+            .filter(q_sin_baja(hoy)).select_related("escuela"))
 
 
 def _jugadores_alto_rendimiento():
     hoy = timezone.localdate()
-    from django.db.models import Q
     return (Jugador.objects.filter(activo=True, invitaciones__isnull=True).exclude(escuela__solo_informes=True)
-            .filter(Q(fecha_baja__isnull=True) | Q(fecha_baja__gte=hoy))
+            .filter(q_sin_baja(hoy))
             .select_related("entrenador_responsable__user").prefetch_related("cogestores__user"))
 
 
