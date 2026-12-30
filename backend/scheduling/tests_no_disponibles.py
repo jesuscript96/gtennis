@@ -163,11 +163,11 @@ class ApiTests(Base):
             pista=self.p7, fecha=self.lunes).count(), 1)
         self.assertEqual(len(self.crear(fechas=[fechas[0]]).json()["creados"]), 0)
 
-    def test_dias_pasados_y_domingos_no(self):
+    def test_dias_pasados_no_y_domingos_si(self):
         ayer = (timezone.localdate() - timedelta(days=1)).isoformat()
         self.assertEqual(self.crear(fechas=[ayer]).status_code, 400)
         domingo = (self.lunes + timedelta(days=6)).isoformat()
-        self.assertEqual(self.crear(fechas=[domingo]).status_code, 400)
+        self.assertEqual(self.crear(fechas=[domingo]).status_code, 201)
 
     def test_avisa_de_quien_esta_y_lo_recoloca_en_una_libre(self):
         ana, bea = self.jugador("Ana", turno=self.m2), self.jugador("Bea", turno=self.m2)

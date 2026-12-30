@@ -64,8 +64,12 @@ ESTADOS_DEPRIORIZADOS: set = set()
 
 DIAS = [
     (0, "Lunes"), (1, "Martes"), (2, "Miércoles"),
-    (3, "Jueves"), (4, "Viernes"), (5, "Sábado"),
+    (3, "Jueves"), (4, "Viernes"), (5, "Sábado"), (6, "Domingo"),
 ]
+# El domingo solo se llena a mano (30/12/2026): el motor, la generación de las
+# 19:00 y «Rehacer» trabajan de lunes a sábado y no lo tocan.
+DOMINGO = 6
+DIAS_MOTOR = [d for d, _ in DIAS if d != DOMINGO]
 
 
 class Semana(models.Model):

@@ -41,10 +41,8 @@ class CierraPistas(BasePermission):
 
 
 def _semana_y_dia(fecha):
-    """(Semana o None, día 0-5) de una fecha; el domingo no tiene cuadrante."""
+    """(Semana o None, día 0-6) de una fecha."""
     dia = fecha.weekday()
-    if dia > 5:
-        return None, dia
     return Semana.objects.filter(fecha_inicio=fecha - timedelta(days=dia)).first(), dia
 
 
@@ -247,8 +245,6 @@ class PistaNoDisponibleViewSet(viewsets.ModelViewSet):
         hoy = timezone.localdate()
         if fechas[0] < hoy:
             raise ValidationError({"error": "No se puede cerrar una pista en un día que ya ha pasado."})
-        if any(f.weekday() == 6 for f in fechas):
-            raise ValidationError({"error": "Los domingos no hay entrenamiento."})
         turnos = list(Turno.objects.filter(id__in=d.get("turnos") or []))
         motivo = d.get("motivo") or PistaNoDisponible.Motivo.OCUPADA
         if motivo not in PistaNoDisponible.Motivo.values:

@@ -171,7 +171,7 @@ def tocada_semana(semana_id):
     """Se ha movido algo del cuadrante de esa semana."""
     lunes = Semana.objects.filter(pk=semana_id).values_list("fecha_inicio", flat=True).first()
     if lunes:
-        tocado(lunes, lunes + timedelta(days=5))
+        tocado(lunes, lunes + timedelta(days=6))
 
 
 def _resolver(pendientes, usuario):

@@ -46,6 +46,19 @@ export function AvisoSinGenerar({ cuando, editable }) {
   );
 }
 
+/** El domingo no le toca a nadie: se pone a mano a quien entrene (30/12/2026). */
+export function AvisoDomingo({ editable }) {
+  return (
+    <div className="festivo-banda" role="status">
+      <span>
+        <b>El domingo solo se llena a mano.</b>{" "}
+        No se genera solo ni cambia al rehacer.
+        {editable && " Pon en una pista a quien entrene y después a su entrenador."}
+      </span>
+    </div>
+  );
+}
+
 /** Formulario para declarar festivo: un día o varios seguidos. */
 export function FormFestivo({ fecha = "", fijarFecha = false, onHecho, onCancelar }) {
   const [desde, setDesde] = useState(fecha);

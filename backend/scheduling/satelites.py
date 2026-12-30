@@ -61,7 +61,7 @@ def satelite_de(asignacion, cache):
         return None
     if asignacion.semana_id not in cache:
         lunes = asignacion.semana.fecha_inicio
-        cache[asignacion.semana_id] = (lunes, Usados(lunes, lunes + timedelta(days=5)))
+        cache[asignacion.semana_id] = (lunes, Usados(lunes, lunes + timedelta(days=6)))
     lunes, usados = cache[asignacion.semana_id]
     return usados.nombre(lunes + timedelta(days=asignacion.dia),
                          asignacion.turno.bloque, asignacion.pista)
@@ -139,7 +139,7 @@ def dias_sin_indicar(semana):
     """Los días de la semana (0 = lunes), hasta hoy, con algún satélite sin
     indicar."""
     lunes = semana.fecha_inicio
-    hasta = min(lunes + timedelta(days=5), timezone.localdate())
+    hasta = min(lunes + timedelta(days=6), timezone.localdate())
     if hasta < lunes:
         return []
     return sorted({(f - lunes).days for f, _a, nombre in van_a_satelites(lunes, hasta)

@@ -194,11 +194,16 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
   };
   const dropBench = (e) => { e.preventDefault(); overOff(e); const d = readDrag(e); if (d && d.k === "cj") op(() => removeAsignacion(d.asignacion)); };
 
-  const bench = benchPlayers(panel);
+  // El domingo no le toca a nadie: salen todos, para ponerlos a mano.
+  const domingo = benchDay === 6;
   const benchFaltas = benchPlayers(panel, true);
-  const jugFestivo = [...(panel?.por_entrenador || []), ...(panel?.sin_entrenador || [])]
+  const enFestivo = [...(panel?.por_entrenador || []), ...(panel?.sin_entrenador || [])]
     .flatMap((g) => (g.jugadores || []).filter((j) => j.festivo))
     .sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
+  const jugFestivo = domingo ? [] : enFestivo;
+  const bench = domingo
+    ? enFestivo.map((j) => ({ id: j.id, nombre: j.nombre, foto: j.foto_url, division: j.division_nivel, estado: j.estado }))
+    : benchPlayers(panel);
   const benchCoaches = panel?.entrenadores_libres || [];
   // Pistas no disponibles (21/12/2026): una línea por día bajo su cabecera, y
   // la tarjeta en gris si aún hay alguien puesto en una.
@@ -282,8 +287,10 @@ export default function CuadranteSemana({ semanaId, editable, onAbrirDia, onCamb
         </div>
 
         {editable && <aside className="bench-side" onDragOver={overOn} onDragLeave={overOff} onDrop={dropBench}>
-          <div className="bench-title">{data.sin_generar?.[benchDay] ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
-          <div className="bench-side-hint">Elige el día y arrastra a una pista · suelta aquí para quitar</div>
+          <div className="bench-title">{domingo ? "Jugadores · ponlos a mano" : data.sin_generar?.[benchDay] ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-side-hint">{domingo
+            ? "Arrastra a una pista con gente; para empezar una pista, abre el día"
+            : "Elige el día y arrastra a una pista · suelta aquí para quitar"}</div>
           <div className="bench-days">
             {data.dias.map((d) => (
               <button key={d.idx} className={`bench-day ${d.idx === benchDay ? "active" : ""}`} onClick={() => setBenchDay(d.idx)}>{d.nombre.slice(0, 3)}</button>

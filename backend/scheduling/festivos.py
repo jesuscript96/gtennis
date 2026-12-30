@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from academy.permissions import ReadOnlyOrDireccion
 
 from .corte import corte
-from .models import Asignacion, Festivo, Semana
+from .models import DOMINGO, Asignacion, Festivo, Semana
 
 DIAS_TXT = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MAX_DIAS = 60
@@ -54,21 +54,26 @@ def texto_festivo(f):
 
 def bloques_abiertos(fecha):
     """Mañana y tarde, menos lo que el club cierra ese día de la semana y lo
-    que dirección ha declarado festivo (22/12/2026)."""
+    que dirección ha declarado festivo (22/12/2026). El domingo no le toca a
+    nadie: solo cuenta quien se pone a mano (30/12/2026)."""
     from engine.service import hay_entrenamiento
+
+    if fecha.weekday() == DOMINGO:
+        return set()
 
     return {b for b in ("MANANA", "TARDE")
             if hay_entrenamiento(fecha.weekday(), b)} - Festivo.bloques_de(fecha)
 
 
 def hay_reparto(semana):
-    """¿Tiene la semana algo puesto fuera de los festivos?"""
+    """¿Tiene la semana algo puesto fuera de los festivos y del domingo, que
+    solo se llena a mano?"""
     festivos = {(f.fecha - semana.fecha_inicio).days: f.bloques
                 for f in Festivo.objects.filter(
                     fecha__gte=semana.fecha_inicio,
                     fecha__lte=semana.fecha_inicio + timedelta(days=5))}
     return any(bloque not in festivos.get(dia, ())
-               for dia, bloque in Asignacion.objects.filter(semana=semana)
+               for dia, bloque in Asignacion.objects.filter(semana=semana, dia__lt=DOMINGO)
                .values_list("dia", "turno__bloque").distinct())
 
 

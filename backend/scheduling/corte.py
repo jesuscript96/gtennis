@@ -31,7 +31,7 @@ def lunes_y_dia(fecha: date) -> tuple[date, int]:
 def dia_a_generar(ahora: datetime | None = None) -> date | None:
     """El día de entreno cuyo corte ya ha pasado y que todavía no ha empezado:
     mañana después de las 19:00 (o del viernes a las 16:30). El domingo no se
-    entrena."""
+    genera: se llena a mano."""
     ahora = timezone.localtime(ahora or timezone.now())
     manana = ahora.date() + timedelta(days=1)
     if manana.weekday() == DOMINGO:

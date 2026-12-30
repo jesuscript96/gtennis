@@ -17,6 +17,8 @@ from engine.service import (
 from .models import (
     AusenciaJugador,
     DIAS,
+    DIAS_MOTOR,
+    DOMINGO,
     Asignacion,
     ConfiguracionMotor,
     Disponibilidad,
@@ -112,7 +114,7 @@ def _jugadores_por_dia(semana):
     return [len(por_dia[i]) for i, _ in DIAS]
 
 
-DIAS_TXT = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+DIAS_TXT = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 class ConfiguracionView(APIView):
@@ -178,7 +180,7 @@ class AhoraView(APIView):
 
         # 1) ¿Hay un turno EN CURSO ahora mismo? (horario según temporada)
         actual = None
-        if es_semana_actual and hoy <= 5 and hoy in dias_con_datos:
+        if es_semana_actual and hoy in dias_con_datos:
             for tr in turnos:
                 ini, fin = tr.horas(now.date())
                 if ini <= t <= fin and se_entrena(hoy, tr):
@@ -190,9 +192,9 @@ class AhoraView(APIView):
             dia_sel, turno_sel, status = hoy, actual, "en_curso"
         else:
             # 2) El PRÓXIMO (día, turno) con datos, empezando desde "ahora".
-            slots = [(d, tr) for d in range(6) for tr in turnos]
+            slots = [(d, tr) for d in range(7) for tr in turnos]
             start = 0
-            if es_semana_actual and hoy <= 5:
+            if es_semana_actual:
                 for i, (d, tr) in enumerate(slots):
                     if d > hoy or (d == hoy and tr.horas(now.date())[0] > t):
                         start = i
@@ -251,7 +253,7 @@ def _pide_confirmar(semana, dias, request, bloques=None, ya=frozenset()):
     from .corte import cerrado
     from .models import QuitadoAMano
 
-    dias = dias if dias is not None else [d for d, _ in DIAS]
+    dias = dias if dias is not None else DIAS_MOTOR
     nombres_dia = dict(DIAS)
     hoy = djtz.localdate()
     cerrados = [d for d in dias
@@ -304,6 +306,25 @@ def _pide_confirmar(semana, dias, request, bloques=None, ya=frozenset()):
     }, status=409)
 
 
+def _para_el_domingo(semana, jugadores, overrides):
+    """{jugador: (estado, falta)} de quien se puede poner a mano el domingo:
+    los que están de alta ese día y los invitados de esa semana."""
+    from engine.service import _dias_de_invitados
+
+    fecha = semana.fecha_inicio + timedelta(days=DOMINGO)
+    semana_iso = {(semana.fecha_inicio + timedelta(days=d)).isoformat() for d in range(7)}
+    invitados = {j for j, fechas in _dias_de_invitados().items() if semana_iso & set(fechas)}
+    turnos = list(Turno.objects.filter(activo=True))
+    out = {}
+    for j in jugadores:
+        if not (j.en_alta(fecha) or j.id in invitados):
+            continue
+        estados = [_effective_state(overrides, j.id, t, fecha) for t in turnos]
+        falta = bool(estados) and all(e in ESTADOS_EXCLUYENTES for e in estados)
+        out[j.id] = (estados[0] if falta else Estado.DISPONIBLE, falta)
+    return out
+
+
 def _por_entrenar(semana, dias, bloques=None):
     """Lo que de verdad se puede rehacer: `(dias, ya)`, con `ya` los
     {(día, bloque)} de hoy que ya han empezado a entrenarse (18/12/2026).
@@ -314,7 +335,7 @@ def _por_entrenar(semana, dias, bloques=None):
     de hoy se da por entrenado cuando acaba su primera franja."""
     ahora = djtz.localtime()
     hoy = (ahora.date() - semana.fecha_inicio).days
-    pedidos = list(dias) if dias is not None else [d for d, _ in DIAS]
+    pedidos = list(dias) if dias is not None else list(DIAS_MOTOR)
     ya = set()
     if hoy in pedidos:
         for bloque in Turno.Bloque.values:
@@ -343,7 +364,12 @@ def _rehacer(semana, request, dias=None, bloques=None):
     antes una foto para poder deshacerlo. Lo ya entrenado no se toca."""
     from .historial import que_dias, registrar
 
-    pedidos = list(dias) if dias is not None else [d for d, _ in DIAS]
+    if dias is not None:
+        dias = [d for d in dias if d != DOMINGO]
+        if not dias:
+            return Response({"error": "El domingo solo se llena a mano: no se rehace."},
+                            status=400)
+    pedidos = list(dias) if dias is not None else list(DIAS_MOTOR)
     quedan, ya = _por_entrenar(semana, dias, bloques)
     if not quedan:
         return Response({"error": "Eso ya ha pasado: el cuadrante se queda como fue. "
@@ -353,7 +379,7 @@ def _rehacer(semana, request, dias=None, bloques=None):
     if aviso is not None:
         return aviso
     mantener = request.data.get("manual", "mantener") != "rehacer"
-    registrar(semana.id, f"Rehacer {que_dias(None if quedan == [d for d, _ in DIAS] else quedan, bloques)}"
+    registrar(semana.id, f"Rehacer {que_dias(None if quedan == DIAS_MOTOR else quedan, bloques)}"
               + ("" if mantener else " desde cero"), request.user, request)
     informe = generate(semana, dias=quedan, bloques=bloques, mantener_manual=mantener, hechos=ya)
     return Response({**informe, "ya_entrenado": _ya_entrenado(pedidos, quedan, ya, bloques)})
@@ -404,7 +430,7 @@ class SemanaViewSet(viewsets.ModelViewSet):
                 for c in PistaNoDisponibleSerializer(
                     PistaNoDisponible.objects.filter(
                         fecha__gte=semana.fecha_inicio,
-                        fecha__lte=semana.fecha_inicio + timedelta(days=5),
+                        fecha__lte=semana.fecha_inicio + timedelta(days=6),
                     ).select_related("pista__sede", "turno", "creada_por"),
                     many=True).data
             ],
@@ -439,7 +465,7 @@ class SemanaViewSet(viewsets.ModelViewSet):
         if solo_dia is not None:
             dias = [int(solo_dia)]
         elif desde_dia is not None:
-            dias = [d for d, _ in DIAS if int(desde_dia) <= d]
+            dias = [d for d in DIAS_MOTOR if int(desde_dia) <= d]
         elif dias is not None:
             dias = [int(d) for d in dias]
 
@@ -595,6 +621,10 @@ class SemanaViewSet(viewsets.ModelViewSet):
         ya_en_festivo = set(Asignacion.objects.filter(
             semana=semana, dia=dia, turno__bloque__in=festivos,
         ).values_list("jugador_id", flat=True))
+        if dia == DOMINGO:
+            # No le toca a nadie, pero se puede poner a cualquiera a mano
+            # (30/12/2026): salen todos, como los de un festivo.
+            en_festivo, ya_en_festivo = _para_el_domingo(semana, players, overrides), assigned_ids
 
         # Agrupar jugadores por entrenador_responsable
         by_coach = {}

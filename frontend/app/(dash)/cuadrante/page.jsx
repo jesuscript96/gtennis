@@ -28,14 +28,16 @@ import {
   borrarFestivo,
 } from "../../../lib/api";
 import { EtiquetaNoDisponible, VentanaNoDisponible, mapaNoDisponibles } from "../../../components/NoDisponibles";
-import { AvisoFestivo, AvisoSinGenerar, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
+import { AvisoDomingo, AvisoFestivo, AvisoSinGenerar, BanquilloFestivo, VentanaFestivo, esFestivo } from "../../../components/Festivos";
 import { SateliteDelDia, VentanaSatelite } from "../../../components/Satelites";
 import { navRole, puede } from "../../../lib/perms";
 import CuadranteSemana from "../../../components/CuadranteSemana";
 import { confirmar } from "../../../lib/preguntar";
 import { hoyISO, sumaDias } from "../../../lib/torneos";
 
-const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+// El domingo solo se llena a mano (30/12/2026): ni se genera ni se rehace.
+const DOMINGO = 6;
 // La fecha ISO del día `dia` de la semana que empieza en `lunes`.
 function fechaDelDia(lunes, dia) {
   const [y, m, d] = String(lunes).split("-").map(Number);
@@ -106,8 +108,8 @@ function benchFestivo(panel) {
 
 
 const YA_ENTRENADA = "Esta semana ya se ha entrenado y se queda como fue. Si algo no pasó así, cámbialo a mano en la pista.";
-// El miércoles por la tarde y el sábado no hay tarde: no se ofrece rehacerla.
-const CON_TARDE = (dia) => dia !== 2 && dia !== 5;
+// El miércoles por la tarde y el sábado no hay tarde, y el domingo va a mano: no se ofrece rehacerla.
+const CON_TARDE = (dia) => dia !== 2 && dia !== 5 && dia !== DOMINGO;
 // Cuánta gente se espera que entrene cada día (17/12/2026): jugadores
 // distintos con pista; quien tiene falta todo el día no cuenta.
 const tituloJugadores = (n, d) => `${n} ${n === 1 ? "jugador entrena" : "jugadores entrenan"} el ${d.toLowerCase()} (cada uno contado una vez aunque esté en varias franjas; sin contar a quien tiene falta)`;
@@ -380,16 +382,19 @@ function Inner() {
   );
 
   const festivo = data.festivo || null;
-  const jugFestivo = benchFestivo(panel);
+  const domingo = dia === DOMINGO;
+  // El domingo no le toca a nadie: salen todos en el banquillo, para ponerlos.
+  const jugFestivo = domingo ? [] : benchFestivo(panel);
   const pasado = fechaHoy < new Date().toLocaleDateString("sv-SE");
   const bandaFestivo = (
     <>
       <AvisoFestivo f={festivo} editable={editable} onQuitar={declaraFestivos ? quitarFestivo : null} />
       <AvisoSinGenerar cuando={data.sin_generar} editable={editable} />
+      {domingo && <AvisoDomingo editable={editable} />}
     </>
   );
   // Con media jornada festiva todavía se puede declarar la otra media.
-  const botonFestivo = declaraFestivos && !pasado && festivo?.ambito !== "DIA" && (
+  const botonFestivo = declaraFestivos && !pasado && !domingo && festivo?.ambito !== "DIA" && (
     <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => setPonerFestivo(true)}
       title="Declarar festivo este día, la mañana o la tarde">Festivo…</button>
   );
@@ -435,7 +440,9 @@ function Inner() {
       </div>
     </div>
   );
-  const bench = benchPlayers(panel);
+  const bench = domingo ? benchFestivo(panel) : benchPlayers(panel);
+  const tituloBanquillo = domingo ? "Jugadores · ponlos a mano"
+    : data.sin_generar ? "Les toca entrenar · sin generar" : "Banquillo · sin pista";
   const benchFaltas = benchPlayers(panel, true);
   const benchCoaches = panel?.entrenadores_libres || [];
   // Todos los entrenadores con su estado franja a franja: los de la tabla de
@@ -534,7 +541,7 @@ function Inner() {
                     </button>
                   )}
                   {/* Todos los días, también el sábado (21/12/2026). */}
-                  <button
+                  {!domingo && <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
                     onClick={async () => {
@@ -543,7 +550,7 @@ function Inner() {
                     }}
                   >
                     📅 Solo {DIAS[dia]}
-                  </button>
+                  </button>}
                   {CON_TARDE(dia) && <button
                     className="btn ghost sm"
                     style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "6px 12px", border: "none" }}
@@ -648,7 +655,7 @@ function Inner() {
         ))}
 
         <div className={`bench mbench${sel && sel.k === "cj" ? " droppable" : ""}`} onClick={() => sel && sel.k === "cj" && placeOnBench()}>
-          <div className="bench-title">{data.sin_generar ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-title">{tituloBanquillo} <span className="bench-count">{bench.length}</span></div>
           {sel && sel.k === "cj" && <div className="bench-side-hint">Toca aquí para quitar de la pista</div>}
           <div className="bench-items">
             {bench.length === 0 ? <span className="bench-empty">{festivo ? "Nadie." : "Todos tienen pista."}</span> :
@@ -810,7 +817,7 @@ function Inner() {
                 )}
 
                 {/* Todos los días, también el sábado (21/12/2026). */}
-                <button
+                {!domingo && <button
                   className="btn ghost sm"
                   style={{ width: "100%", textAlign: "left", justifyContent: "flex-start", borderRadius: 0, padding: "8px 14px", border: "none" }}
                   onClick={async () => {
@@ -821,7 +828,7 @@ function Inner() {
                   }}
                 >
                   📅 <b>Solo {DIAS[dia]}</b> (día completo)
-                </button>
+                </button>}
 
                 {CON_TARDE(dia) && <button
                   className="btn ghost sm"
@@ -925,7 +932,7 @@ function Inner() {
         </div>
 
         <aside className="bench-side" onDragOver={overOn} onDragLeave={overOff} onDrop={onDropBench}>
-          <div className="bench-title">{data.sin_generar ? "Les toca entrenar · sin generar" : "Banquillo · sin pista"} <span className="bench-count">{bench.length}</span></div>
+          <div className="bench-title">{tituloBanquillo} <span className="bench-count">{bench.length}</span></div>
           {editable && <div className="bench-side-hint">Arrastra a una pista para colocar · suelta aquí para quitar</div>}
           <div className="bench-scroll">
             <div className="bench-col-items">

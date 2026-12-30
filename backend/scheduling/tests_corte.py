@@ -35,7 +35,7 @@ class CorteTests(TestCase):
         self.assertIsNone(dia_a_generar(a_las(LUNES, 18, 59)))
         self.assertEqual(dia_a_generar(a_las(LUNES, 19)), MARTES)
         self.assertEqual(dia_a_generar(a_las(date(2026, 9, 18), 16, 30)), date(2026, 9, 19))
-        # El sábado por la tarde no hay nada que generar: el domingo no se entrena.
+        # El sábado por la tarde no hay nada que generar: el domingo va a mano.
         self.assertIsNone(dia_a_generar(a_las(date(2026, 9, 19), 19)))
 
 

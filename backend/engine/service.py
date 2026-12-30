@@ -22,7 +22,8 @@ from academy.models import (
     VacacionesEntrenador,
 )
 from scheduling.models import (
-    DIAS,
+    DIAS_MOTOR,
+    DOMINGO,
     ESTADOS_DEPRIORIZADOS,
     ESTADOS_EXCLUYENTES,
     Asignacion,
@@ -622,7 +623,7 @@ def _dias_juntos(semana, dia, rehechos=(), hoy=None) -> dict[tuple[int, int], se
     por_venir = [d for d in range(7)
                  if d > dia and semana.fecha_inicio + timedelta(days=d) > hoy]
     por_celda, fijadas = defaultdict(list), set()
-    qs = Asignacion.objects.filter(semana=semana).exclude(dia=dia).exclude(
+    qs = Asignacion.objects.filter(semana=semana).exclude(dia__in=[dia, DOMINGO]).exclude(
         dia__in=[d for d in rehechos if d > dia])
     for *celda, jid, manual in qs.values_list(
             "dia", "turno_id", "pista_id", "jugador_id", "manual"):
@@ -2523,10 +2524,13 @@ def franjas_que_tocan(semana, dia, jugadores=None, bloques=None):
 
     `jugadores`: los que se miran; por defecto, los activos. `bloques` limita
     la cuenta a la mañana o a la tarde. Los festivos no se miran aquí: quien
-    llama decide qué bloques pide.
+    llama decide qué bloques pide. El domingo no le toca a nadie: solo se
+    llena a mano.
     """
     from academy.models import Escuela, HorarioJugador, Jugador
 
+    if dia == DOMINGO:
+        return []
     fecha = semana.fecha_inicio + timedelta(days=dia)
     turnos = sorted(
         (t for t in Turno.objects.filter(activo=True)
@@ -2655,7 +2659,8 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True,
     T2) reparten a sus jugadores entre las franjas en vez de llenar la primera
     y dejar las demás vacías. El turno propio de una escuela (JP) va aparte.
     """
-    dias = list(dias) if dias is not None else [d for d, _ in DIAS]
+    # El domingo no se genera nunca: lo que haya se ha puesto a mano.
+    dias = [d for d in dias if d != DOMINGO] if dias is not None else list(DIAS_MOTOR)
     turnos = list(Turno.objects.filter(activo=True))
     if bloques:
         turnos = [t for t in turnos if t.bloque in bloques]
@@ -2789,7 +2794,8 @@ def generate(semana: Semana, dias=None, bloques=None, mantener_manual=True,
     # Si se regeneran solo ciertos días o bloques (p. ej. a mitad de semana tras
     # una lesión), las sesiones de los días que NO se tocan cuentan para los
     # porcentajes de cada entrenador.
-    qs_prev = Asignacion.objects.filter(semana=semana)
+    # El domingo, que va a mano, no cuenta para el reparto de la semana.
+    qs_prev = Asignacion.objects.filter(semana=semana).exclude(dia=DOMINGO)
     if bloques:
         qs_prev = qs_prev.exclude(dia__in=dias, turno__bloque__in=bloques)
     else:

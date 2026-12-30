@@ -19,7 +19,7 @@ from .models import Asignacion, CambioSemana, QuitadoAMano
 CAMPOS = ("dia", "turno_id", "pista_id", "jugador_id", "entrenador_id",
           "estado", "manual", "forzada", "motivo_forzado")
 CAMPOS_QUITADO = ("dia", "turno_id", "jugador_id")
-DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 def foto(semana_id):
@@ -87,7 +87,7 @@ def deshacer(semana_id):
     # Fotos de antes del 10/11/2026: solo la lista de asignaciones.
     filas = datos if isinstance(datos, list) else datos.get("asignaciones", [])
     hoy, hecho = timezone.localdate(), timezone.localtime(cambio.creado_at).date()
-    entrenados = [d for d in range(6)
+    entrenados = [d for d in range(7)
                   if hecho <= cambio.semana.fecha_inicio + timedelta(days=d) < hoy]
     Asignacion.objects.filter(semana_id=semana_id).exclude(dia__in=entrenados).delete()
     Asignacion.objects.bulk_create([

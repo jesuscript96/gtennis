@@ -14,7 +14,7 @@ from django.utils import timezone
 from academy.models import Aviso, Coach
 from users.models import User
 
-from .corte import dias_cerrados, lunes_y_dia
+from .corte import DOMINGO, dias_cerrados, lunes_y_dia
 from .models import Asignacion, Festivo, Semana
 
 DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
@@ -110,18 +110,26 @@ def avisar(jugador, desde, hasta, ambito, accion, usuario=None, nota=""):
     ahora = timezone.now()
     local = timezone.localtime(ahora)
     creados = []
-    for fecha in dias_cerrados(desde, hasta, ahora):
+    # El domingo no se genera nunca: una falta en un domingo ya puesto a mano
+    # hay que arreglarla a mano, se avise cuando se avise (30/12/2026).
+    primero = max(desde, local.date())
+    domingos = {d for d in (primero + timedelta(days=i) for i in range((hasta - primero).days + 1))
+                if d.weekday() == DOMINGO}
+    for fecha in sorted(domingos | set(dias_cerrados(desde, hasta, ahora))):
         sesiones = _en_pista(jugador, fecha, ambito, ahora)
         if accion == "falta" and not sesiones:
             continue  # no estaba en pista: no hay nada que mover
         if accion != "falta" and sesiones:
             continue  # ya tiene sitio
+        domingo = fecha.weekday() == DOMINGO
+        if accion != "falta" and domingo:
+            continue  # el domingo solo va quien se pone a mano: no le tocaba
         if accion == "quita_falta" and _todo_festivo(fecha, ambito):
             continue  # es festivo: no hay que hacerle hueco
         dia_txt = f"{DIAS_CORTOS[fecha.weekday()]} {fecha.day}"
         franja = "" if not ambito or ambito == "DIA" else f" ({ambito.lower() if ambito in ('MANANA', 'TARDE') else ambito})"
         if accion == "falta":
-            titulo = f"Falta tras el corte: {jugador.nombre} · {dia_txt}{franja}"
+            titulo = f"Falta {'en domingo' if domingo else 'tras el corte'}: {jugador.nombre} · {dia_txt}{franja}"
             detalle = "; ".join(
                 f"{a.turno.codigo} pista {a.pista.numero}"
                 + (f" con {a.entrenador.nombre}" if a.entrenador_id else "")

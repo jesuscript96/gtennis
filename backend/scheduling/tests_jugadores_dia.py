@@ -59,6 +59,6 @@ class JugadoresPorDiaTests(TestCase):
         # Jueves: Ana sí viene.
         self._pon(ana, 3, self.m1, self.p1)
 
-        self.assertEqual(self._por_dia(), [0, 2, 0, 1, 0, 0])
-        # Sale igual pida el día que pida: es para las seis pestañas.
-        self.assertEqual(self._por_dia(3), [0, 2, 0, 1, 0, 0])
+        self.assertEqual(self._por_dia(), [0, 2, 0, 1, 0, 0, 0])
+        # Sale igual pida el día que pida: es para las siete pestañas.
+        self.assertEqual(self._por_dia(3), [0, 2, 0, 1, 0, 0, 0])

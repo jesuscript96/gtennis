@@ -312,7 +312,7 @@ class JugadorViewSet(viewsets.ModelViewSet):
             return base
         return jugadores_visibles(user, base=base)
 
-    DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
+    DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 
     @action(detail=True, methods=["get"])
     def agenda(self, request, pk=None):
@@ -427,13 +427,16 @@ class JugadorViewSet(viewsets.ModelViewSet):
         bajas = list(
             AusenciaJugador.objects.filter(
                 jugador=jugador,
-                fecha_inicio__lte=lunes + timedelta(days=5),
+                fecha_inicio__lte=lunes + timedelta(days=6),
                 fecha_fin__gte=lunes,
             )
         )
         hoy = date.today()
         dias = []
-        for d in range(6):
+        for d in range(7):
+            # El domingo solo sale si se le ha puesto a mano (30/12/2026).
+            if d == 6 and not sesiones[d]:
+                continue
             dia_fecha = lunes + timedelta(days=d)
             baja = next(
                 (b for b in bajas if b.fecha_inicio <= dia_fecha <= b.fecha_fin), None
